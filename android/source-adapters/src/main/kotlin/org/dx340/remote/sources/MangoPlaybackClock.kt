@@ -16,7 +16,21 @@ internal class MangoPlaybackClock {
                 song.album, song.duration, song.item, song.number)
         }
         var reading: Reading? = null
+        // A presentation estimate for the current callback only. Unlike a
+        // direct second this can survive a refresh while Mango is hidden.
+        var correction: Reading? = null
         fun position(at: Long) = (if (rollover) 0L else raw.position) + (at - raw.updatedAt)
+
+        fun observe(value: Reading) {
+            reading = value
+            // On late attachment we may never have seen the previous song.
+            // Do not lose the proven offset to a later GET_STATE projection.
+            // Preserve fractional precision unless the discrepancy is material.
+            val old = correction
+            val predicted = if (old == null) position(value.at) else old.elapsed + (value.at - old.at)
+            if (kotlin.math.abs(minOf(song.duration, predicted) - value.elapsed) <= 1_500L) return
+            correction = value.takeIf { it.advancing }
+        }
 
         fun atBoundary(at: Long): Boolean {
             // A resume can drift, or this recording may itself have inherited
@@ -46,7 +60,7 @@ internal class MangoPlaybackClock {
         if (prior != null && (at <= prior.at || elapsed == prior.elapsed)) return
         val advancing = prior != null && elapsed > prior.elapsed && at - prior.at <= 4_000L &&
             (elapsed - prior.elapsed) - (at - prior.at) in -1_200L..1_200L
-        a.reading = Reading(elapsed, at, advancing)
+        a.observe(Reading(elapsed, at, advancing))
     }
 
     /** Only normal 1x PLAYING samples enter this clock. A pause/stop clears it. */
@@ -109,7 +123,11 @@ internal class MangoPlaybackClock {
 
     /** Ignore an estimate immediately if a newer seek or playback state wins the callback race. */
     fun estimate(song: MusicLyrics.Song, sample: Tick, now: Long): PlaybackPosition? {
-        val a = projection(song, sample, now)?.takeIf { it.rollover } ?: return null
+        val a = projection(song, sample, now) ?: return null
+        a.correction?.takeIf { it.at <= now }?.let {
+            return PlaybackPosition.snapshot(it.elapsed, song.duration, 1.0, true, it.at, now)
+        }
+        if (!a.rollover) return null
         return PlaybackPosition.snapshot(0L, song.duration, 1.0, true, a.raw.updatedAt, now)
     }
 }

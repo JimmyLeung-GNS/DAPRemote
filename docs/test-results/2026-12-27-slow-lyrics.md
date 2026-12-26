@@ -1,5 +1,7 @@
 # 27 December 2026 · Offline lyrics across natural song changes
 
+**Follow-up.** [Companion update, restart while playing and refresh during sleep](2026-12-27-sleep-refresh.md). The installed Companion and final device state below refer to the end of this earlier run.
+
 [Measurements without song text](2026-12-27-slow-lyrics.json) · [Earlier two-reader run](2026-12-26-two-reader-timing.md) · [Physical Apple checks](#physical-apple-checks)
 
 The owner still saw the wrong time and a request to reopen Lyrics on both Pixel and Apple devices. **Reproduced an elapsed-time error that survived a correct 06:50 display.** The next song could have the correct file but no moving highlight. A separate interrupted-reader case and a slow Bluetooth transfer also needed fixes.
@@ -35,7 +37,7 @@ An existing approved, authenticated and encrypted Windows Bluetooth client reque
 * All ten pairs around 06:50 and all ten after waking were within one second. Mango/Pixel read 06:49/6:48, **06:50/6:50**, 06:51/6:51 and later 08:31/8:30, 08:32/8:32. The 06:50 captures were approximately 24 ms apart.
 * Without a fresh visible Mango reading for three seconds, the phone marks the last observed time. Seven sleeping checks retained **Last 6:54** as highlights moved from 427,150 to 498,470 ms. Three later checks retained **Last 9:03**. On a new recording with no visible timer the playing display uses dashes. Only the lyric scheduler advances an estimate. When paused, the reported position is stationary.
 * The player stayed asleep into item 9. At +3.598 seconds the old words were gone and **Reading** showed. At +12.638, +19.778 and +28.578 the first eight matching lines and the instrumental section were visible. The first nonblank cue was at 29,362 ms. At +37.108 the selected line matched 35,762 ms. At +46.128 it was consistent with 43,347 ms, but identical words recur twice so the exact cue is ambiguous. Paused at 51,017 ms.
-* Windows received all three local files byte-for-byte in 8.656, 26.360 and 7.437 seconds. The middle file was 18,066 bytes, 7,388 after compression, in 21 fragments over 21.422 seconds between first and last. Timers at 10, 14, 17, 22 and 24 seconds arrived during the file. The gap from completion to the next timer was 6.906 seconds. No physical success over 30 seconds is claimed. The extended deadline was exercised in tests.
+* Windows received all three local files byte-for-byte in 8.656, 26.360 and 7.437 seconds. The middle file was 18,066 bytes, 7,388 after compression, in 21 fragments over 21.422 seconds between first and last. Timers at 10, 14, 17, 22 and 24 seconds arrived during the file. The timer interval across the end of the file was 6.906 seconds. The final fragments took 6.250 seconds of that interval. The next timer arrived 0.656 seconds after completion. No physical success over 30 seconds is claimed. The extended deadline was exercised in tests.
 
 ### Continuous run with the DX340 asleep
 
@@ -63,7 +65,7 @@ The [measurement file](2026-12-27-slow-lyrics.json) preserves the earlier APK di
 
 | Run | Observation |
 | --- | --- |
-| 28A | 71/74 readable pairs within one second, four expired labels and one blank crop. The gap after the file was 9.234 seconds. |
+| 28A | 71/74 readable pairs within one second, four expired labels and one blank crop. The timer interval across the end of the file was 9.234 seconds, with 0.953 seconds after completion. |
 | 29A | 81/81 within one second, one blank. This was still phone 11. |
 | 31A, 31B | The first attempt stopped after seven good pairs when ADB could not verify the route. The repeat on phone 12 had 71/71 within a second, one blank and one missed UI inspection. |
 | 32A | The Windows client timed out and closed after receiving 17/21 fragments of item 8. Pixel lyrics continued. The external observer and the phone are separate links. |

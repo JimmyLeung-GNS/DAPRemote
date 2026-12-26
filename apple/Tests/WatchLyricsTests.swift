@@ -338,6 +338,26 @@ final class WatchLyricsTests: XCTestCase {
         XCTAssertNil(refresh(["lyricsClockKey": String(repeating: "a", count: 63) + "1"]))
     }
 
+    func testCorrectedHostPositionRestoresTheRightCueWithoutALiveReading() throws {
+        var song = state
+        song["source"] = "com.ibasso.music"
+        song["duration"] = 594_000
+        song["playbackSpeed"] = 1
+        song["position"] = 594_000
+        let lines = try XCTUnwrap(WatchLyrics(reply: reply(
+            "[06:50]On screen\n[07:02.33]On return\n[08:09.41]Later\n[09:53]End"), state: song))
+        let previous = MangoTimerReading(key: clock, position: 413_000, stale: true)
+        song["position"] = 424_586
+        XCTAssertEqual(lines.current(state: song, ageMs: 0), 1)
+        XCTAssertEqual(WatchPlaybackTime.mangoLabel(state: song, reading: previous), "Last 06:53")
+        // Another authorized link can join with the display off. It has no timer.
+        song["position"] = 492_101
+        XCTAssertEqual(lines.current(state: song, ageMs: 0), 2)
+        XCTAssertEqual(WatchPlaybackTime.mangoLabel(state: song, reading: nil), "–:––")
+        song["position"] = 411_000
+        XCTAssertEqual(lines.current(state: song, ageMs: 0), 0)
+    }
+
     func testProjectedMangoStateAfterSleepDoesNotAdvanceTheLineEarly() throws {
         var song = state
         song["source"] = "com.ibasso.music"

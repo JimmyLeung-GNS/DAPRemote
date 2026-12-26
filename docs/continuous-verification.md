@@ -1,5 +1,9 @@
 # Development verification on GitHub
 
+## 27 December 2026 · Refresh after sleep
+
+[Offline checks, previous CI and limits](test-results/2026-12-27-sleep-refresh.md#automated-checks). Verify each workflow for the exact checkpoint SHA. If only the matching test files changed under `phone` and `apple`, run Mac preparation manually on that branch. Keep the simulator's synthetic return, matching saved offer and Watch results distinct from personal signing, Apple Bluetooth and actual delivery.
+
 ## 27 December 2026 · Slow files and sleeping transitions
 
 [Windows checks and parent workflows](test-results/2026-12-27-slow-lyrics.md#automated-checks). Verify all three workflows on the new commit. Check the same-process iPhone switch and correct return, saved version, matching Watch offer, wrist dim and raise, frame timing tests and packaged versions. Remote and LyricsLive should be **13**, Watch and launcher **11**. Physical Apple signing and installation remain separate.

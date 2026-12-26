@@ -1151,6 +1151,70 @@ void _readerRecoveryTests(TargetPlatform platform) {
   );
 
   testWidgets(
+    '$platform a corrected sleeping snapshot restores cues without inventing a Mango second',
+    (t) async {
+      var now = 0;
+      Json sample(String id, int position, {String phase = 'connected'}) {
+        final song = _savedLink(_musicState(), sample: id, phase: phase)
+          ..['mangoTimeDirect'] = true;
+        song['state'].addAll({
+          'playing': true,
+          'playbackState': 3,
+          'playbackSpeed': 1,
+          'position': position,
+          'duration': 594000,
+        });
+        return song;
+      }
+
+      final (r, b, _) = await _mount(
+        t,
+        platform,
+        initial: sample('joined', 594000),
+        now: () => now,
+        text:
+            '[06:50]On screen\n[07:02.33]On return\n[08:09.41]Later\n[09:53]End',
+      );
+      String? cue() =>
+          t.widget<Text>(find.byKey(const ValueKey('lyric-current'))).data;
+      void tick(String id, int value) => r.accept({
+        'bridgeVersion': 1,
+        'kind': 'mangoTime',
+        'key': _key,
+        'stateSampleId': id,
+        'position': value,
+        'stale': false,
+      });
+      tick('joined', 412000);
+      await t.pump();
+      now = 954;
+      await t.pump(const Duration(milliseconds: 954));
+      tick('joined', 413000);
+      await t.pump();
+      expect(cue(), 'On screen');
+      now += 11586;
+      await t.pump(const Duration(milliseconds: 11586));
+      r.accept(sample('asleep', 424586));
+      await t.pump();
+      expect(find.text('Last 6:53'), findsOneWidget);
+      expect(cue(), 'On return');
+      r.accept(sample('', 0, phase: 'connecting'));
+      await t.pump();
+      expect(find.text('On return'), findsNothing);
+      now += 67515;
+      r.accept(sample('rejoined', 492101));
+      tick('asleep', 593000);
+      await t.pump(const Duration(milliseconds: 750));
+      await t.pump();
+      expect(r.mangoTimer.value, isNull);
+      expect(find.text('--:--'), findsOneWidget);
+      expect(cue(), 'Later');
+      expect(b.calls, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     '$platform saved link loss restores offline choices without repeating a panel read',
     (t) async {
       final (r, b, _) = await _mount(

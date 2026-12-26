@@ -1,5 +1,13 @@
 # Implementation status
 
+## 27 December 2026 · 05:02 HKT · Mango after a phone restart and seven sleeping refreshes
+
+[Physical measurements, limits and CI evidence](test-results/2026-12-27-sleep-refresh.md). DX340 Companion `d3538293…` is installed in place and Pixel 9a Remote 13 `388e2459…` is unchanged. Companion now retains a verified cue estimate on an ordinary refresh even if it joined without the preceding song. The cold Companion case is a regression test. On hardware the phone process restarted during playback, reconnected, reused the saved copy on opening Lyrics and followed the next recording automatically with the player asleep.
+
+In the two-client repeat **79/79** Mango and Pixel captures agreed within one second. Mango showed 06:50 when Pixel showed 6:49, then both showed 06:51. The Pixel reader followed 7 → 8 → 9 with the right title and artist in **42/42** checks. Two showed **Reading**. Seven sleeping refreshes preserved the time progression while Pixel showed **Last 6:53**. Keep the earlier Windows link timeout and the missing local Apple Music lyric file visible.
+
+Both sources are paused. Mango item 21 is at 48,126 ms and Apple Music at 33,185 ms. The DX340 display is off. Physical iPhone, Watch and explicit handoff remain open. [Check actual builds on the authorized Mac](mac-iphone-quickstart.md#check-the-installed-builds-first).
+
 ## 27 December 2026 · 04:00 HKT · Lyrics through four changes with Mango asleep
 
 [Physical measurements, failed runs and Apple checklist](test-results/2026-12-27-slow-lyrics.md). DX340 Companion `85168a34…` and Pixel 9a Remote **0.2.0 (13)** `388e2459…` are installed and verified. A correct 06:50 display could still be followed by a wrong song position. On the repeat the new host sent 243 and 200 ms for the two incoming recordings. The open reader followed 7 → 8 → 9, then 21 → 22 → 23 → 24 → 25 with the player asleep throughout the latter run. All 46 stable inspections had the expected title and artist. Three showed **Reading**, 43 already had matching words. The saved choice reopened after restart without a file request.

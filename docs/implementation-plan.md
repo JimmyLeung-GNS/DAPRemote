@@ -1,5 +1,7 @@
 # DX340 Bluetooth Remote Implementation Plan
 
+**27 December 2026 · 05:02 HKT.** [Matching lyric cues on refresh](test-results/2026-12-27-sleep-refresh.md). The Pixel app reconnected during playback and reused its saved file on the sleeping player. Repeat the visible timer, stale label, natural change, restart and explicit phone-to-Watch delivery on physical Apple devices. Keep the cold Companion regression in the automated suite. Preserve the interrupted diagnostic run.
+
 **27 December 2026 · 04:00 HKT.** [Pixel and DX340 evidence](test-results/2026-12-27-slow-lyrics.md) includes the failed incoming clock, correction, four consecutive sleeping changes and restart. On the actual iPhone **13** and Watch **11** builds verify the same transitions and explicit handoff. Measure time during slow local transfers, compare the first advancing cue after a change and record terminal timeouts separately from missing files.
 
 **26 December 2026 · 22:57 HKT.** See [Mango time on two connections](test-results/2026-12-26-two-reader-timing.md) for the physical Pixel run and the separate Swift replay. Verify the same transitions, timer expiry and delivery on personally signed Apple devices. Keep slow transfers, missing files, field conditions and continuous unplugged sleep separate.

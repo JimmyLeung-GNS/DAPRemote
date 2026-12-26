@@ -1,0 +1,1275 @@
+{
+  "parent": "17c5b79b2ee60c6e8cba381371ad36f184591000",
+  "zone": "Asia/Hong_Kong",
+  "date": "2026-12-27",
+  "products": {"player": "DX340 Android 13, Mango 4.1.37 (240), Apple Music 7.1.0 (1635)", "phone": "Pixel 9a Android 17, shared Remote 0.2.0 (13)", "host": "DX340 Companion 0.1.0 (1)"},
+  "update38": {
+    "prior": "85168a3404633e1d751d6898902dabeb56eb7f5bb1f0eb12d6aa779d3ba87573",
+    "installed": "d3538293601902f31566856ec40c7e28e741b3c7dd09a1485f3f81c59f75d567",
+    "remoteUnchanged": "388e24598d3507b8f4ae314a325c15b591467c379d592e1d28ef0aa507a638fc",
+    "signingVerified": true,
+    "firstReady": 2.89,
+    "asleep": true,
+    "firstDisplay": "off",
+    "subscribers": 1,
+    "verified": true,
+    "inventoryChanges": ["companion apk"]
+  },
+  "restartDuringPlayback": [
+    {
+      "began": true,
+      "position": 48062,
+      "off": true,
+      "counts": [0, 0]
+    },
+    {
+      "reader": {
+        "at": 8.45,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 21,
+        "clock": "Elapsed --:-- of 0:59, Mango timer unavailable",
+        "hits": 4,
+        "others": [],
+        "selected": [],
+        "flags": ["Timed"],
+        "rest": true,
+        "synced": false
+      },
+      "phase": "playing",
+      "span": [5.891, 8.453],
+      "hostSnapshot": 48558,
+      "sessionMs": 48422,
+      "asleep": true
+    },
+    {"changed": 22, "at": 17.844},
+    {
+      "reader": {
+        "at": 24.77,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 22,
+        "clock": "Elapsed --:-- of 1:58, Mango timer unavailable",
+        "hits": 5,
+        "others": [],
+        "selected": [],
+        "flags": ["Timed", "Saved offline"],
+        "rest": true,
+        "synced": false
+      },
+      "phase": "natural",
+      "span": [22.219, 24.766],
+      "hostSnapshot": 138,
+      "sessionMs": 59307,
+      "asleep": true
+    },
+    {
+      "reader": {
+        "at": 31.23,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 22,
+        "clock": "Elapsed --:-- of 1:58, Mango timer unavailable",
+        "hits": 5,
+        "others": [],
+        "selected": [],
+        "flags": ["Timed", "Saved offline"],
+        "rest": true,
+        "synced": false
+      },
+      "phase": "saved",
+      "span": [28.703, 31.235],
+      "hostSnapshot": 138,
+      "sessionMs": 59307,
+      "asleep": true
+    },
+    {
+      "away": 43.328,
+      "before": [0, 0],
+      "hidden": [0, 0],
+      "subscribers": 0,
+      "asleep": true
+    },
+    {
+      "reader": {
+        "at": 51.83,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 22,
+        "clock": "Elapsed --:-- of 1:58, Mango timer unavailable",
+        "hits": 6,
+        "others": [],
+        "selected": [34100],
+        "flags": ["Timed", "Saved offline"],
+        "rest": false,
+        "synced": false
+      },
+      "phase": "resumed",
+      "span": [49.328, 51.828],
+      "hostSnapshot": 30436,
+      "sessionMs": 59307,
+      "asleep": true
+    },
+    {
+      "returned": 54.172,
+      "after": [1, 0],
+      "subscribers": 1,
+      "sameProcess": true
+    },
+    {"stoppedPhone": 61.703, "subscribers": 0, "asleep": true},
+    {
+      "reconnected": 69.141,
+      "readyS": 6.297,
+      "newProcess": true,
+      "counts": [0, 0],
+      "subscribers": 1,
+      "asleep": true
+    },
+    {
+      "reader": {
+        "at": 78.39,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 22,
+        "clock": "Elapsed --:-- of 1:58, Mango timer unavailable",
+        "hits": 8,
+        "others": [],
+        "selected": [60480],
+        "flags": ["Timed", "Saved offline"],
+        "rest": false,
+        "synced": false
+      },
+      "phase": "fresh",
+      "span": [75.844, 78.391],
+      "hostSnapshot": 49788,
+      "sessionMs": 59307,
+      "asleep": true
+    },
+    {
+      "reader": {
+        "at": 85.14,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 22,
+        "clock": "Elapsed --:-- of 1:58, Mango timer unavailable",
+        "hits": 6,
+        "others": [],
+        "selected": [67030],
+        "flags": ["Timed", "Saved offline"],
+        "rest": false,
+        "synced": false
+      },
+      "phase": "progress",
+      "span": [82.641, 85.141],
+      "hostSnapshot": 49788,
+      "sessionMs": 59307,
+      "asleep": true
+    },
+    {
+      "reader": {
+        "at": 93.89,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 22,
+        "clock": "Elapsed --:-- of 1:58, Mango timer unavailable",
+        "hits": 6,
+        "others": [],
+        "selected": [],
+        "flags": ["Timed", "Saved offline"],
+        "rest": true,
+        "synced": false
+      },
+      "phase": "progress",
+      "span": [91.36, 93.891],
+      "hostSnapshot": 49788,
+      "sessionMs": 59307,
+      "asleep": true
+    },
+    {
+      "reader": {
+        "at": 102.59,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 22,
+        "clock": "Elapsed --:-- of 1:58, Mango timer unavailable",
+        "hits": 6,
+        "others": [],
+        "selected": [],
+        "flags": ["Timed", "Saved offline"],
+        "rest": true,
+        "synced": false
+      },
+      "phase": "progress",
+      "span": [100.063, 102.594],
+      "hostSnapshot": 49788,
+      "sessionMs": 59307,
+      "asleep": true
+    },
+    {
+      "reader": {
+        "at": 111.39,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 22,
+        "clock": "Elapsed --:-- of 1:58, Mango timer unavailable",
+        "hits": 6,
+        "others": [],
+        "selected": [],
+        "flags": ["Timed", "Saved offline"],
+        "rest": true,
+        "synced": false
+      },
+      "phase": "progress",
+      "span": [108.844, 111.391],
+      "hostSnapshot": 49788,
+      "sessionMs": 59307,
+      "asleep": true
+    },
+    {
+      "reader": {
+        "at": 120.05,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 22,
+        "clock": "Elapsed --:-- of 1:58, Mango timer unavailable",
+        "hits": 6,
+        "others": [],
+        "selected": [],
+        "flags": ["Timed", "Saved offline"],
+        "rest": true,
+        "synced": false
+      },
+      "phase": "progress",
+      "span": [117.563, 120.047],
+      "hostSnapshot": 49788,
+      "sessionMs": 59307,
+      "asleep": true
+    },
+    {"changed": 23, "at": 135.656},
+    {
+      "reader": {
+        "at": 143.72,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 23,
+        "clock": "Elapsed --:-- of 1:05, Mango timer unavailable",
+        "hits": 10,
+        "others": [],
+        "selected": [8963],
+        "flags": ["Timed"],
+        "rest": false,
+        "synced": false
+      },
+      "phase": "next",
+      "span": [140.375, 143.719],
+      "hostSnapshot": 141,
+      "sessionMs": 0,
+      "asleep": true
+    },
+    {
+      "reader": {
+        "at": 152.12,
+        "reader": true,
+        "title": true,
+        "artist": true,
+        "row": 23,
+        "clock": "Elapsed --:-- of 1:05, Mango timer unavailable",
+        "hits": 11,
+        "others": [],
+        "selected": [17062],
+        "flags": ["Timed"],
+        "rest": false,
+        "synced": false
+      },
+      "phase": "next",
+      "span": [148.516, 152.125],
+      "hostSnapshot": 141,
+      "sessionMs": 0,
+      "asleep": true
+    },
+    {
+      "end": 154.563,
+      "counts": [0, 1],
+      "asleep": true
+    },
+    {"paused": true, "row": 23, "ms": 22661, "appleStillPaused": true, "asleep": true, "subscribers": 1, "phoneVisible": true, "settings": true}
+  ],
+  "restored38": {"sameInventory": true, "bothPaused": true, "appleSameMs": 33185, "mangoItem": 21, "mangoMs": 48189, "deltaMs": 127},
+  "stopped39A": {
+    "name": "39A",
+    "reason": "Second Windows diagnostic connection closed during item 7",
+    "at": 36.657,
+    "timers": 6,
+    "pairs": [
+      [7, 7]
+    ],
+    "last": {
+      "mango": "00:08",
+      "pixel": "Elapsed 0:08 of 4:23, last reported",
+      "hits": 10,
+      "others": [],
+      "row": 7,
+      "pos": 8969,
+      "header": true
+    },
+    "unchangedApple": true,
+    "subscriptionsAtCleanup": 1,
+    "controllerEvent": {
+      "connected": "04:41:17.358",
+      "disconnected": "04:41:57.076",
+      "controllerReason": 34,
+      "observedDurationMs": 39718,
+      "reconnected": "04:41:58.404",
+      "parameterUpdate": "04:41:59.964",
+      "updateStatus": 0,
+      "interval": 48,
+      "closedDuringCleanup": "04:42:12.178",
+      "cleanupControllerReason": 19
+    }
+  },
+  "units": ["Regular pairs and burst pairs list Mango and Pixel whole seconds in this order. Blank crops stay null.", "Restart counts list GET_STATE then GET_LYRICS seen in the corresponding diagnostic log windows. Time spans use seconds since the test baseline.", "Host snapshots and raw session positions are Android values, not the time when the phone tree was collected. Cue options in milliseconds are matched by displayed words. Repeated lines can have multiple options.", "The second link belongs to an approved Windows client. Swift replay uses its captured frames with simulated timing. No physical Apple hardware or WatchConnectivity result.", "Private recordings, lyrics, images, device IDs, raw packets and signing material are excluded.", "Item 8 refreshes are numbered from zero. First matching check times refer to the end of each inspection. Windows GET_STATE samples precede the screen checks. The two Swift comparisons use the same recording and frames.", "The 38A restart is of the Android phone only. Companion remained running. Removing the previous-song callback in the late Companion test is a simulation.", "The Android player was on USB power. Network interfaces were available. No physical Apple phone or watch was connected to this Windows test."],
+  "windowsChecks": {
+    "android": {"coreProtocol": 169, "hostDebug": 250, "sourceAdapters": 373, "controller": 27, "library": 7, "clockSubset": 20},
+    "swiftPortable": 46,
+    "swiftSourcesParsed": 28,
+    "flutterSelected": 405,
+    "iPhonePresentationFixtures": 4
+  },
+  "parentChecks": {"nativeApple": 52000984612, "sharedPhone": 52000984589, "applePreparation": 52000984580, "allPassed": true, "sharedFlutter": 1912, "nativeSwift": 118},
+  "run39": {
+    "name": "39B",
+    "physical": {
+      "reader": [
+        {"item": 7, "checks": 9, "matchingLinesPresent": 9, "firstTime": "Elapsed 0:12 of 4:23, Mango", "initiallyReading": false},
+        {
+          "item": 8,
+          "checks": 27,
+          "matchingLinesPresent": 26,
+          "firstTime": "Elapsed 0:02 of 9:54, Mango",
+          "initiallyReading": true,
+          "rawMediaSessionMs": 263242,
+          "firstMatchingCheckSeconds": 15.443,
+          "firstMatchingLineCount": 4
+        },
+        {
+          "item": 9,
+          "checks": 6,
+          "matchingLinesPresent": 5,
+          "firstTime": "Elapsed --:-- of 3:12, Mango timer unavailable",
+          "initiallyReading": true,
+          "rawMediaSessionMs": 593311,
+          "firstMatchingCheckSeconds": 12.362,
+          "firstMatchingLineCount": 8
+        }
+      ],
+      "regularByItem": {
+        "7": [
+          [15, 15],
+          [27, 26],
+          [38, 38],
+          [54, 54],
+          [65, 65],
+          [77, 77],
+          [91, 91],
+          [102, 102],
+          [114, 114],
+          [126, 126],
+          [139, 138],
+          [153, 153],
+          [165, 165],
+          [177, 177],
+          [188, 188],
+          [200, 200],
+          [212, 212],
+          [224, 224],
+          [236, 236]
+        ],
+        "8": [
+          [6, 5],
+          [17, 16],
+          [37, 36],
+          [46, 46],
+          [57, 57],
+          [67, 67],
+          [78, 77],
+          [88, 88],
+          [98, 98],
+          [109, 108],
+          [119, 119],
+          [129, 129],
+          [140, 139],
+          [150, 150],
+          [160, 159],
+          [170, 170],
+          [181, 181],
+          [191, 191],
+          [202, 201],
+          [212, 211],
+          [222, 222],
+          [233, 233],
+          [243, 243],
+          [254, 254],
+          [264, 264],
+          [275, 275],
+          [285, 284],
+          [295, 295],
+          [306, 305],
+          [317, 317],
+          [328, 328],
+          [338, 338],
+          [348, 347],
+          [358, 358],
+          [369, 368],
+          [380, 380],
+          [507, 507],
+          [517, 517],
+          [527, 527],
+          [539, 539]
+        ]
+      },
+      "around0650": [
+        [402, 402],
+        [403, 403],
+        [404, 404],
+        [405, 405],
+        [406, 406],
+        [407, 407],
+        [408, 408],
+        [410, 409],
+        [411, 410],
+        [411, 411]
+      ],
+      "wake": [
+        [492, 491],
+        [493, 492],
+        [494, 494],
+        [495, 494],
+        [496, 496],
+        [497, 497],
+        [498, 498],
+        [499, 499],
+        [500, 500],
+        [501, 501]
+      ],
+      "maxBurstMidpointDifferenceMs": 164.5,
+      "withinOneSecond": 79,
+      "pixelSecondsBehind": {"0": 59, "1": 20},
+      "lastLabelsAtMangoSeconds": [],
+      "digitsInspected": [
+        {
+          "read": [null, 67],
+          "visuallyChecked": [67, 67]
+        },
+        {
+          "read": [null, null],
+          "visuallyChecked": [109, 108]
+        },
+        {
+          "read": [402, 402],
+          "visuallyChecked": [402, 402]
+        },
+        {
+          "read": [403, 403],
+          "visuallyChecked": [403, 403]
+        },
+        {
+          "read": [404, 404],
+          "visuallyChecked": [404, 404]
+        },
+        {
+          "read": [405, 405],
+          "visuallyChecked": [405, 405]
+        },
+        {
+          "read": [406, 406],
+          "visuallyChecked": [406, 406]
+        },
+        {
+          "read": [407, 407],
+          "visuallyChecked": [407, 407]
+        },
+        {
+          "read": [408, 408],
+          "visuallyChecked": [408, 408]
+        },
+        {
+          "read": [410, 409],
+          "visuallyChecked": [410, 409]
+        },
+        {
+          "read": [411, 410],
+          "visuallyChecked": [411, 410]
+        },
+        {
+          "read": [411, 411],
+          "visuallyChecked": [411, 411]
+        },
+        {
+          "read": [null, 491],
+          "visuallyChecked": [492, 491]
+        },
+        {
+          "read": [493, 492],
+          "visuallyChecked": [493, 492]
+        },
+        {
+          "read": [494, 494],
+          "visuallyChecked": [494, 494]
+        },
+        {
+          "read": [495, 494],
+          "visuallyChecked": [495, 494]
+        },
+        {
+          "read": [496, 496],
+          "visuallyChecked": [496, 496]
+        },
+        {
+          "read": [497, 497],
+          "visuallyChecked": [497, 497]
+        },
+        {
+          "read": [498, 498],
+          "visuallyChecked": [498, 498]
+        },
+        {
+          "read": [499, 499],
+          "visuallyChecked": [499, 499]
+        },
+        {
+          "read": [500, 500],
+          "visuallyChecked": [500, 500]
+        },
+        {
+          "read": [501, 501],
+          "visuallyChecked": [501, 501]
+        }
+      ],
+      "matchingTitleAndArtist": 42,
+      "otherDistinctLines": 0,
+      "observedManualReopenPrompts": 0,
+      "asleepThroughChangeToItem9": true,
+      "lastSeenBeforeSleepSeconds": [413, 544],
+      "pausedItem9Ms": 50698,
+      "visibleStart": {
+        "mango": "00:08",
+        "pixel": "Elapsed 0:08 of 4:23, last reported",
+        "hits": 10,
+        "others": [],
+        "row": 7,
+        "pos": 8969,
+        "header": true
+      },
+      "missedUIInspections": 0,
+      "unreadablePixelDigitCrops": 0
+    },
+    "windows": {
+      "readOnly": true,
+      "protection": "ENCRYPTION_AND_AUTHENTICATION",
+      "mtu": 517,
+      "subscriptionsBeforeAndDuring": [1, 2],
+      "countAtImmediateCleanup": 2,
+      "files": [
+        {"row": 7, "ms": 6406, "exact": true, "localBytes": 1745, "zBytes": 894},
+        {"row": 8, "ms": 16047, "exact": true, "localBytes": 18066, "zBytes": 7388},
+        {"row": 9, "ms": 4578, "exact": true, "localBytes": 1684, "zBytes": 747}
+      ],
+      "item8StateSeconds": 285.562,
+      "item8FirstTimerSeconds": 286.281,
+      "item8FirstTimerMs": 0,
+      "item8Fragments": 21,
+      "firstToLastMs": 11703,
+      "betweenFragmentsMs": [12000, 14000, 16000, 18000, 20000],
+      "disconnected": true,
+      "timerBeforeFileToFirstInterleavedMs": 3657,
+      "reading410AfterPairMidpointMs": [284.7],
+      "samePrefixChecks": [7, 8, 9],
+      "neededMoreThan30s": false,
+      "timerIntervalAcrossFileEndMs": 1688,
+      "gapToFirstTimerAfterFileMs": 485,
+      "lastInterleavedTimerToFileEndMs": 1203,
+      "subscriptionsRecheckedBeforeRestore": 1
+    },
+    "portableSwiftReplay": {
+      "messages": 736,
+      "frames": 788,
+      "timerCount": 715,
+      "invalidTimer": 0,
+      "cleared": 2,
+      "lyrics": 3,
+      "timedRowCounts": [49, 188, 42],
+      "at0650": ["06:49"],
+      "finalPauseLabel": "00:50",
+      "physicalWatch": false,
+      "watchConnectivity": false,
+      "sleep": [
+        {
+          "item": 8,
+          "pixelTime": "Elapsed 6:53 of 9:54, last seen on Mango",
+          "swiftTime": "Last 06:53",
+          "rest": false,
+          "possiblePixelCuesMs": [422330],
+          "swiftCueMs": 422330,
+          "swiftSamplesMs": [-1, -1, 422330, 422330, 422330],
+          "uiSpanSeconds": 3.75,
+          "refresh": 0
+        },
+        {
+          "item": 8,
+          "pixelTime": "Elapsed 6:53 of 9:54, last seen on Mango",
+          "swiftTime": "Last 06:53",
+          "rest": false,
+          "possiblePixelCuesMs": [431760],
+          "swiftCueMs": 431760,
+          "swiftSamplesMs": [429320, 429320, 431760, 431760, 431760],
+          "uiSpanSeconds": 2.656,
+          "refresh": 1
+        },
+        {
+          "item": 8,
+          "pixelTime": "Elapsed 6:53 of 9:54, last seen on Mango",
+          "swiftTime": "Last 06:53",
+          "rest": false,
+          "possiblePixelCuesMs": [439180],
+          "swiftCueMs": 439180,
+          "swiftSamplesMs": [439180, 439180, 439180, 439180, 439180],
+          "uiSpanSeconds": 2.516,
+          "refresh": 2
+        },
+        {
+          "item": 8,
+          "pixelTime": "Elapsed 6:53 of 9:54, last seen on Mango",
+          "swiftTime": "Last 06:53",
+          "rest": false,
+          "possiblePixelCuesMs": [448580],
+          "swiftCueMs": 448580,
+          "swiftSamplesMs": [448580, 448580, 448580, 448580, 452010],
+          "uiSpanSeconds": 2.5,
+          "refresh": 3
+        },
+        {
+          "item": 8,
+          "pixelTime": "Elapsed 6:53 of 9:54, last seen on Mango",
+          "swiftTime": "Last 06:53",
+          "rest": false,
+          "possiblePixelCuesMs": [460810],
+          "swiftCueMs": 460810,
+          "swiftSamplesMs": [457900, 457900, 460810, 460810, 460810],
+          "uiSpanSeconds": 3.469,
+          "refresh": 4
+        },
+        {
+          "item": 8,
+          "pixelTime": "Elapsed 6:53 of 9:54, last seen on Mango",
+          "swiftTime": "Last 06:53",
+          "rest": false,
+          "possiblePixelCuesMs": [469550],
+          "swiftCueMs": 469550,
+          "swiftSamplesMs": [469550, 469550, 469550, 469550, 469550],
+          "uiSpanSeconds": 2.531,
+          "refresh": 5
+        },
+        {
+          "item": 8,
+          "pixelTime": "Elapsed 6:53 of 9:54, last seen on Mango",
+          "swiftTime": "Last 06:53",
+          "rest": false,
+          "possiblePixelCuesMs": [480200],
+          "swiftCueMs": 480200,
+          "swiftSamplesMs": [474820, 474820, 480200, 480200, 480200],
+          "uiSpanSeconds": 2.813,
+          "refresh": 6
+        },
+        {
+          "item": 8,
+          "pixelTime": "Elapsed 9:04 of 9:54, last seen on Mango",
+          "swiftTime": "Last 09:04",
+          "rest": false,
+          "possiblePixelCuesMs": [548620],
+          "swiftCueMs": 548620,
+          "swiftSamplesMs": [542590, 548620, 548620, 548620, 548620],
+          "uiSpanSeconds": 2.437,
+          "refresh": null
+        },
+        {
+          "item": 8,
+          "pixelTime": "Elapsed 9:04 of 9:54, last seen on Mango",
+          "swiftTime": "Last 09:04",
+          "rest": false,
+          "possiblePixelCuesMs": [563970],
+          "swiftCueMs": 561690,
+          "swiftSamplesMs": [561690, 561690, 561690, 561690, 563970],
+          "uiSpanSeconds": 2.563,
+          "refresh": null
+        },
+        {
+          "item": 8,
+          "pixelTime": "Elapsed 9:04 of 9:54, last seen on Mango",
+          "swiftTime": "Last 09:04",
+          "rest": false,
+          "possiblePixelCuesMs": [576340],
+          "swiftCueMs": 576340,
+          "swiftSamplesMs": [572390, 576340, 576340, 576340, 576340],
+          "uiSpanSeconds": 2.515,
+          "refresh": null
+        },
+        {
+          "item": 9,
+          "pixelTime": "Elapsed --:-- of 3:12, Mango timer unavailable",
+          "swiftTime": "–:––",
+          "rest": true,
+          "possiblePixelCuesMs": [],
+          "swiftCueMs": -1,
+          "swiftSamplesMs": [-1, -1, -1, -1, -1],
+          "uiSpanSeconds": 2.516,
+          "refresh": null
+        },
+        {
+          "item": 9,
+          "pixelTime": "Elapsed --:-- of 3:12, Mango timer unavailable",
+          "swiftTime": "–:––",
+          "rest": true,
+          "possiblePixelCuesMs": [],
+          "swiftCueMs": -1,
+          "swiftSamplesMs": [-1, -1, -1, -1, -1],
+          "uiSpanSeconds": 2.547,
+          "refresh": null
+        },
+        {
+          "item": 9,
+          "pixelTime": "Elapsed --:-- of 3:12, Mango timer unavailable",
+          "swiftTime": "–:––",
+          "rest": false,
+          "possiblePixelCuesMs": [35762],
+          "swiftCueMs": 35762,
+          "swiftSamplesMs": [31731, 35762, 35762, 35762, 35762],
+          "uiSpanSeconds": 2.468,
+          "refresh": null
+        },
+        {
+          "item": 9,
+          "pixelTime": "Elapsed --:-- of 3:12, Mango timer unavailable",
+          "swiftTime": "–:––",
+          "rest": false,
+          "possiblePixelCuesMs": [43347, 99157, 140857],
+          "swiftCueMs": 43347,
+          "swiftSamplesMs": [43347, 43347, 43347, 43347, 43347],
+          "uiSpanSeconds": 2.531,
+          "refresh": null
+        }
+      ],
+      "noCueValue": -1,
+      "sleepMidpointDisagreements": 1
+    },
+    "sleepPlayback": {
+      "rawNextMs": [263242, 593311],
+      "hostPlayingMs": [274, 203],
+      "firstNonblankItem9CueMs": 29362,
+      "screenMarks": [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true],
+      "after650CueOptionsMs": [
+        [422330],
+        [431760],
+        [439180],
+        [448580],
+        [460810],
+        [469550],
+        [480200]
+      ],
+      "item9": [
+        {
+          "atS": 3.622,
+          "lines": 0,
+          "rest": false,
+          "possibleCueMs": []
+        },
+        {
+          "atS": 12.362,
+          "lines": 8,
+          "rest": true,
+          "possibleCueMs": []
+        },
+        {
+          "atS": 19.442,
+          "lines": 8,
+          "rest": true,
+          "possibleCueMs": []
+        },
+        {
+          "atS": 28.332,
+          "lines": 8,
+          "rest": true,
+          "possibleCueMs": []
+        },
+        {
+          "atS": 37.152,
+          "lines": 8,
+          "rest": false,
+          "possibleCueMs": [35762]
+        },
+        {
+          "atS": 45.872,
+          "lines": 10,
+          "rest": false,
+          "possibleCueMs": [43347, 99157, 140857]
+        }
+      ]
+    },
+    "burstMidpoints": [
+      {
+        "atS": 687.918,
+        "gapMs": 39.0,
+        "observedSeconds": [402, 402]
+      },
+      {
+        "atS": 688.9883,
+        "gapMs": 23.5,
+        "observedSeconds": [403, 403]
+      },
+      {
+        "atS": 690.0197,
+        "gapMs": 54.5,
+        "observedSeconds": [404, 404]
+      },
+      {
+        "atS": 691.043,
+        "gapMs": 164.0,
+        "observedSeconds": [405, 405]
+      },
+      {
+        "atS": 692.1523,
+        "gapMs": 23.5,
+        "observedSeconds": [406, 406]
+      },
+      {
+        "atS": 693.1405,
+        "gapMs": 125.0,
+        "observedSeconds": [407, 407]
+      },
+      {
+        "atS": 694.242,
+        "gapMs": 78.0,
+        "observedSeconds": [408, 408]
+      },
+      {
+        "atS": 695.2773,
+        "gapMs": 164.5,
+        "observedSeconds": [410, 409]
+      },
+      {
+        "atS": 696.4025,
+        "gapMs": 39.0,
+        "observedSeconds": [411, 410]
+      },
+      {
+        "atS": 697.4375,
+        "gapMs": 0.0,
+        "observedSeconds": [411, 411]
+      },
+      {
+        "atS": 777.5663,
+        "gapMs": 70.5,
+        "observedSeconds": [492, 491]
+      },
+      {
+        "atS": 778.625,
+        "gapMs": 0.0,
+        "observedSeconds": [493, 492]
+      },
+      {
+        "atS": 779.617,
+        "gapMs": 47.0,
+        "observedSeconds": [494, 494]
+      },
+      {
+        "atS": 780.629,
+        "gapMs": 164.0,
+        "observedSeconds": [495, 494]
+      },
+      {
+        "atS": 781.7383,
+        "gapMs": 148.5,
+        "observedSeconds": [496, 496]
+      },
+      {
+        "atS": 782.8673,
+        "gapMs": 15.5,
+        "observedSeconds": [497, 497]
+      },
+      {
+        "atS": 783.8828,
+        "gapMs": 62.5,
+        "observedSeconds": [498, 498]
+      },
+      {
+        "atS": 784.9217,
+        "gapMs": 46.5,
+        "observedSeconds": [499, 499]
+      },
+      {
+        "atS": 785.9527,
+        "gapMs": 62.5,
+        "observedSeconds": [500, 500]
+      },
+      {
+        "atS": 787.0195,
+        "gapMs": 39.0,
+        "observedSeconds": [501, 501]
+      }
+    ]
+  },
+  "sameFrames39": {
+    "previousAndCurrentSameFrames": true,
+    "simulatedTimingHeldCorrectFile": true,
+    "sameRevisionsOnRefresh": 7,
+    "compared": {
+      "prior": {"matchedMidpoint": 13, "anyMatched": 14, "compared": 14},
+      "current": {"matchedMidpoint": 13, "anyMatched": 14, "compared": 14}
+    },
+    "table": [
+      {
+        "item": 8,
+        "refresh": 0,
+        "timestampS": 708.687,
+        "pixelCuesMs": [422330],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 422898,
+          "corrected": false,
+          "cueMs": 422330,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [-1, -1, 422330, 422330, 422330]
+        },
+        "current": {
+          "positionMs": 422406,
+          "corrected": true,
+          "cueMs": 422330,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [-1, -1, 422330, 422330, 422330]
+        }
+      },
+      {
+        "item": 8,
+        "refresh": 1,
+        "timestampS": 718.656,
+        "pixelCuesMs": [431760],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 432809,
+          "corrected": false,
+          "cueMs": 431760,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [429320, 431760, 431760, 431760, 431760]
+        },
+        "current": {
+          "positionMs": 432375,
+          "corrected": true,
+          "cueMs": 431760,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [429320, 429320, 431760, 431760, 431760]
+        }
+      },
+      {
+        "item": 8,
+        "refresh": 2,
+        "timestampS": 728.039,
+        "pixelCuesMs": [439180],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 442252,
+          "corrected": false,
+          "cueMs": 439180,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [439180, 439180, 439180, 439180, 439180]
+        },
+        "current": {
+          "positionMs": 441758,
+          "corrected": true,
+          "cueMs": 439180,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [439180, 439180, 439180, 439180, 439180]
+        }
+      },
+      {
+        "item": 8,
+        "refresh": 3,
+        "timestampS": 737.437,
+        "pixelCuesMs": [448580],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 451644,
+          "corrected": false,
+          "cueMs": 448580,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [448580, 448580, 448580, 452010, 452010]
+        },
+        "current": {
+          "positionMs": 451156,
+          "corrected": true,
+          "cueMs": 448580,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [448580, 448580, 448580, 448580, 452010]
+        }
+      },
+      {
+        "item": 8,
+        "refresh": 4,
+        "timestampS": 747.312,
+        "pixelCuesMs": [460810],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 461513,
+          "corrected": false,
+          "cueMs": 460810,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [457900, 457900, 460810, 460810, 460810]
+        },
+        "current": {
+          "positionMs": 461031,
+          "corrected": true,
+          "cueMs": 460810,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [457900, 457900, 460810, 460810, 460810]
+        }
+      },
+      {
+        "item": 8,
+        "refresh": 5,
+        "timestampS": 757.469,
+        "pixelCuesMs": [469550],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 471666,
+          "corrected": false,
+          "cueMs": 469550,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [469550, 469550, 469550, 469550, 469550]
+        },
+        "current": {
+          "positionMs": 471188,
+          "corrected": true,
+          "cueMs": 469550,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [469550, 469550, 469550, 469550, 469550]
+        }
+      },
+      {
+        "item": 8,
+        "refresh": 6,
+        "timestampS": 767.11,
+        "pixelCuesMs": [480200],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 481259,
+          "corrected": false,
+          "cueMs": 480200,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [474820, 480200, 480200, 480200, 482650]
+        },
+        "current": {
+          "positionMs": 480829,
+          "corrected": true,
+          "cueMs": 480200,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [474820, 474820, 480200, 480200, 480200]
+        }
+      },
+      {
+        "item": 8,
+        "refresh": null,
+        "timestampS": 835.86,
+        "pixelCuesMs": [548620],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 550009,
+          "corrected": false,
+          "cueMs": 548620,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [548620, 548620, 548620, 548620, 548620]
+        },
+        "current": {
+          "positionMs": 549579,
+          "corrected": true,
+          "cueMs": 548620,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [542590, 548620, 548620, 548620, 548620]
+        }
+      },
+      {
+        "item": 8,
+        "refresh": null,
+        "timestampS": 849.485,
+        "pixelCuesMs": [563970],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 563634,
+          "corrected": false,
+          "cueMs": 561690,
+          "matches": false,
+          "anyMatch": true,
+          "samples": [561690, 561690, 561690, 563970, 563970]
+        },
+        "current": {
+          "positionMs": 563204,
+          "corrected": true,
+          "cueMs": 561690,
+          "matches": false,
+          "anyMatch": true,
+          "samples": [561690, 561690, 561690, 561690, 563970]
+        }
+      },
+      {
+        "item": 8,
+        "refresh": null,
+        "timestampS": 863.523,
+        "pixelCuesMs": [576340],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 577672,
+          "corrected": false,
+          "cueMs": 576340,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [576340, 576340, 576340, 576340, 576340]
+        },
+        "current": {
+          "positionMs": 577242,
+          "corrected": true,
+          "cueMs": 576340,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [572390, 576340, 576340, 576340, 576340]
+        }
+      },
+      {
+        "item": 9,
+        "refresh": null,
+        "timestampS": 897.258,
+        "pixelCuesMs": [],
+        "pixelRest": true,
+        "prior": {
+          "positionMs": 18774,
+          "corrected": false,
+          "cueMs": -1,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [-1, -1, -1, -1, -1]
+        },
+        "current": {
+          "positionMs": 18774,
+          "corrected": false,
+          "cueMs": -1,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [-1, -1, -1, -1, -1]
+        }
+      },
+      {
+        "item": 9,
+        "refresh": null,
+        "timestampS": 906.133,
+        "pixelCuesMs": [],
+        "pixelRest": true,
+        "prior": {
+          "positionMs": 27649,
+          "corrected": false,
+          "cueMs": -1,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [-1, -1, -1, -1, -1]
+        },
+        "current": {
+          "positionMs": 27649,
+          "corrected": false,
+          "cueMs": -1,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [-1, -1, -1, -1, -1]
+        }
+      },
+      {
+        "item": 9,
+        "refresh": null,
+        "timestampS": 915.0,
+        "pixelCuesMs": [35762],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 36515,
+          "corrected": false,
+          "cueMs": 35762,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [31731, 35762, 35762, 35762, 35762]
+        },
+        "current": {
+          "positionMs": 36515,
+          "corrected": false,
+          "cueMs": 35762,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [31731, 35762, 35762, 35762, 35762]
+        }
+      },
+      {
+        "item": 9,
+        "refresh": null,
+        "timestampS": 923.688,
+        "pixelCuesMs": [43347, 99157, 140857],
+        "pixelRest": false,
+        "prior": {
+          "positionMs": 45203,
+          "corrected": false,
+          "cueMs": 43347,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [43347, 43347, 43347, 43347, 43347]
+        },
+        "current": {
+          "positionMs": 45203,
+          "corrected": false,
+          "cueMs": 43347,
+          "matches": true,
+          "anyMatch": true,
+          "samples": [43347, 43347, 43347, 43347, 43347]
+        }
+      }
+    ]
+  },
+  "asleepProjections": [
+    {"refresh": 0, "sameRevision": true, "at": 705.703, "snapshotMs": 419556},
+    {"refresh": 1, "sameRevision": true, "at": 716.203, "snapshotMs": 429998},
+    {"refresh": 2, "sameRevision": true, "at": 725.672, "snapshotMs": 439526},
+    {"refresh": 3, "sameRevision": true, "at": 735.047, "snapshotMs": 448832},
+    {"refresh": 4, "sameRevision": true, "at": 744.516, "snapshotMs": 458357},
+    {"refresh": 5, "sameRevision": true, "at": 755.016, "snapshotMs": 468853},
+    {"refresh": 6, "sameRevision": true, "at": 764.562, "snapshotMs": 478352}
+  ],
+  "restored39": {"sameInventory": true, "bothPaused": true, "appleSameMs": 33185, "mangoItem": 21, "mangoMs": 48126, "deltaMs": -63},
+  "restoredFinal": {"sameInventory": true, "bothPaused": true, "appleSameMs": 33185, "mangoItem": 21, "mangoMs": 48126, "deltaMs": 64}
+}

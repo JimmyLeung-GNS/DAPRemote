@@ -136,11 +136,110 @@ class MangoPlaybackClockTest {
         clock.playback(first, long, first.updatedAt)
         clock.visibleTime(key(long), 542_000, start - 51_700)
         clock.visibleTime(key(long), 543_000, start - 50_700)
-        assertNull(clock.estimate(long, first, start - 10))
+        assertEquals(PlaybackPosition(593_690, 1.0), clock.estimate(long, first, start - 10))
         val next = Tick(9, 593_379, start)
         clock.playback(next, short, start + 30)
         assertEquals(PlaybackPosition(12_465, 1.0), clock.estimate(short, next, start + 12_465))
         assertNull(clock.estimate(short, Tick(9, 10_000, start + 12_466), start + 12_467))
+    }
+
+    @Test fun attachingWithoutThePreviousSongKeepsTheVisibleCorrectionOnASleepingRefresh() {
+        // Replay 33B without the outgoing callback. The two Mango observations
+        // are 954 ms apart. The controller already returns 09:54 at 06:53.
+        val incoming = Tick(8, 263_310, start)
+        clock.playback(incoming, long, start + 219)
+        fun refresh(ms: Long) = clock.estimate(long, Tick(8, long.duration, start + ms), start + ms)
+        assertNull(refresh(410_000))
+        clock.visibleTime(key(long), 412_000, start + 412_046)
+        assertNull(refresh(412_300))
+        clock.visibleTime(key(long), 413_000, start + 413_000)
+        assertEquals(PlaybackPosition(424_586, 1.0), refresh(424_586))
+        assertEquals(PlaybackPosition(492_101, 1.0), refresh(492_101))
+        assertEquals(PlaybackPosition(548_500, 1.0), refresh(548_500))
+        assertEquals(PlaybackPosition(594_000, 1.0), refresh(594_800))
+        assertEquals(incoming, clock.observation(long, Tick(8, long.duration, start + 500_000), start + 500_001))
+    }
+
+    @Test fun aNonClampedLateJoinStillFollowsAnExactProjectionButNeverMasksASeek() {
+        val incoming = Tick(8, 263_310, start)
+        clock.playback(incoming, long, start + 219)
+        clock.visibleTime(key(long), 10_000, start + 10_075)
+        clock.visibleTime(key(long), 11_000, start + 11_125)
+        val now = start + 24_500
+        val exact = Tick(8, 287_810, now)
+        assertEquals(PlaybackPosition(24_375, 1.0), clock.estimate(long, exact, now))
+        assertNull(clock.estimate(long, exact.copy(position = 287_809), now))
+        assertNull(clock.estimate(long.copy(epoch = "replacement"), exact, now))
+        assertNull(clock.estimate(long.copy(title = "other"), exact, now))
+        assertNull(clock.estimate(long, incoming, start + 11_124))
+        val seek = Tick(8, 90_000, now + 1)
+        clock.playback(seek, long, now + 10)
+        assertNull(clock.estimate(long, seek, now + 88))
+        assertNull(clock.estimate(long, exact, now + 88))
+    }
+
+    @Test fun aSingleSecondDuplicateOrUnrelatedClockCannotMoveAJoiningReader() {
+        val tick = Tick(8, 263_310, start)
+        fun check(label: String, show: () -> Unit) {
+            clock.clear()
+            clock.playback(tick, long, start)
+            clock.visibleTime(key(long), 10_000, start + 10_000)
+            show()
+            assertNull(label, clock.estimate(long, tick, start + 20_000))
+        }
+        check("only one") {}
+        check("stale duplicate") { clock.visibleTime(key(long), 10_000, start + 11_000) }
+        check("different album") { clock.visibleTime(key(long.copy(album = "B")), 11_000, start + 11_000) }
+        check("jump") { clock.visibleTime(key(long), 19_000, start + 11_000) }
+        check("out of order") { clock.visibleTime(key(long), 11_000, start + 9_000) }
+        check("long gap") { clock.visibleTime(key(long), 15_000, start + 15_000) }
+        check("not whole") { clock.visibleTime(key(long), 11_099, start + 11_000) }
+        check("paused") {
+            clock.visibleTime(key(long), 11_000, start + 11_000)
+            clock.playback(null, null, start + 12_000)
+        }
+    }
+
+    @Test fun aGoodSessionAndAChangeBelowTheToleranceKeepFractionalTime() {
+        for (base in listOf(0L, 753L, 1_500L)) {
+            val tick = Tick(8, base, start)
+            clock.playback(tick, long, start)
+            clock.visibleTime(key(long), 10_000, start + 10_000)
+            clock.visibleTime(key(long), 11_000, start + 11_000)
+            assertNull(clock.estimate(long, tick, start + 14_700))
+        }
+    }
+
+    @Test fun refreshesKeepOneStableFractionalEstimateAcrossMultipleReadersUntilInterrupted() {
+        val tick = Tick(8, 263_310, start)
+        clock.playback(tick, long, start)
+        clock.visibleTime(key(long), 20_000, start + 20_127)
+        clock.visibleTime(key(long), 21_000, start + 21_094)
+        clock.visibleTime(key(long), 21_000, start + 21_702)
+        clock.visibleTime(key(long), 22_000, start + 22_288)
+        clock.visibleTime(key(long), 23_000, start + 23_016)
+        assertEquals(PlaybackPosition(24_406, 1.0), clock.estimate(long, tick, start + 24_500))
+        clock.visibleTime(key(long), 1_000, start + 25_000)
+        assertNull(clock.estimate(long, tick, start + 25_010))
+        clock.visibleTime(key(long), 2_000, start + 26_000)
+        assertEquals(PlaybackPosition(2_025, 1.0), clock.estimate(long, tick, start + 26_025))
+        clock.clear()
+        assertNull(clock.estimate(long, tick, start + 27_000))
+    }
+
+    @Test fun aNewPendingItemCannotReceiveTheOldTimingOrItsLastVisibleSecond() {
+        val tick = Tick(8, 263_310, start)
+        clock.playback(tick, long, start)
+        clock.visibleTime(key(long), 20_000, start + 20_127)
+        clock.visibleTime(key(long), 21_000, start + 21_094)
+        assertEquals(PlaybackPosition(21_006, 1.0), clock.estimate(long, tick, start + 21_100))
+        val next = Tick(9, 0, start + 21_400)
+        clock.playback(next, null, start + 21_401)
+        clock.visibleTime(key(long), 22_000, start + 21_990)
+        assertNull(clock.estimate(long, tick, start + 22_000))
+        clock.metadata(short, start + 22_010)
+        assertNull(clock.estimate(short, next, start + 22_050))
+        assertNull(clock.estimate(long, tick, start + 22_050))
     }
 
     @Test fun wrongDuplicateStaleOrInterruptedReadingsCannotSubstituteForTheOutgoingClock() {

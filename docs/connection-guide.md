@@ -146,6 +146,8 @@ The [25-second word timing example](../phone/test_support/Glass-Harbor-words.lrc
 
 If you leave during a file transfer or song change, return to the app. On the same saved connection, Remote checks the current song and opens its saved or matching file. It does not search while hidden. From **build 12**, if a dialog covers Lyrics, dismiss it to resume the check. **Waiting for song details** means the player has yet to confirm the recording. Leave Lyrics open. You do not need to tap again.
 
+If the phone closed Remote completely, open the app again. Wait for your saved player to reconnect, then open **Lyrics** once. Your saved version stays on the phone. When the next song starts, leave the reader open. The old words should disappear and the new song’s offline copy should load automatically.
+
 If you stopped the connection, changed players, were editing or saw an approval prompt, check the title before reopening Lyrics. **No offline lyrics yet** means the check finished without a matching copy. Look under **Find in Music** or **Add from phone**. Reconnecting cannot supply missing words.
 
 With the updated Remote, opening **Lyrics** checks offline copies and keeps the player asleep even on a miss. To read the Apple Music screen instead, choose **Read Apple Music lyrics** on the empty screen or in **Lyrics options** when available. This separate action can wake the player. For a whole song that scrolls with the music, use a timed LRC or save a synced result on your phone before you go out.
