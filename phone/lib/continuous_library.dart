@@ -235,6 +235,15 @@ class _LibraryRun {
   static const firstSongs = 'ui:first-songs';
   static const searchSongs = 'ui:search-songs';
 
+  // All songs issues a new unfiltered section. The native bridges retain
+  // its search request as the parent, even after clearing. Only accept this
+  // origin when the first page positively identified the cleared search.
+  bool get openedAllSongs =>
+      parent.isEmpty ||
+      (parent == searchSongs &&
+          _first['appleSongSearch'] == true &&
+          _first['appleSongQuery'] == null);
+
   // The host holds a proof of the first Downloaded Songs page and can
   // revisit it without walking back through every intervening viewport.
   bool canReturnToSongs(int index) {
@@ -243,12 +252,7 @@ class _LibraryRun {
         page < 3 ||
         index >= _start ||
         !canReturn ||
-        // All songs issues a new unfiltered section. The native bridges
-        // retain its search request as the parent, even after clearing.
-        (parent.isNotEmpty &&
-            !(parent == searchSongs &&
-                _first['appleSongSearch'] == true &&
-                _first['appleSongQuery'] == null)) ||
+        !openedAllSongs ||
         frame['appleFirstSongs'] != true ||
         frame['appleSongQuery'] != null ||
         frame['scopeSource'] != Remote.appleMusic ||

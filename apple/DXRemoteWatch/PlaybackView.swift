@@ -95,22 +95,39 @@ struct PlaybackView: View {
 struct WatchElapsedTime: View {
     let connection: any WatchLyricSource
     @State private var label = ""
+    @State private var renderedSample = ""
+
+    private struct ClockID: Equatable {
+        let sample: String
+        let enabled: Bool
+        let observed: Bool
+    }
 
     var body: some View {
         let mango = connection.state["source"] as? String == "com.ibasso.music"
-        let text = mango ? WatchPlaybackTime.mangoLabel(state: connection.state, reading: connection.mangoTime) : label
+        let id = ClockID(sample: connection.stateSampleId,
+                         enabled: connection.authorized && connection.watchStateVerified,
+                         observed: mango && connection.mangoTime != nil)
+        let timed = id.enabled && renderedSample == id.sample ? label : ""
+        let direct = WatchPlaybackTime.mangoLabel(state: connection.state, reading: connection.mangoTime)
+        let text = mango ? (!id.observed && direct == "–:––" && !timed.isEmpty ? timed : direct) : timed
         Text(verbatim: text)
             .monospacedDigit()
             .fixedSize()
             .accessibilityLabel("Elapsed time")
-            .accessibilityValue(text == "–:––" ? "Mango timer unavailable" : text)
+            .accessibilityValue(text == "–:––" ? "Mango timer unavailable" :
+                (text.hasPrefix("≈") ? "Estimated " + String(text.dropFirst()) : text))
             .accessibilityHidden(text.isEmpty)
-            .task(id: connection.stateSampleId) {
-                guard !mango else { label = ""; return }
-                let sample = connection.stateSampleId
+            .task(id: id) {
+                guard !Task.isCancelled else { return }
+                label = ""
+                renderedSample = id.sample
+                guard id.enabled, !id.observed, !id.sample.isEmpty else { return }
                 while !Task.isCancelled, connection.authorized, connection.watchStateVerified,
-                      sample == connection.stateSampleId {
-                    let time = WatchPlaybackTime(state: connection.state, ageMs: connection.stateAgeMs)
+                      id.sample == connection.stateSampleId {
+                    let time = mango
+                        ? WatchPlaybackTime.mangoEstimate(state: connection.state, ageMs: connection.stateAgeMs)
+                        : WatchPlaybackTime(state: connection.state, ageMs: connection.stateAgeMs)
                     label = time.map { ($0.rate > 0 ? "≈" : "") + $0.elapsed } ?? ""
                     guard let wait = time?.nextSecondMs else { return }
                     do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }

@@ -13,7 +13,9 @@ import UniformTypeIdentifiers
     private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
     private var translation: Task<Void, Never>?
     private var fileReply: FlutterResult?
-    private weak var lyricsPicker: UIDocumentPickerViewController?
+    private enum Document { case lyrics, collection, cover }
+    private var picking: Document = .lyrics
+    private weak var documentPickerController: UIDocumentPickerViewController?
     override init() {
         let connection = RemoteConnection()
         remote = connection
@@ -87,7 +89,7 @@ import UniformTypeIdentifiers
     func onCancel(withArguments arguments: Any?) -> FlutterError? {
         observationGeneration += 1; events = nil; return nil
     }
-    private func openLyricsFile(_ result: @escaping FlutterResult) {
+    private func openFile(_ result: @escaping FlutterResult, kind: Document) {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState == .foregroundActive }.flatMap { $0.windows }
         guard fileReply == nil, let presenter = windows.first(where: { $0.isKeyWindow })?.rootViewController,
@@ -97,25 +99,42 @@ import UniformTypeIdentifiers
         }
         // Some providers advertise LRC as data. Validate the extension and
         // bounded stream ourselves. No persistent bookmark or file copy.
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: false)
+        let types: [UTType] = kind == .cover ? [.jpeg, .png] : [.data]
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
         picker.allowsMultipleSelection = false
         picker.delegate = self
+        picking = kind
         fileReply = result
-        lyricsPicker = picker
+        documentPickerController = picker
         presenter.present(picker, animated: true)
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        guard controller === lyricsPicker else { return }
+        guard controller === documentPickerController else { return }
         let reply = fileReply
         fileReply = nil
         reply?(nil)
     }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard controller === lyricsPicker, let result = fileReply else { return }
+        guard controller === documentPickerController, let result = fileReply else { return }
+        let limit = picking == .lyrics ? 65536 : 8 * 1024 * 1024
+        let code = picking == .cover ? "INVALID_COVER" : "INVALID_LYRICS"
+        let hint: String
+        let endings: [String]
+        switch picking {
+        case .collection:
+            hint = "Choose a local .dx340-lyrics.json file up to 8 MB."
+            endings = [".dx340-lyrics.json"]
+        case .cover:
+            hint = "Choose a local JPEG or PNG up to 8 MB."
+            endings = [".jpg", ".jpeg", ".png"]
+        case .lyrics:
+            hint = "Choose an LRC or TXT file up to 64 KB."
+            endings = [".lrc", ".txt"]
+        }
         guard urls.count == 1, let url = urls.first, url.isFileURL,
-              ["lrc", "txt"].contains(url.pathExtension.lowercased()) else {
+              endings.contains(where: { url.lastPathComponent.lowercased().hasSuffix($0) }) else {
             fileReply = nil
-            result(FlutterError(code: "INVALID_LYRICS", message: "Choose an LRC or TXT file.", details: nil))
+            result(FlutterError(code: code, message: hint, details: nil))
             return
         }
         Task {
@@ -126,16 +145,16 @@ import UniformTypeIdentifiers
                 var error: NSError?
                 NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { target in
                     guard let info = try? target.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-                          info.isRegularFile == true, let size = info.fileSize, (1...65536).contains(size),
+                          info.isRegularFile == true, let size = info.fileSize, (1...limit).contains(size),
                           let input = try? FileHandle(forReadingFrom: target) else { return }
                     defer { try? input.close() }
-                    if let data = try? input.read(upToCount: 65537), data.count == size { value = data }
+                    if let data = try? input.read(upToCount: limit + 1), data.count == size { value = data }
                 }
                 return error == nil ? value : nil
             }.value
             fileReply = nil
             if let bytes { result(FlutterStandardTypedData(bytes: bytes)) }
-            else { result(FlutterError(code: "INVALID_LYRICS", message: "Choose an LRC or TXT file up to 64 KB.", details: nil)) }
+            else { result(FlutterError(code: code, message: hint, details: nil)) }
         }
     }
     private func exportDiagnostics(_ result: @escaping FlutterResult) {
@@ -195,7 +214,9 @@ import UniformTypeIdentifiers
         let args = call.arguments as? [String: Any] ?? [:]
         switch call.method {
         case "snapshot": result(snapshot()); return
-        case "pickLyricsFile": openLyricsFile(result); return
+        case "pickLyricsFile": openFile(result, kind: .lyrics); return
+        case "pickCoverFile": openFile(result, kind: .cover); return
+        case "pickLyricsCollection": openFile(result, kind: .collection); return
         #if DEBUG && targetEnvironment(simulator)
         case "lyricCaptureDirectory":
             // Exercise the same protected storage as the app, in a unique

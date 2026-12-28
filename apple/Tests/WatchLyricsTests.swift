@@ -251,6 +251,71 @@ final class WatchLyricsTests: XCTestCase {
         XCTAssertEqual(WatchPlaybackTime.mangoLabel(state: song, reading: live), "07:03")
     }
 
+    func testReaderEndOnlyHidesLyricsAfterThisClockExpires() throws {
+        for source in ["com.ibasso.music", "com.apple.android.music"] {
+            var song = state
+            song["source"] = source
+            song["position"] = 47_200
+            song["playbackSpeed"] = 1.0
+            song["mangoPositionEstimate"] = true
+            let words = try XCTUnwrap(WatchLyrics(reply: reply("[00:04]Closing cue"), state: song))
+            let plain = try XCTUnwrap(WatchLyrics(reply: reply("Plain text"), state: song))
+            for doc in [words, plain] {
+                func end(_ age: Int64?, waiting: Bool = false, direct: Bool = false) -> Int? {
+                    doc.remainingMs(state: song, ageMs: age, waiting: waiting, observedMango: direct)
+                }
+                XCTAssertNil(end(nil))
+                XCTAssertEqual(end(0), 800)
+                XCTAssertEqual(end(799), 1)
+                XCTAssertEqual(end(800), 0)
+                XCTAssertEqual(end(2_000), 0)
+                if source == "com.ibasso.music" {
+                    XCTAssertNil(end(800, direct: true))
+                    song["mangoPositionEstimate"] = false
+                    XCTAssertNil(end(800))
+                }
+                song["position"] = 48_000
+                XCTAssertNil(end(1))
+                XCTAssertEqual(end(1, waiting: true), 0)
+                song["position"] = 36_000
+                song["mangoPositionEstimate"] = true
+                XCTAssertEqual(end(1, waiting: true), 11_999)
+                song["playing"] = false
+                song["playbackState"] = 2
+                XCTAssertNil(end(15_000, waiting: true))
+                song["playing"] = true
+                song["playbackState"] = 3
+                song["position"] = 47_200
+                song["musicLyricsKey"] = String(repeating: "a", count: 64)
+                XCTAssertNil(end(12_000))
+                song["musicLyricsKey"] = file
+            }
+        }
+    }
+
+    func testMangoEstimateNeedsConfirmationAndCannotBeAnObservedReading() throws {
+        var track = state
+        track["source"] = "com.ibasso.music"
+        track["playbackSpeed"] = 1.0
+        track["position"] = 24_700
+        XCTAssertNil(WatchPlaybackTime.mangoEstimate(state: track, ageMs: 0))
+        track["mangoPositionEstimate"] = true
+        let sample = try XCTUnwrap(WatchPlaybackTime.mangoEstimate(state: track, ageMs: 1_400))
+        XCTAssertEqual(sample.elapsed, "00:26")
+        XCTAssertEqual(sample.nextSecondMs, 900)
+        XCTAssertNil(WatchPlaybackTime.mangoEstimate(state: track, ageMs: 23_300))
+        XCTAssertNil(WatchPlaybackTime.mangoEstimate(state: track, ageMs: nil))
+        let observed = MangoTimerReading(key: clock, position: 29_000, stale: true)
+        XCTAssertEqual(WatchPlaybackTime.mangoLabel(state: track, reading: observed), "Last 00:29")
+        for (key, value) in ["mangoPositionEstimate": 1, "playbackSpeed": 2.0, "position": 48_000,
+                              "lyricsClockKey": "stale", "source": "com.apple.android.music",
+                              "playbackState": 2, "playing": false] as [String: Any] {
+            var other = track
+            other[key] = value
+            XCTAssertNil(WatchPlaybackTime.mangoEstimate(state: other, ageMs: 0), key)
+        }
+    }
+
     func testElapsedTimeAndLyricsShareTheSameMovingClock() throws {
         var s = state
         s["duration"] = 594_000

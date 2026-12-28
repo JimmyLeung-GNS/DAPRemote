@@ -42,64 +42,109 @@ void main() {
   });
   tearDown(() async => dir.delete(recursive: true));
 
-  test('a full cache restores only the last 512 verified covers', () async {
-    // Use the production limits. Fill more pages than the phone can keep
-    // and let each batch reach disk before the next one replaces its slots.
-    final c = CoverStore(() async => dir.path);
-    await c.start();
-    for (var page = 0; page < 160; page++) {
-      final first = page * 4;
-      for (var i = first; i < first + 4; i++) {
-        _add(c, i);
+  test(
+    'a Music scan and both queues preserve a full set of Apple previews',
+    () async {
+      final c = CoverStore(() async => dir.path);
+      await c.start();
+      const apple = 512, music = 119, queue = 16;
+      for (var n = 0; n < apple; n++) {
+        _add(c, n, slot: _hash(n + 10000));
       }
-      c.rememberPage(player, 'Albums', page, [
-        for (var i = first; i < first + 4; i++) _hash(i),
-      ]);
-      if (page % 8 == 7) await c.settled;
-    }
-    await c.settled;
-    expect(c.savedCount, 512);
-    expect(
-      dir.listSync().where((f) => f.path.endsWith('.jpg')),
-      hasLength(512),
-    );
-    expect(jsonDecode(await index.readAsString()), hasLength(128));
+      // Playlists and the queue can reuse the same album across several rows.
+      for (var i = 0; i < 73; i++) {
+        _add(c, apple + i % queue, slot: _hash(11000 + i));
+      }
+      for (var i = 0; i < 35; i++) {
+        _add(c, apple + queue, slot: _hash(12000 + i));
+      }
+      for (var n = 0; n < music; n++) {
+        _add(c, apple + queue + 1 + n);
+      }
+      await c.settled;
+      final next = CoverStore(() async => dir.path);
+      await next.start();
+      var retained = 0;
+      for (var n = 0; n < apple; n++) {
+        final image = next.lookup(player, '', slot: _hash(n + 10000));
+        if (image != null) {
+          expect(image, variant(n));
+          retained++;
+        }
+      }
+      expect(retained, apple);
+      expect(next.savedCount, apple + music + queue + 1);
+      expect(next.length, apple + music + 73 + 35);
+      for (var n = apple; n < apple + music + queue + 1; n++) {
+        expect(next.lookup(player, _hash(n)), variant(n));
+        expect(next.lookup(other, _hash(n)), isNull);
+      }
+    },
+  );
 
-    final next = CoverStore(() async => dir.path);
-    await next.start();
-    expect(next.savedCount, 512);
-    for (var i = 0; i < 640; i++) {
-      final hit = next.lookup(player, _hash(i));
-      expect(hit == null ? null : digest(hit), i < 128 ? null : _hash(i));
-    }
-    for (var page = 32; page < 160; page++) {
-      final hints = next.known(player, group: 'Albums', page: page);
-      expect(hints, hasLength(page == 32 || page == 159 ? 8 : 12));
-      expect(hints.take(4), [for (var j = 0; j < 4; j++) _short(4 * page + j)]);
-    }
-    expect(next.known(other, group: 'Albums', page: 159), isEmpty);
-    expect(next.lookup(other, _hash(639)), isNull);
-    // Touch one retained cover offline. Adding another player's cover
-    // should keep this one and never share either image across players.
-    next.accept(player, _hash(128), '');
-    _add(next, 640, scope: other);
-    await next.settled;
-    final last = CoverStore(() async => dir.path);
-    await last.start();
-    expect(last.savedCount, 512);
-    expect(last.lookup(player, _hash(128)), variant(128));
-    expect(last.lookup(player, _hash(640)), isNull);
-    expect(last.lookup(other, _hash(640)), variant(640));
-    await last.clear();
-    expect(dir.listSync(), isEmpty);
-  });
+  test(
+    'a 512-picture cache restores only the last 512 verified covers',
+    () async {
+      // Fill more pages than the phone can keep
+      // and let each batch reach disk before the next one replaces its slots.
+      final c = store(limit: 512);
+      await c.start();
+      for (var page = 0; page < 160; page++) {
+        final first = page * 4;
+        for (var i = first; i < first + 4; i++) {
+          _add(c, i);
+        }
+        c.rememberPage(player, 'Albums', page, [
+          for (var i = first; i < first + 4; i++) _hash(i),
+        ]);
+        if (page % 8 == 7) await c.settled;
+      }
+      await c.settled;
+      expect(c.savedCount, 512);
+      expect(
+        dir.listSync().where((f) => f.path.endsWith('.jpg')),
+        hasLength(512),
+      );
+      expect(jsonDecode(await index.readAsString()), hasLength(128));
+
+      final next = store(limit: 512);
+      await next.start();
+      expect(next.savedCount, 512);
+      for (var i = 0; i < 640; i++) {
+        final hit = next.lookup(player, _hash(i));
+        expect(hit == null ? null : digest(hit), i < 128 ? null : _hash(i));
+      }
+      for (var page = 32; page < 160; page++) {
+        final hints = next.known(player, group: 'Albums', page: page);
+        expect(hints, hasLength(page == 32 || page == 159 ? 8 : 12));
+        expect(hints.take(4), [
+          for (var j = 0; j < 4; j++) _short(4 * page + j),
+        ]);
+      }
+      expect(next.known(other, group: 'Albums', page: 159), isEmpty);
+      expect(next.lookup(other, _hash(639)), isNull);
+      // Touch one retained cover offline. Adding another player's cover
+      // should keep this one and never share either image across players.
+      next.accept(player, _hash(128), '');
+      _add(next, 640, scope: other);
+      await next.settled;
+      final last = store(limit: 512);
+      await last.start();
+      expect(last.savedCount, 512);
+      expect(last.lookup(player, _hash(128)), variant(128));
+      expect(last.lookup(player, _hash(640)), isNull);
+      expect(last.lookup(other, _hash(640)), variant(640));
+      await last.clear();
+      expect(dir.listSync(), isEmpty);
+    },
+  );
 
   test(
     'a full library also retains repeated playlist and search covers',
     () async {
       final c = CoverStore(() async => dir.path);
       await c.start();
-      // 512 different pictures, 256 of them repeated on another list.
+      // Fill the cache and repeat half the images on another list.
       String playlist(int n) =>
           CoverStore.slot('Playlists', {'position': n, 'rowKey': '3' * 32});
       for (int i = 0; i < CoverStore.imageLimit; i++) {
@@ -109,8 +154,8 @@ void main() {
       await c.settled;
       final reopened = CoverStore(() async => dir.path);
       await reopened.start();
-      expect(reopened.savedCount, 512);
-      expect(reopened.length, 768);
+      expect(reopened.savedCount, CoverStore.imageLimit);
+      expect(reopened.length, CoverStore.imageLimit * 3 ~/ 2);
       expect(reopened.hasTemporary, isFalse);
       for (int i = 0; i < CoverStore.imageLimit; i++) {
         final bytes = reopened.lookup(player, _hash(i));
@@ -127,6 +172,38 @@ void main() {
     },
   );
 
+  test(
+    'large repeated Apple and Music lists share JPEGs across restarts',
+    () async {
+      final c = CoverStore(() async => dir.path);
+      String slot(int i) =>
+          CoverStore.slot('Songs', {'rowKey': '3' * 32, 'position': i});
+      final keys = [for (var i = 0; i < 120; i++) _hash(i)];
+      await c.start();
+      for (var i = 0; i < 120; i++) {
+        _add(c, i);
+      }
+      for (int i = 0; i < 3200; i++) {
+        final index = i % 119;
+        c.acceptPreview(player, keys[index], '', slot: slot(i));
+        c.acceptPreview(player, keys[119], '', slot: slot(4000 + i));
+      }
+      await c.settled;
+      expect(c.savedCount, 120);
+      expect(c.length, 120);
+      expect(dir.listSync().where((f) => f.path.endsWith('.jpg')).length, 120);
+      final reopened = CoverStore(() async => dir.path);
+      await reopened.start();
+      for (int i = 0; i < 3200; i++) {
+        expect(reopened.lookup(player, '', slot: slot(i)), variant(i % 119));
+        expect(reopened.lookup(player, '', slot: slot(4000 + i)), variant(119));
+        expect(reopened.lookup(other, '', slot: slot(4000 + i)), isNull);
+      }
+      expect(reopened.lookup(player, _hash(413), slot: slot(0)), isNull);
+      await reopened.clear();
+      expect(dir.listSync(), isEmpty);
+    },
+  );
   test('a single repeated album cannot evict an unrelated picture', () async {
     final c = store(limit: 2);
     _add(c, 1);

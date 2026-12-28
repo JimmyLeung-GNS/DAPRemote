@@ -53,6 +53,8 @@ class StateSample internal constructor(
             val compact = JSONObject(watch.state, watch.state.keys().asSequence().toList().toTypedArray())
             if (local != null) compact.put("musicLyricsKey", local)
             if (clock != null) compact.put("lyricsClockKey", clock)
+            if (playingMangoKey != null && state.opt("mangoPositionEstimate") == true)
+                compact.put("mangoPositionEstimate", true)
             StateSample(compact, position, updatedAt)
         }
     }

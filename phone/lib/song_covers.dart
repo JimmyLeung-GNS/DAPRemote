@@ -199,7 +199,7 @@ class _SongCoverSearch {
       }
       final hash = textValue(result['thumbKey']);
       if (hash.isNotEmpty && r.covers.lookup(player, hash) != null) {
-        r.covers.accept(player, hash, '', slot: row.slot);
+        r.covers.acceptPreview(player, hash, '', slot: row.slot);
       }
     }
   }

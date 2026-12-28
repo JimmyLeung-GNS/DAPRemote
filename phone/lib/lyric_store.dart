@@ -1,8 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'lyrics.dart';
+
+part 'lyric_collection.dart';
+part 'lyric_collection_update.dart';
 
 /// Offline copies come from a file the user chose or an explicit save.
 /// Player-panel text stays in memory. File names are exact song fingerprints.

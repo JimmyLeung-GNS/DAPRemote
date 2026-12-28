@@ -5,6 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StateChangesTest {
+    @Test fun onlyMatchingPlayingMangoWithClockSupportCanOfferAnEstimateToWatch() {
+        val clock = "a".repeat(64)
+        fun view(key: String = clock, source: String = "com.ibasso.music",
+                 playing: Boolean = true, estimate: Any = true, lyrics: Boolean = true) =
+            StateChanges(watchUpdates = true, watchLyrics = lyrics).full(
+                StateSample(JSONObject().put("source", source).put("playing", playing)
+                    .put("playbackState", if (playing) 3 else 2).put("position", 800L)
+                    .put("mangoPositionEstimate", estimate).put("lyricsClockKey", key), 700L, 11L))
+        assertEquals(true, view().opt("mangoPositionEstimate"))
+        for (bad in listOf(view(key = "bad"), view(playing = false), view(lyrics = false),
+            view(estimate = "true"), view(source = "com.apple.android.music"))) {
+            assertFalse(bad.has("mangoPositionEstimate"))
+        }
+    }
+
     @Test fun eachReaderNeedsTheMatchingPlayingStateBeforeTheFirstMangoSecond() {
         val a = "a".repeat(64)
         val b = "b".repeat(64)

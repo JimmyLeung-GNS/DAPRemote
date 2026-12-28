@@ -2,6 +2,13 @@ import 'dart:convert';
 import 'package:characters/characters.dart';
 import 'package:crypto/crypto.dart';
 
+/// Use the player's reported length, including milliseconds, for matching
+/// offline versions. Elapsed-time labels intentionally use whole seconds.
+String recordingLength(int ms) {
+  final seconds = ms ~/ 1000;
+  return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}.${(ms % 1000).toString().padLeft(3, '0')}';
+}
+
 /// Lookup metadata never contains the BLE address, path, session ID or artwork.
 class SongQuery {
   const SongQuery(this.title, this.artist, this.album, this.durationMs);
@@ -149,6 +156,33 @@ class LyricDocument {
           (ms: cue.ms, start: (cue.start - lead).clamp(0, text.length)),
       ],
     );
+  }
+
+  /// Desktop LRC editors often export UTF-16. Require its byte-order mark
+  /// and reject broken pairs instead of substituting replacement characters.
+  static LyricDocument? fromBytes(List<int> bytes) {
+    if (bytes.isEmpty || bytes.length > maxBytes) return null;
+    final little = bytes.length >= 2 && bytes[0] == 0xff && bytes[1] == 0xfe;
+    final big = bytes.length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff;
+    if (!little && !big) {
+      try {
+        return parse(utf8.decode(bytes));
+      } on FormatException {
+        return null;
+      }
+    }
+    if (bytes.length.isOdd) return null;
+    final units = <int>[];
+    var needsLow = false;
+    for (var i = 2; i < bytes.length; i += 2) {
+      final unit = little
+          ? bytes[i] | bytes[i + 1] << 8
+          : bytes[i] << 8 | bytes[i + 1];
+      if (needsLow != (unit >= 0xdc00 && unit <= 0xdfff)) return null;
+      needsLow = unit >= 0xd800 && unit <= 0xdbff;
+      units.add(unit);
+    }
+    return needsLow ? null : parse(String.fromCharCodes(units));
   }
 
   static LyricDocument? parse(String raw, {bool allowTiming = true}) {

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'apple_library.dart';
 import 'elapsed_time.dart';
+import 'lyric_collection_dialog.dart';
 import 'lyric_lookup.dart';
 import 'lyric_reader.dart';
 import 'lyric_sources.dart';
@@ -19,15 +20,40 @@ import 'remote.dart';
 typedef _ReaderStart = ({
   Object? scope,
   Object? returnPage,
-  String? recording,
+  Object? recording,
   String clock,
   String file,
 });
 
+// A directly selected, untagged WAV can have a confirmed Music file and
+// clock on Mango without enough metadata to save or search for a copy.
+// Distinguish two recordings in this reader only. No title-only lookup,
+// alternate source or saved alias is inferred from the file handle.
+Object? _readerRecording(Remote remote) {
+  final key = remote.lyricStorageKey;
+  if (key != null) return key;
+  final song = remote.lyricSong;
+  if (remote.state['source'] != Remote.mango ||
+      !remote.musicLyrics ||
+      remote.musicLyricsKey.isEmpty ||
+      !RegExp(r'^[0-9a-f]{64}$').hasMatch(remote.lyricClockKey) ||
+      remote.state['artist'] is! String ||
+      remote.state['album'] is! String ||
+      song.artist.trim().isNotEmpty ||
+      song.title.trim().isEmpty ||
+      song.title.trim() == 'No active track' ||
+      ![song.title, song.artist, song.album].every(SongQuery.valid) ||
+      song.durationMs < 1 ||
+      song.durationMs > 86400000) {
+    return null;
+  }
+  return (song.title, song.album, song.durationMs);
+}
+
 _ReaderStart _readerStart(Remote remote) => (
   scope: remote.lyricReaderScope,
   returnPage: remote.lyricReturnPage,
-  recording: remote.lyricStorageKey,
+  recording: _readerRecording(remote),
   clock: remote.lyricClockKey,
   file: remote.musicLyricsKey,
 );
@@ -141,7 +167,16 @@ class _LyricsPage extends StatefulWidget {
   State<_LyricsPage> createState() => _LyricsPageState();
 }
 
-enum _Panel { reader, search, paste, options, publish, music }
+enum _Panel {
+  reader,
+  search,
+  paste,
+  options,
+  publish,
+  music,
+  editions,
+  compare,
+}
 
 class _LyricsPageState extends State<_LyricsPage> {
   Remote get r => widget.remote;
@@ -153,6 +188,29 @@ class _LyricsPageState extends State<_LyricsPage> {
       _versions == null ? 'Find online' : 'Other versions';
   SavedLyrics? _chosen;
   SavedLyrics? _musicChoice;
+  SavedLyrics? _editionPreview;
+  SavedLyrics? _phonePreview;
+  SavedLyrics? _beforePreview;
+  int _beforeOffset = 0;
+  Future<SavedLyrics?>? _comparison;
+
+  bool get _canCompare =>
+      !live &&
+      current &&
+      own &&
+      _translated == null &&
+      (identical(_chosen, _saved) ||
+          (_saved == null && identical(_chosen, _received?['local']))) &&
+      r.canCompareCollection;
+
+  void _compare() {
+    if (_busy || !_canCompare) return;
+    _beforePreview = _chosen;
+    _beforeOffset = _offset;
+    _comparison = r.compareCollection(widget.session);
+    _open(_Panel.compare);
+  }
+
   SavedLyrics? _saved;
   LyricDocument? _apple;
   LyricDocument? _translated;
@@ -161,6 +219,7 @@ class _LyricsPageState extends State<_LyricsPage> {
   bool _translation = true;
   bool _volumeOpen = false;
   bool _busy = false;
+  bool _importingCollection = false;
   bool _sendingWatch = false;
   bool _savingCopy = false;
   bool _hadFreshReading = false;
@@ -169,7 +228,8 @@ class _LyricsPageState extends State<_LyricsPage> {
   late String _readerClock;
   Object? _nextSong;
   Timer? _settle, _expiry;
-  Timer? _linkReturn;
+  Timer? _linkReturn, _songEnd, _verifyEnd, _lateEnd;
+  bool _lateDetails = false;
   String _lastSample = '';
   String? _hiddenSample;
   late final Object _openingGrant;
@@ -358,10 +418,14 @@ class _LyricsPageState extends State<_LyricsPage> {
     // A local results list belongs to the old song, just like its words.
     // Drop it and resume the reader. Never reopen the list, choose a version
     // or repeat a save on behalf of the new recording.
-    final localReader = _panel == _Panel.reader || _panel == _Panel.music;
+    final localReader =
+        _panel == _Panel.reader ||
+        _panel == _Panel.music ||
+        _panel == _Panel.compare ||
+        _panel == _Panel.editions;
     if (r.lyricSession != null ||
         (!localReader && !watchOffer) ||
-        (_busy && !_sendingWatch && !_savingCopy) ||
+        (_busy && !_sendingWatch && !_savingCopy && !_importingCollection) ||
         _volumeOpen) {
       _stopFollowing();
       return;
@@ -393,20 +457,100 @@ class _LyricsPageState extends State<_LyricsPage> {
     });
   }
 
+  Duration? get _timeRemaining =>
+      current ? r.lyricTimeRemaining(waiting: _verifyEnd != null) : null;
+
+  // The source can publish the next recording just after our local clock
+  // reaches the end. Hide the old title, art and words in that interval.
+  // Keep the document intact for a pause or a corrected sample of this
+  // same song. Never infer the next title, poll, or reopen a source panel.
+  void _scheduleEnd() {
+    _songEnd?.cancel();
+    _songEnd = null;
+    final remaining = _timeRemaining;
+    if (remaining == Duration.zero) {
+      // Normal state pushes usually beat this grace period. A missing
+      // notification gets at most one state read, even if a native snapshot
+      // or the reply repeats the old state. No lyric or playback command.
+      _verifyEnd ??= Timer(const Duration(milliseconds: 1500), _checkEnd);
+      _lateEnd ??= Timer(const Duration(seconds: 8), () {
+        if (mounted && current) setState(() => _lateDetails = true);
+      });
+      return;
+    }
+    _verifyEnd?.cancel();
+    _lateEnd?.cancel();
+    _verifyEnd = _lateEnd = null;
+    _lateDetails = false;
+    if (remaining == null) return;
+    _songEnd = Timer(remaining, () {
+      if (mounted && current) setState(_scheduleEnd);
+    });
+  }
+
+  bool get _canCheckEnd =>
+      current &&
+      _routeCurrent &&
+      _panel == _Panel.reader &&
+      !_volumeOpen &&
+      !_busy &&
+      !r.busy &&
+      !r.fetchingLyrics &&
+      !r.libraryLoading &&
+      _timeRemaining == Duration.zero;
+
+  void _checkEnd() {
+    if (mounted && _canCheckEnd) unawaited(r.command('GET_STATE'));
+  }
+
+  Widget _checkingEnd() {
+    if (!_lateDetails) {
+      return const Center(child: Text('Checking current song…'));
+    }
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const Text(
+          'Waiting for song details',
+          style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        const Text('Lyrics will follow when the player confirms the song.'),
+        _row(
+          CupertinoIcons.refresh,
+          'Refresh player',
+          _canCheckEnd ? _checkEnd : null,
+        ),
+      ],
+    );
+  }
+
   void _receive() {
+    _scheduleEnd();
     final reply = r.lyrics;
+    if (_importingCollection &&
+        current &&
+        _openingGrant == r.connectionGesture) {
+      // A trip through Files retires the old foreground scope. Follow only
+      // from the original reader verified again by the native picker guard.
+      _readerScope = r.lyricReaderScope;
+    }
     if (!current) _followSongChange();
     if (!current || r.deviceVolume == null) _volumeOpen = false;
     if (!current) {
       widget.lookup.cancel();
       _cancelTranslation();
-      if (_sendingWatch || _savingCopy) {
-        _busy = _sendingWatch = _savingCopy = false;
+      if (_sendingWatch ||
+          _savingCopy ||
+          (_importingCollection && r.lyricSession != widget.session)) {
+        _busy = _sendingWatch = _savingCopy = _importingCollection = false;
       }
       _panel = _Panel.reader;
       _received = null;
       _versions = null;
-      _saved = _chosen = _musicChoice = null;
+      _saved = _chosen = _musicChoice = _editionPreview = null;
+      _phonePreview = _beforePreview = null;
+      _comparison = null;
       _translated = _apple = null;
       _watchNotice = '';
       _notice = '';
@@ -438,6 +582,7 @@ class _LyricsPageState extends State<_LyricsPage> {
   // Update the caption and badge on loss or recovery only. Ordinary seconds
   // belong to ElapsedTime and must leave a manually scrolled reader alone.
   void _clockChanged() {
+    _scheduleEnd();
     if (mounted && _hadFreshReading != _freshReading) {
       setState(() => _hadFreshReading = _freshReading);
     }
@@ -446,6 +591,9 @@ class _LyricsPageState extends State<_LyricsPage> {
   @override
   void dispose() {
     _stopFollowing();
+    _songEnd?.cancel();
+    _verifyEnd?.cancel();
+    _lateEnd?.cancel();
     widget.lookup.cancel();
     _cancelTranslation();
     r.mangoTimer.removeListener(_clockChanged);
@@ -460,13 +608,14 @@ class _LyricsPageState extends State<_LyricsPage> {
     FocusScope.of(context).unfocus();
     setState(() {
       _panel = panel;
+      if (panel != _Panel.compare) _comparison = null;
       _volumeOpen = false;
       _watchNotice = '';
       _notice = '';
     });
   }
 
-  void _select(SavedLyrics value) {
+  void _select(SavedLyrics value, {int? offset}) {
     if (!current) return;
     FocusScope.of(context).unfocus();
     setState(() {
@@ -476,8 +625,39 @@ class _LyricsPageState extends State<_LyricsPage> {
       _chosen = value;
       _translated = null;
       _translation = true;
-      _offset = value.offsetMs;
+      _offset = offset ?? value.offsetMs;
+      _comparison = null;
     });
+  }
+
+  Future<void> _importCollection() async {
+    if (_busy ||
+        !current ||
+        live ||
+        r.collectionTarget(widget.session) == null) {
+      return;
+    }
+    setState(() {
+      _busy = _importingCollection = true;
+      _notice = '';
+    });
+    try {
+      await manageLyricCollection(
+        context,
+        r,
+        reader: widget.session,
+        message: (value) {
+          if (mounted && current) setState(() => _notice = value);
+        },
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = _importingCollection = false;
+          _scheduleEnd();
+        });
+      }
+    }
   }
 
   Future<void> _pickFile() async {
@@ -515,7 +695,7 @@ class _LyricsPageState extends State<_LyricsPage> {
       if (rejected) {
         setState(() {
           _notice =
-              'Choose a UTF-8 .lrc or .txt file up to 64 KB and 600 lines.';
+              'Choose a UTF-8 or BOM-marked UTF-16 .lrc or .txt file up to 64 KB and 600 lines.';
         });
       }
     } finally {
@@ -561,6 +741,7 @@ class _LyricsPageState extends State<_LyricsPage> {
       if (success) {
         _saved = remove ? null : data;
         if (!remove) _chosen = data;
+        _phonePreview = _beforePreview = null;
       }
       _notice = !success
           ? 'Couldn’t update saved lyrics. Check space or remove a saved song.'
@@ -750,6 +931,8 @@ class _LyricsPageState extends State<_LyricsPage> {
   }
 
   String get _emptyTitle => switch (textValue(_received?['code'])) {
+    _ when r.otherEditions.isNotEmpty => 'Other recordings found',
+    _ when r.hasTitleMatches => 'Same title, different artist',
     'INVALID_LYRICS' => 'Couldn’t read lyrics',
     'SOURCE_TIMEOUT' => 'Lyrics check timed out',
     'UI_BUSY' || 'SOURCE_BUSY' => 'Player busy',
@@ -762,6 +945,14 @@ class _LyricsPageState extends State<_LyricsPage> {
   };
 
   String get _status => switch (textValue(_received?['code'])) {
+    _ when r.otherEditions.isNotEmpty =>
+      'Your offline collection has lyrics for this song on another album or with a different length. Preview a recording to check the timing.',
+    _ when r.hasTitleMatches =>
+      'A title in your offline collection matches. The artist may use another name, or it may be a different song.',
+    _ when r.canSearchCollectionByTitle =>
+      'No exact match on this phone. Search by title alone if the artist name differs in your files.',
+    _ when r.canSearchCollection =>
+      'No exact match on this phone. If the artist uses another name or spelling, search your collection with that name.',
     'INVALID_LYRICS' =>
       'The file didn’t arrive intact. Try again to read it from Music.',
     'PHONE_ONLY' when r.panelLyricsKey.isNotEmpty =>
@@ -806,6 +997,21 @@ class _LyricsPageState extends State<_LyricsPage> {
         color: Colors.white,
         icon: Icon(icon, size: 24),
       );
+
+  Widget _collectionButton() => _row(
+    CupertinoIcons.music_albums,
+    r.hasTitleMatches
+        ? 'Review title matches'
+        : r.otherEditions.isEmpty
+        ? 'Search offline collection'
+        : 'Other recordings on this phone',
+    live || _busy || !current ? null : () => _open(_Panel.editions),
+    hint: r.hasTitleMatches
+        ? 'Compare artists, albums and song lengths on this phone.'
+        : r.otherEditions.isEmpty
+        ? 'Try the title and artist as written in your files.'
+        : 'Same song and artist. Check the album and timing before saving.',
+  );
 
   Widget _musicVersionsButton() => _row(
     CupertinoIcons.folder,
@@ -1001,6 +1207,14 @@ class _LyricsPageState extends State<_LyricsPage> {
                   ? 'Open Lyrics on your Watch for this song first.'
                   : 'Refresh Player to get the song timing.',
             ),
+          if (_canCompare)
+            _row(
+              CupertinoIcons.doc_on_doc,
+              'Compare phone lyrics',
+              _compare,
+              hint: 'Check your imported copy of this recording.',
+            ),
+          if (r.canSearchCollection && !live) _collectionButton(),
           if (r.canChooseMusicLyrics && !live) _musicVersionsButton(),
           if (own && canStore)
             _row(
@@ -1133,7 +1347,9 @@ class _LyricsPageState extends State<_LyricsPage> {
             if (!identical(_chosen, local) && _saved == null)
               _row(
                 CupertinoIcons.folder,
-                'Open Music folder lyrics',
+                _received?['collection'] == true
+                    ? 'Open collection lyrics'
+                    : 'Open Music folder lyrics',
                 live ? null : () => _select(local),
               ),
           if (_apple != null && own)
@@ -1211,6 +1427,17 @@ class _LyricsPageState extends State<_LyricsPage> {
               ),
             ),
           ],
+          if (r.collectionTarget(widget.session) != null &&
+              r.lyricSong.durationMs >= 1000) ...[
+            const SizedBox(height: 10),
+            Text(
+              [
+                if (r.lyricSong.album.trim().isNotEmpty) r.lyricSong.album,
+                recordingLength(r.lyricSong.durationMs),
+              ].join(' · '),
+              style: const TextStyle(color: Color(0xffbaeaff)),
+            ),
+          ],
           const SizedBox(height: 22),
           if (widget.ios && live)
             _row(
@@ -1218,6 +1445,7 @@ class _LyricsPageState extends State<_LyricsPage> {
               'Stop Live Lyrics',
               r.stopLiveLyrics,
             ),
+          if (r.canSearchCollection && !live) _collectionButton(),
           if (r.canChooseMusicLyrics && !live && !r.fetchingLyrics)
             _musicVersionsButton(),
           _row(
@@ -1226,6 +1454,18 @@ class _LyricsPageState extends State<_LyricsPage> {
             live ? null : () => _open(_Panel.paste),
             hint: 'A timed LRC follows the song. Plain text scrolls by hand.',
           ),
+          if (!live && r.collectionTarget(widget.session) != null) ...[
+            _row(
+              CupertinoIcons.folder_badge_plus,
+              r.canSearchCollection
+                  ? 'Add to collection'
+                  : 'Import lyric collection',
+              _importCollection,
+              hint: 'Choose a .dx340-lyrics.json file on this phone.',
+            ),
+            if (_notice.isNotEmpty)
+              Semantics(liveRegion: true, child: Text(_notice)),
+          ],
           if (_canAskPanel) _panelAction(),
           if (_canRefresh && r.musicLyricsKey.isNotEmpty)
             _row(
@@ -1239,13 +1479,25 @@ class _LyricsPageState extends State<_LyricsPage> {
             _searchAction,
             live ? null : () => _open(_Panel.search),
           ),
+          if (!r.fetchingLyrics &&
+              _received?['code'] == 'LYRICS_UNAVAILABLE' &&
+              _received?['fromPanel'] != true &&
+              r.musicLyricsKey.isNotEmpty)
+            MusicLyricPlacement(r),
         ],
       );
     }
     final caption = own
         ? [
-            identical(_received?['local'], _chosen) ||
-                    identical(_musicChoice, _chosen)
+            identical(_chosen, _phonePreview) && !stored
+                ? 'Phone preview'
+                : identical(_chosen, _editionPreview) && !stored
+                ? 'Other recording'
+                : identical(_received?['local'], _chosen) &&
+                      _received?['collection'] == true
+                ? 'Offline collection'
+                : identical(_received?['local'], _chosen) ||
+                      identical(_musicChoice, _chosen)
                 ? 'Music folder'
                 : _chosen!.source == 'import'
                 ? 'Your lyrics'
@@ -1272,13 +1524,19 @@ class _LyricsPageState extends State<_LyricsPage> {
   String _timingLabel(LyricDocument words) {
     if (!words.timed) return 'Plain text';
     if (!r.progress.hasCurrentPosition) return 'Waiting for timing';
+    if (r.estimatesMango) return 'Estimated timing';
     if (r.mirrorsMango && !_freshReading) return 'Timed';
     return r.progress.ticking ? 'Synced' : 'Timed';
   }
 
   @override
   Widget build(BuildContext context) {
-    final active = current;
+    final waiting =
+        current &&
+        _panel == _Panel.reader &&
+        !_volumeOpen &&
+        _timeRemaining == Duration.zero;
+    final active = current && !waiting;
     final screen = MediaQuery.sizeOf(context);
     final large = MediaQuery.textScalerOf(context).scale(16) > 24;
     final short = screen.height - MediaQuery.viewInsetsOf(context).bottom < 340;
@@ -1351,7 +1609,7 @@ class _LyricsPageState extends State<_LyricsPage> {
                           setState(() => _volumeOpen = !adjusting);
                         },
                       ),
-                    if (active && reading)
+                    if (current && reading)
                       PlaybackShortcut(
                         remote: r,
                         ios: widget.ios,
@@ -1375,7 +1633,9 @@ class _LyricsPageState extends State<_LyricsPage> {
               ),
               const Divider(height: 1, color: Colors.white12),
               Expanded(
-                child: !active
+                child: waiting
+                    ? _checkingEnd()
+                    : !active
                     ? _expired()
                     : switch (_panel) {
                         _Panel.search || _Panel.paste => LyricSources(
@@ -1395,6 +1655,30 @@ class _LyricsPageState extends State<_LyricsPage> {
                               : _pickFile,
                           current: () => current,
                           onSelect: _select,
+                        ),
+                        _Panel.compare => ComparePhoneLyrics(
+                          original: _beforePreview!,
+                          offset: _beforeOffset,
+                          saved: _saved != null,
+                          lookup: _comparison!,
+                          onSelect: (lyrics) {
+                            if (!_canCompare || _panel != _Panel.compare) {
+                              return;
+                            }
+                            _phonePreview = lyrics;
+                            _select(lyrics);
+                          },
+                        ),
+                        _Panel.editions => LyricEditionsOnPhone(
+                          remote: r,
+                          session: widget.session,
+                          onSelect: (lyrics) {
+                            if (!current || _panel != _Panel.editions || live) {
+                              return;
+                            }
+                            _editionPreview = lyrics;
+                            _select(lyrics);
+                          },
                         ),
                         _Panel.music => LyricVersionsOnPlayer(
                           remote: r,
@@ -1495,12 +1779,27 @@ class _LyricsPageState extends State<_LyricsPage> {
                         'Add lyrics',
                         _busy ? null : () => _open(_Panel.paste),
                       ),
-                      _readerAction(
-                        CupertinoIcons.search,
-                        _searchAction,
-                        _versions == null ? 'Find online' : 'Versions',
-                        _busy ? null : () => _open(_Panel.search),
-                      ),
+                      if (own &&
+                          identical(_chosen, _phonePreview) &&
+                          _beforePreview != null)
+                        _readerAction(
+                          CupertinoIcons.arrow_uturn_left,
+                          'Return to original lyrics',
+                          'Original',
+                          _busy
+                              ? null
+                              : () => _select(
+                                  _beforePreview!,
+                                  offset: _beforeOffset,
+                                ),
+                        )
+                      else
+                        _readerAction(
+                          CupertinoIcons.search,
+                          _searchAction,
+                          _versions == null ? 'Find online' : 'Versions',
+                          _busy ? null : () => _open(_Panel.search),
+                        ),
                       if (own && canStore)
                         _readerAction(
                           stored

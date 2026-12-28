@@ -1,5 +1,11 @@
 # DX340 Bluetooth Remote Implementation Plan
 
+**28 December 2026 · 16:06 HKT.** The [600-file transfer](test-results/2026-12-28-lyric-transfer.md) is verified. Retain the 2,081 files. Finish checking 554 more Pixel rows and verify actual newly added timed lyrics on both sources when matching recordings are available. Keep the Windows lookup replay separate.
+
+**28 December 2026 · 14:03 HKT.** [Remote 25 on the Pixel and DX340](test-results/2026-12-27-offline-media.md#remote-25-28-december-hkt) verified queue artwork, automatic Mango lyric changes and private test imports on Android. Next, confirm where personal files should go before any transfer. Test approved versions after restart on both sources. Leave unmatched recordings unfilled and verify actual album art before reuse. Check iPhone 25 and Watch 13 timing, stale state, Send to Apple Watch and offline reuse separately. Field and accessory checks remain open.
+
+**27 December 2026 · 13:43 HKT.** [Offline lyrics and cover checks](test-results/2026-12-27-offline-media.md). Current Android builds support bounded Music and Queue previews, recording-specific Music matching, a local placement hint on misses and estimated Mango time. Count source availability, BLE delivery, Pixel rendering and metadata replay separately. Preserve originals and review any additional lyric files before transfer. The next hardware checks are iPhone app build 14 and Watch app build 12, then separate strict offline field tests.
+
 **27 December 2026 · 05:02 HKT.** [Matching lyric cues on refresh](test-results/2026-12-27-sleep-refresh.md). The Pixel app reconnected during playback and reused its saved file on the sleeping player. Repeat the visible timer, stale label, natural change, restart and explicit phone-to-Watch delivery on physical Apple devices. Keep the cold Companion regression in the automated suite. Preserve the interrupted diagnostic run.
 
 **27 December 2026 · 04:00 HKT.** [Pixel and DX340 evidence](test-results/2026-12-27-slow-lyrics.md) includes the failed incoming clock, correction, four consecutive sleeping changes and restart. On the actual iPhone **13** and Watch **11** builds verify the same transitions and explicit handoff. Measure time during slow local transfers, compare the first advancing cue after a change and record terminal timeouts separately from missing files.

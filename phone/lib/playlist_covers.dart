@@ -1,24 +1,30 @@
 part of 'remote.dart';
 
 // Apple Music 7.1 can omit every RecyclerView position on Back or when
-// clearing a Downloads search. Retain display slots for complete,
-// verified viewports in this session. Never assign
-// inferred positions to the rows, alignment logic or playback controls.
+// clearing a Downloads search. Retain display slots for complete, verified
+// viewports across restarts. Never infer positions for alignment or taps.
 class _PreviewPages {
-  final _proofs = <String, List<String>>{};
-  final _ambiguous = <String>{};
   Object? _location;
-  final _restored = <String, String>{};
+  CoverStore? _store;
+  final _restored = <String, ({String view, int index, int size, int row})>{};
+  final _seen = <String>{};
+  final _starts = <String, int>{};
+  String _prefix = '';
+  int _end = 0;
+  int _page = -1;
 
-  void capture(Remote r, List<Json> rows) {
+  void capture(
+    Remote r,
+    List<Json> rows, {
+    String? playlist,
+    bool remember = true,
+  }) {
     final run = r._run;
-    final songs = r.appleSection == 'Songs' && r.songQuery.isEmpty;
+    final section = r.appleSection;
+    final songs = section == 'Songs' || playlist != null;
     if (run == null ||
         run.expired ||
-        (songs
-            ? !r.hasSongSearch || run.canReturn
-            : r.appleSection != 'Playlists' || r.appleLayout != 'playlists') ||
-        r.library['title'] != r.appleSection ||
+        r.songQuery.isNotEmpty ||
         r.library['scopeSource'] != Remote.appleMusic ||
         r.library['scopeEpoch'] != r.state['sourceEpoch'] ||
         textValue(r.state['sourceEpoch']).isEmpty ||
@@ -26,71 +32,183 @@ class _PreviewPages {
         rows.length != run._live.length) {
       return;
     }
+    if (playlist != null) {
+      if (!run.fromBeginning ||
+          (run.page == 0 && run.canReturn) ||
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(playlist)) {
+        return;
+      }
+    } else if (r.library['title'] != section) {
+      return;
+    } else if (songs) {
+      // Apple's search field can disappear while scrolling. The explicit
+      // top-level Songs list still proves a display-only view. A search
+      // response or an unverified parent cannot acquire that identity.
+      if (r.appleLayout != 'tracks' ||
+          r.library['appleSongQuery'] != null ||
+          (run.page == 0 && run.canReturn) ||
+          (!r.hasSongSearch &&
+              (!run.assisted ||
+                  !run.fromBeginning ||
+                  !run.openedAllSongs ||
+                  run.scope != r.scope ||
+                  !r.assistedReady ||
+                  r.libraryInvalidated))) {
+        return;
+      }
+    } else if (!const {'Playlists', 'Albums', 'Artists'}.contains(section) ||
+        r.appleLayout != section.toLowerCase()) {
+      return;
+    }
     if (_location != run.location) {
       _location = run.location;
       _restored.clear();
+      _seen.clear();
+      _starts.clear();
+      _prefix = '';
+      _end = 0;
+      _page = -1;
     }
     final slots = <String, String>{};
+    final ids = <String>{};
     for (final row in rows) {
       final key = songs
           ? _SongCoverSearch._identity(row)
           : textValue(row['rowKey']);
       if (row['browsable'] != !songs ||
           row['playable'] != songs ||
+          textValue(row['id']).isEmpty ||
+          !ids.add(textValue(row['id'])) ||
           textValue(row['title']).trim().isEmpty ||
           (songs ? key.isEmpty : !RegExp(r'^[0-9a-f]{32}$').hasMatch(key)) ||
           slots.containsKey(key)) {
         return;
       }
-      slots[key] = CoverStore.slot(r.appleSection, row);
+      slots[key] = playlist == null
+          ? CoverStore.slot(section, row)
+          : CoverStore.playlistTrackSlot(playlist, row);
     }
-    final signature = sha256
-        .convert(
-          utf8.encode(
-            jsonEncode([
-              r.appleSection,
-              run.canReturn,
-              run.hasMore,
-              ...slots.keys,
-            ]),
-          ),
-        )
-        .toString();
-    if (_ambiguous.contains(signature)) return;
     final positions = slots.values.toList();
-    final known = _proofs[signature];
-    if (positions.every((value) => value.isNotEmpty)) {
-      if (known != null && !listEquals(known, positions)) {
-        _proofs.remove(signature);
-        _restored.clear();
-        if (_ambiguous.length < 32) _ambiguous.add(signature);
-      } else if (_proofs.length < 32 && _ambiguous.length < 32) {
-        _proofs[signature] = positions;
-      }
-      return;
+    final numbered = positions.every((value) => value.isNotEmpty);
+    if (!numbered && rows.any((row) => row['position'] != null)) {
+      return; // Partial positions do not prove a view.
     }
-    if (known == null ||
-        positions.any((value) => value.isNotEmpty) ||
-        run.page != 0 ||
-        run.rows.length != rows.length) {
-      return;
+    // Back can show a numbered window in isolation, without the positions
+    // or the preceding pages. For a continuous visit also bind the whole
+    // ordered prefix. Its identity must not change when positions disappear.
+    final later = run.page > 0;
+    final overlap = _end - run._start;
+    final chained =
+        later &&
+        run.fromBeginning &&
+        run.canReturn &&
+        run.page == _page + 1 &&
+        _prefix.isNotEmpty &&
+        run.end == run.rows.length &&
+        run.end <= 2048 &&
+        overlap >= 1 &&
+        overlap < rows.length &&
+        !slots.keys.skip(overlap).any(_seen.contains) &&
+        !ids.any(_restored.containsKey) &&
+        rows
+            .take(overlap)
+            .indexed
+            .every(
+              (e) => _LibraryRun._matches(e.$2, run.rows[run._start + e.$1]),
+            );
+    if (later && !numbered && !chained) return;
+    String view(bool withPrefix) {
+      final signature = sha256
+          .convert(
+            utf8.encode(
+              jsonEncode([
+                section,
+                if (withPrefix) [_prefix, run.page, overlap],
+                if (playlist != null) [playlist, r.library['title']],
+                run.canReturn,
+                run.hasMore,
+                for (final (i, key) in slots.keys.indexed)
+                  [key, rows[i]['title'], rows[i]['subtitle']],
+              ]),
+            ),
+          )
+          .toString();
+      return r.covers.viewKey(r._coverScope, signature);
     }
+
+    final key = view(chained);
+    if (key.isEmpty) return;
+    if (numbered && remember) {
+      r.covers.rememberView(key, positions);
+      if (chained) r.covers.rememberView(view(false), positions);
+    }
+    if (!later && run.rows.length != rows.length) return;
+    _store = r.covers;
+    if (!later) {
+      _seen.clear();
+      _restored.clear();
+      _starts.clear();
+    }
+    _starts.putIfAbsent(key, () => chained ? _end : run._start);
+    _page = run.page;
+    _end = run.end;
+    _prefix = later && !chained ? '' : key;
+    _seen.addAll(slots.keys);
     for (var i = 0; i < rows.length; i++) {
-      _restored[textValue(rows[i]['id'])] = known[i];
+      final index = run._start + i;
+      final original = run.rows[index];
+      final id = textValue(original['id']);
+      final saved =
+          _restored[id] ?? (view: key, index: i, size: rows.length, row: index);
+      _restored[id] = saved;
+      _restored[textValue(rows[i]['id'])] = saved;
     }
   }
 
-  String slot(_LibraryRun? run, Json row) {
+  bool conflicts(_LibraryRun? run, Json row) {
+    final entry = _restored[row['id']];
+    return entry != null &&
+        run?.location == _location &&
+        _store?.conflictsThrough(_starts, entry.row) == true;
+  }
+
+  String slot(
+    _LibraryRun? run,
+    Json row, {
+    bool displayOnly = false,
+    String? previousFor,
+  }) {
     if (run == null ||
         run.expired ||
         run.location != _location ||
-        !_restored.containsKey(row['id'])) {
+        !_restored.containsKey(row['id']) ||
+        conflicts(run, row)) {
       return '';
     }
-    for (final original in run.rows.take(_restored.length)) {
-      if (row['id'] == original['id'] && _LibraryRun._matches(original, row)) {
-        return _restored[row['id']]!;
+    final entry = _restored[row['id']]!;
+    if (entry.row >= run.rows.length) return '';
+    final original = run.rows[entry.row];
+    if ((row['id'] == original['id'] ||
+            run.live(entry.row)?['id'] == row['id']) &&
+        original['position'] == row['position'] &&
+        _LibraryRun._matches(original, row)) {
+      if (previousFor != null) {
+        if (!run.fromBeginning || previousFor.isEmpty) return '';
+        return _store?.previousOpeningSlot(
+              entry.view,
+              entry.index,
+              entry.size,
+              previousFor,
+            ) ??
+            '';
       }
+      return _store?.viewSlot(
+            entry.view,
+            entry.index,
+            entry.size,
+            unnumbered: displayOnly && run.fromBeginning,
+          ) ??
+          '';
     }
     return '';
   }
@@ -375,7 +493,7 @@ class _CoverBatch {
   Future<bool> _save(Remote r, Map<String, String> images) async {
     for (final entry in images.entries) {
       if (r.covers.lookup(player, '', slot: entry.key) != null) continue;
-      r.covers.accept(player, entry.value, '', slot: entry.key);
+      r.covers.acceptPreview(player, entry.value, '', slot: entry.key);
       if (r.covers.lookup(player, '', slot: entry.key) != null) found++;
     }
     await r.covers.settled;

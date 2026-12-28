@@ -5,9 +5,13 @@ import 'package:flutter/material.dart';
 import 'remote.dart';
 import 'apple_library.dart';
 import 'artwork_view.dart';
+import 'cover_store.dart';
+import 'choose_cover.dart';
 import 'ios_style.dart';
 import 'elapsed_time.dart';
 import 'lyrics_sheet.dart';
+import 'lyrics.dart' show recordingLength;
+import 'lyric_collection_dialog.dart';
 import 'playback_shortcut.dart';
 import 'player_volume.dart';
 
@@ -766,7 +770,20 @@ class _PhoneShellState extends State<PhoneShell>
         if (compact) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [picture, const SizedBox(height: 12), details()],
+            children: [
+              picture,
+              const SizedBox(height: 12),
+              details(),
+              if (remote.lyricSong.durationMs > 0 &&
+                  remote.lyricSong.durationMs <= 86400000)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Length ${recordingLength(remote.lyricSong.durationMs)}',
+                    style: theme.bodySmall,
+                  ),
+                ),
+            ],
           );
         }
         // The title, artist and album can arrive in separate callbacks. Give
@@ -1839,8 +1856,53 @@ class _PhoneShellState extends State<PhoneShell>
             ? remote.isCurrentMangoRow(index)
             : remote.isCurrentAppleRow(index));
     final playing = remote.state['playing'] == true;
+    final art = waiting
+        ? null
+        : numbered
+        ? remote.queueArtwork(index, item, editable: enabled)
+        : !queue && remote.musicPage && remote.can('canReadMusicCovers')
+        ? remote.libraryArtwork(item, editable: enabled)
+        : null;
     Widget leading({required bool ios}) {
       if (!numbered) {
+        if (!queue && remote.musicPage && remote.can('canReadMusicCovers')) {
+          final image = art?.image;
+          return Semantics(
+            label: icon.semanticLabel,
+            excludeSemantics: true,
+            child: SizedBox.square(
+              dimension: 36,
+              child: image == null
+                  ? Center(child: icon)
+                  : Stack(
+                      children: [
+                        Cover(image, size: 36),
+                        if (localLyrics || browsable)
+                          Positioned(
+                            bottom: 0,
+                            right: 0,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.black87,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(2),
+                                child: Icon(
+                                  browsable
+                                      ? Icons.folder
+                                      : Icons.lyrics_outlined,
+                                  color: Colors.white,
+                                  size: 12,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          );
+        }
         return ios
             ? Container(
                 width: 36,
@@ -1877,6 +1939,7 @@ class _PhoneShellState extends State<PhoneShell>
           : canSelect
           ? 'Play queue track $ordinal'
           : 'Queue track $ordinal, read only';
+      final currentCover = art?.image;
       return Semantics(
         label: current
             ? '$label, current song ${playing ? 'playing' : 'paused'}'
@@ -1885,43 +1948,97 @@ class _PhoneShellState extends State<PhoneShell>
         child: SizedBox(
           width: 48,
           height: 36,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: current ? color.withValues(alpha: 0.11) : null,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Center(
-              child: waiting
-                  ? icon
-                  : FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (current) ...[
-                            Icon(
-                              playing ? Icons.graphic_eq : Icons.pause_rounded,
-                              color: color,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 2),
-                          ],
-                          Text(
-                            '$ordinal',
-                            maxLines: 1,
-                            style: Theme.of(
-                              context,
-                            ).textTheme.titleSmall?.copyWith(color: color),
+          child: currentCover != null
+              ? Stack(
+                  children: [
+                    Cover(currentCover, size: 36),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        constraints: const BoxConstraints(
+                          maxWidth: 44,
+                          maxHeight: 19,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black87,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (current) ...[
+                                Icon(
+                                  playing
+                                      ? Icons.graphic_eq
+                                      : Icons.pause_rounded,
+                                  color: Colors.white,
+                                  size: 13,
+                                ),
+                                const SizedBox(width: 2),
+                              ],
+                              Text(
+                                '$ordinal',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
-            ),
-          ),
+                  ],
+                )
+              : DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: current ? color.withValues(alpha: 0.11) : null,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Center(
+                    child: waiting
+                        ? icon
+                        : FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (current) ...[
+                                  Icon(
+                                    playing
+                                        ? Icons.graphic_eq
+                                        : Icons.pause_rounded,
+                                    color: color,
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 2),
+                                ],
+                                Text(
+                                  '$ordinal',
+                                  maxLines: 1,
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(color: color),
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
+                ),
         ),
       );
     }
 
+    final target = art?.target;
+    final hold = target == null
+        ? null
+        : () => chooseCover(context, remote, target);
     final cupertinoRow = Row(
       children: [
         leading(ios: true),
@@ -2001,6 +2118,7 @@ class _PhoneShellState extends State<PhoneShell>
           else
             CupertinoButton(
               onPressed: callback,
+              onLongPress: hold,
               padding: EdgeInsets.symmetric(vertical: continuous ? 12 : 16),
               child: cupertinoRow,
             )
@@ -2018,6 +2136,7 @@ class _PhoneShellState extends State<PhoneShell>
                   )
                 : null,
             onTap: callback,
+            onLongPress: hold,
             minVerticalPadding: continuous ? 8 : 12,
             minTileHeight: continuous ? (subtitle.isEmpty ? 52 : 64) : null,
           ),
@@ -2147,6 +2266,22 @@ class _PhoneShellState extends State<PhoneShell>
   static const movedHelp =
       'Music stays on your player. Connect again to switch control back.';
 
+  Future<void> _manageCollection() async {
+    if (_managingLyrics || remote.lyricCollectionScope == null) return;
+    _managingLyrics = true;
+    try {
+      await manageLyricCollection(
+        context,
+        remote,
+        message: (value) {
+          if (mounted) setState(() => _lyricsNotice = value);
+        },
+      );
+    } finally {
+      _managingLyrics = false;
+    }
+  }
+
   Future<void> _manageLyrics() async {
     final store = remote.savedLyrics;
     if (store == null || _managingLyrics) return;
@@ -2175,8 +2310,8 @@ class _PhoneShellState extends State<PhoneShell>
               count < 0
                   ? 'Couldn’t access saved lyrics on this phone.'
                   : count == 0
-                  ? 'No songs saved on this phone.'
-                  : '$count of 200 songs saved on this phone. You can remove one copy from Lyrics options while viewing that song. Clearing all removes every offline lyric copy on this phone. Music and downloads on the player stay untouched.',
+                  ? 'No individual songs saved on this phone.'
+                  : '$count of 200 individual saves. You can remove one copy from Lyrics options while viewing that song. Clearing these saves keeps imported collections and all music on the player.',
             ),
             actions: [
               choice('Done', false),
@@ -2216,8 +2351,10 @@ class _PhoneShellState extends State<PhoneShell>
 
         return AlertDialog.adaptive(
           title: const Text('Clear cover previews?'),
-          content: const Text(
-            'This removes library previews for all players from this phone. Your music and downloads stay on the player.',
+          content: Text(
+            remote.covers.personalCount == 0
+                ? 'This removes library previews for all players from this phone. Your music and downloads stay on the player.'
+                : 'This removes all saved previews, including your personal covers, from this phone. Your music and original images stay unchanged.',
           ),
           actions: [choice('Cancel', false), choice('Clear', true)],
         );
@@ -2433,11 +2570,16 @@ class _PhoneShellState extends State<PhoneShell>
             explainVolume,
             icon: apple ? CupertinoIcons.speaker_2 : Icons.volume_up_outlined,
           ),
-        if (remote.covers.length > 0 ||
+        if (remote.covers.hasCovers ||
             remote.coverNotice != null ||
-            remote.can('canReadCovers')) ...[
-          label('Apple Music covers', heading: true),
+            remote.can('canReadCovers') ||
+            remote.can('canReadMusicCovers')) ...[
+          label('Library covers', heading: true),
           label(remote.savedCovers),
+          if (remote.covers.personalCount > 0)
+            label(
+              '${remote.covers.personalCount} of ${CoverStore.personalLimit} personal covers',
+            ),
           if (remote.temporaryCovers)
             label(
               'Some previews are only available until you close the app. Browse them again after freeing up space.',
@@ -2451,14 +2593,14 @@ class _PhoneShellState extends State<PhoneShell>
           ),
           if (_coverHelp) ...[
             label(
-              'Browse Apple Music over Bluetooth to save covers for offline use. Open an album or playlist to fill a missing cover.',
+              'Open Queue to save covers for offline use. Hold a blank Library or Queue cover to add your own. Hold a temporary Player picture in a list and choose Keep cover.',
             ),
             label(
-              'Remote keeps up to 512 different previews. Repeated covers can appear in several lists. For blank tiles, use Find missing covers in Playlists or Songs. Turn off previews in Companion to stop saving new ones.',
+              'Up to ${CoverStore.imageLimit} pictures. M4A previews only. Find missing covers may wake the player. Disable previews in Companion.',
             ),
             action(
               'Clear saved covers',
-              perform(remote.covers.length > 0, _confirmClearCovers),
+              perform(remote.covers.hasCovers, _confirmClearCovers),
               icon: Icons.delete_outline,
             ),
           ],
@@ -2473,8 +2615,19 @@ class _PhoneShellState extends State<PhoneShell>
             _manageLyrics,
             icon: apple ? CupertinoIcons.text_quote : Icons.lyrics_outlined,
           ),
-          if (_lyricsNotice.isNotEmpty)
-            Semantics(liveRegion: true, child: label(_lyricsNotice)),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_lyricsNotice.isNotEmpty)
+                Semantics(liveRegion: true, child: label(_lyricsNotice)),
+              if (remote.lyricCollectionScope != null)
+                action(
+                  'Lyric collection · ${remote.sourceName}',
+                  _manageCollection,
+                  icon: apple ? CupertinoIcons.folder : Icons.folder_outlined,
+                ),
+            ],
+          ),
         ],
       ],
     ];

@@ -53,7 +53,11 @@ class _ElapsedTimeState extends State<ElapsedTime> {
     _timer?.cancel();
     _timer = null;
     final progress = widget.remote.progress;
-    if (!_visible || widget.remote.mirrorsMango || !progress.ticking) return;
+    if (!_visible ||
+        (widget.remote.mirrorsMango && !widget.remote.estimatesMango) ||
+        !progress.ticking) {
+      return;
+    }
     final now = progress.positionMs!;
     final boundary = (now ~/ 1000 + 1) * 1000;
     final ms = (boundary.clamp(0, progress.durationMs!) - now) / progress.rate;
@@ -77,8 +81,11 @@ class _ElapsedTimeState extends State<ElapsedTime> {
   Widget build(BuildContext context) {
     final progress = widget.remote.progress;
     final direct = widget.remote.mirrorsMango;
+    final estimate = widget.remote.estimatesMango;
     final timer = direct ? widget.remote.mangoTimer.value : null;
-    final position = direct ? timer?.position : progress.positionMs;
+    final position = direct && !estimate
+        ? timer?.position
+        : progress.positionMs;
     final current = time(position);
     final duration = time(progress.durationMs);
     final fraction = position != null && progress.hasCurrentPosition
@@ -86,6 +93,8 @@ class _ElapsedTimeState extends State<ElapsedTime> {
         : 0.0;
     final kind = !widget.remote.authorized
         ? 'cached'
+        : estimate
+        ? 'estimated'
         : direct
         ? timer == null
               ? 'Mango timer unavailable'
@@ -112,7 +121,11 @@ class _ElapsedTimeState extends State<ElapsedTime> {
           child: Row(
             children: [
               Text(
-                timer?.stale == true ? 'Last $current' : current,
+                timer?.stale == true
+                    ? 'Last $current'
+                    : estimate
+                    ? '≈$current'
+                    : current,
                 style: style,
               ),
               Expanded(

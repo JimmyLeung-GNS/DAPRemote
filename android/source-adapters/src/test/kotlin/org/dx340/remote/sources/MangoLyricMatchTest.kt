@@ -25,6 +25,93 @@ class MangoLyricMatchTest {
                      read: (MusicCatalog.File) -> MangoLyricMatch.Tags? = { tags }) =
         MangoLyricMatch.find(forSong, expired, { library.getValue(it) }, read)
 
+    @Test fun appleNeedsItsOwnKeyAndOneCompleteRecordingInSharedMusic() {
+        val key = binding(source = "com.apple.android.music")
+        fun match(choose: MusicLyrics.Binding = key, actual: MangoLyricMatch.Tags = tags,
+                  library: Map<List<String>, MusicCatalog.Listing> = tree) =
+            MangoLyricMatch.findApple(choose, { false }, { library.getValue(it) }) { actual }
+        assertEquals(recording, match()?.recording)
+        assertNull(match(binding()))
+        assertNull(match(key.copy(albumAnchor = recording)))
+        assertNull(match(key.copy(file = recording)))
+        assertNull(match(actual = tags.copy(artist = null)))
+        assertNull(match(actual = tags.copy(album = "Studio")))
+        assertNull(match(actual = tags.copy(title = "Another track")))
+        assertNull(match(actual = tags.copy(durationMs = 131000)))
+        assertEquals(recording, match(actual = tags.copy(durationMs = 130972))?.recording)
+        assertNull(match(binding(song.copy(duration = 130570), "com.apple.android.music"), tags.copy(durationMs = 130972)))
+        val other = tree + (listOf("Group") to MusicCatalog.Listing(listOf(dir(folder.last()), dir("Other")))) +
+            (listOf("Group", "Other") to MusicCatalog.Listing(listOf(file)))
+        assertNull(match(library = other))
+        assertTrue(MangoLyricMatch.acceptsAppleRecording(song, tags.copy(durationMs = 130972)))
+        assertFalse(MangoLyricMatch.acceptsAppleRecording(song, tags.copy(durationMs = 130972, artist = null)))
+        assertFalse(MangoLyricMatch.acceptsAppleRecording(song, tags.copy(durationMs = null)))
+        assertFalse(MangoLyricMatch.acceptsAppleRecording(song, tags.copy(album = "Studio")))
+    }
+
+    @Test fun windowsStrippedArtistPeriodAndFlatReleaseAreCandidatesOnly() {
+        val dotted = song.copy(artist = "Group.")
+        assertEquals(recording, find(forSong = binding(dotted)) { tags.copy(artist = dotted.artist) }?.recording)
+        assertNull(find(forSong = binding(dotted)))
+        val release = "Group - 2025 - Concert"
+        val flat = mapOf(emptyList<String>() to MusicCatalog.Listing(listOf(dir(release))), listOf(release) to album)
+        assertEquals(listOf(release), find(flat)?.parent)
+        assertNull(find(flat) { tags.copy(album = null) })
+        val both = tree + flat + (emptyList<String>() to MusicCatalog.Listing(listOf(dir(release), dir("Group"))))
+        assertNull(find(both))
+        val guest = binding(song.copy(artist = "Group, Guest"))
+        assertNull(find(forSong = guest))
+        assertNotNull(find(forSong = guest) { tags.copy(artist = guest.song.artist) })
+    }
+
+    @Test fun replacedPunctuationRequiresOriginalSpellingInTheTag() {
+        val title = "Écho? Part: Two"
+        val changed = file.copy(name = "01. Écho_ Part_ Two.flac")
+        val updated = tree + (folder to MusicCatalog.Listing(listOf(changed), setOf("01. Écho_ Part_ Two.LRC")))
+        val key = binding(song.copy(title = title))
+        assertNull(find(updated, key) { tags.copy(title = "Écho_ Part_ Two") })
+        val document = requireNotNull(find(updated, key) { tags.copy(title = title) })
+        assertEquals("01. Écho_ Part_ Two.LRC", document.recheck(key.song, updated.getValue(folder)))
+    }
+
+    @Test fun aDatedLiveAlbumCanSupplyTheFolderCreditButNeverTheArtistTag() {
+        val live = song.copy(artist = "Ensemble", album = "Group Tour - Night 1")
+        val release = "Group - 2025 - Tour - Night 1"
+        val path = listOf("Group", release)
+        val root = emptyList<String>()
+        val band = listOf("Group")
+        val shared = mapOf(root to MusicCatalog.Listing(listOf(dir("Group"), dir("Unrelated"))),
+            band to MusicCatalog.Listing(listOf(dir(release), dir("Other tour"))), path to album)
+        val exact = tags.copy(artist = live.artist, album = live.album)
+        for (apple in listOf(false, true)) {
+            fun locate(data: Map<List<String>, MusicCatalog.Listing> = shared,
+                       values: MangoLyricMatch.Tags? = exact,
+                       track: MusicLyrics.Song = live): MusicLyrics.Document? {
+                val request = binding(track, if (apple) "com.apple.android.music" else "com.ibasso.music")
+                return MangoLyricMatch.resolve(request, apple, false, { false }, { data.getValue(it) }) {
+                    assertEquals(path, it.parent)
+                    values
+                }
+            }
+            val result = requireNotNull(locate())
+            assertEquals(path, result.parent)
+            assertEquals(sidecar, result.recheck(live, album))
+            for (other in listOf(null, exact.copy(artist = "Group"), exact.copy(title = "Outro"),
+                exact.copy(album = "Tour - Night 1"), exact.copy(durationMs = live.duration + 1_500),
+                exact.copy(artist = null), exact.copy(durationMs = null))) assertNull(locate(values = other))
+            assertNull(locate(shared + (path to MusicCatalog.Listing(listOf(file)))))
+            assertNull(locate(shared + (band to MusicCatalog.Listing(listOf(dir(release),
+                dir("Group - 2022 - Tour - Night 1"))))))
+            assertNull(locate(shared + (root to MusicCatalog.Listing(listOf(dir("Group"), dir("Group Tour"))))))
+            assertNull(locate(shared + (root to MusicCatalog.Listing(listOf(dir("Group"), dir("Ensemble")))) +
+                (listOf("Ensemble") to MusicCatalog.Listing(emptyList()))))
+            assertNull(locate(shared + (root to MusicCatalog.Listing(
+                listOf(dir("Ensemble"), dir("ensemble"), dir("Group"))))))
+            assertNull(locate(track = live.copy(album = "Group Unrelated")))
+            assertNull(locate(track = live.copy(album = "Groupie Tour - Night 1")))
+        }
+    }
+
     @Test fun oneCompleteMatchAmongFifteenConcertsUsesOnlyItsOwnSidecar() {
         val albums = (1..15).map { "Tour - Night $it" }
         val library = tree.toMutableMap()
@@ -44,6 +131,102 @@ class MangoLyricMatchTest {
         for (changed in listOf(MusicCatalog.Listing(listOf(file)),
             MusicCatalog.Listing(listOf(file.copy(modified = 11)), setOf(sidecar)))) {
             assertTrue(runCatching { result.recheck(song, changed) }.isFailure)
+        }
+    }
+
+    @Test fun sameLengthConcertsNeedOneFullyTaggedEditionEvenWhenTheFolderIsMisleading() {
+        val first = listOf(song.artist, song.album)
+        val firstFile = recording.copy(parent = first)
+        val other = tags.copy(album = "Group - 2026 - Night")
+        val concerts = tree + (listOf(song.artist) to MusicCatalog.Listing(listOf(dir(song.album),
+            dir(folder.last())))) + (first to album)
+        for (apple in listOf(false, true)) {
+            val request = binding(source = if (apple) "com.apple.android.music" else "com.ibasso.music")
+            fun resolve(original: MangoLyricMatch.Tags? = other, alternative: MangoLyricMatch.Tags? = tags,
+                        library: Map<List<String>, MusicCatalog.Listing> = concerts,
+                        selected: MusicLyrics.Binding = request) =
+                MangoLyricMatch.resolve(selected, apple, false, { false }, { library.getValue(it) }) {
+                    if (it.parent == first) original else alternative
+                }
+            assertEquals(recording, resolve()?.recording)
+            assertEquals(firstFile, resolve(original = tags)?.recording)
+            assertNull(resolve(selected = request.copy(file = firstFile)))
+            assertNull(resolve(selected = request.copy(albumAnchor = firstFile)))
+            assertNull(resolve(selected = request.copy(key = "expired")))
+            assertNull(resolve(original = null))
+            assertNull(resolve(original = other.copy(artist = null)))
+            assertNull(resolve(original = other.copy(title = "Outro")))
+            assertNull(resolve(original = other.copy(durationMs = null)))
+            assertNull(resolve(alternative = other))
+            assertNull(resolve(alternative = tags.copy(album = "")))
+            assertNull(resolve(alternative = tags.copy(durationMs = 142000)))
+            assertNull(resolve(library = concerts + (first to MusicCatalog.Listing(listOf(file)))))
+            assertNull(resolve(library = concerts + (first to MusicCatalog.Listing(
+                listOf(file, file.copy(name = "03. Écho.wav")), setOf(sidecar)))))
+            assertEquals(recording, resolve(library = concerts + (first to MusicCatalog.Listing(
+                listOf(file.copy(name = "Outro.flac")))))?.recording)
+            var reads = 0
+            assertNull(MangoLyricMatch.resolve(request, apple, false, { false }, { concerts.getValue(it) }) {
+                if (it.parent == first && ++reads == 1) other else tags
+            })
+        }
+    }
+
+    @Test fun appleInTheExactAlbumChecksAChangedFilenameAgainstTheOriginalTags() {
+        for ((title, stem) in listOf("Song?" to "Song？", "\"Song\"" to "”Song”", "Part: One" to "Part One")) {
+            val track = song.copy(title = title)
+            val key = binding(track, "com.apple.android.music")
+            val entry = file.copy(name = "03. $stem.flac")
+            val lyric = "03. $stem.lrc"
+            val page = MusicCatalog.Listing(listOf(entry), setOf(lyric))
+            val actual = tags.copy(title = title)
+            fun match(data: MangoLyricMatch.Tags? = actual, contents: MusicCatalog.Listing = page,
+                      request: MusicLyrics.Binding = key) =
+                MangoLyricMatch.resolve(request, true, false, { false }, { path ->
+                    when (path.size) {
+                        0 -> tree.getValue(path)
+                        1 -> MusicCatalog.Listing(listOf(dir(track.album)))
+                        else -> contents
+                    }
+                }) { data }
+            val result = requireNotNull(match())
+            assertEquals(entry, result.recording?.entry)
+            assertEquals(lyric, result.recheck(track, page))
+            for (bad in listOf(null, actual.copy(title = stem), actual.copy(artist = null),
+                actual.copy(album = null), actual.copy(album = "Other"), actual.copy(durationMs = 132000))) {
+                assertNull(match(bad))
+            }
+            assertNull(match(request = binding(track)))
+            assertNull(match(request = key.copy(key = "stale")))
+            for (changed in listOf(MusicCatalog.Listing(listOf(entry)),
+                MusicCatalog.Listing(listOf(entry), setOf(lyric, "$title.lrc")),
+                MusicCatalog.Listing(listOf(entry, entry.copy(name = "1. $title.wav")), setOf(lyric)))) {
+                assertNull(match(contents = changed))
+                assertTrue(runCatching { result.recheck(track, changed) }.isFailure)
+            }
+        }
+    }
+
+    @Test fun sameLengthNamesakesWithDifferentAlbumsAndPunctuationNeedFullTagProof() {
+        val input = song.copy(title = "Écho?")
+        val same = tags.copy(title = input.title)
+        val otherPath = listOf(song.artist, "Other night")
+        val concerts = tree + (listOf(song.artist) to MusicCatalog.Listing(listOf(dir("Other night"),
+            dir(folder.last())))) + (otherPath to MusicCatalog.Listing(listOf(file)))
+        for (apple in listOf(false, true)) {
+            val binding = binding(input, if (apple) "com.apple.android.music" else "com.ibasso.music")
+            fun match(other: MangoLyricMatch.Tags?, current: MangoLyricMatch.Tags = same) =
+                MangoLyricMatch.resolve(binding, apple, false, { false }, { concerts.getValue(it) }) {
+                    if (it.parent == otherPath) other else current
+                }
+            val other = same.copy(album = "Studio")
+            assertEquals(recording, match(other)?.recording)
+            assertNull(match(same))
+            assertNull(match(null))
+            assertNull(match(other.copy(artist = null)))
+            assertNull(match(other.copy(album = null)))
+            assertNull(match(other, tags))
+            assertNull(match(other, same.copy(album = null)))
         }
     }
 
@@ -154,11 +337,56 @@ class MangoLyricMatchTest {
         assertNull(find(listing, request) { actual.copy(title = "Set OneTwo ~ Three") })
         assertNull(find(listing, request) { actual.copy(album = "Another night") })
         assertNull(find(listing, request) { actual.copy(durationMs = song.duration - 3) })
-        assertNull(MusicLyrics.lookupKey("com.apple.android.music", medley))
+        val apple = binding(medley, "com.apple.android.music")
+        assertTrue(apple.key.isNotEmpty())
+        assertNotEquals(request.key, apple.key)
+        assertEquals(text, MangoLyricMatch.findApple(apple, { false }, { listing.getValue(it) }) { actual }?.name)
+        assertNull(MangoLyricMatch.findApple(apple, { false }, { listing.getValue(it) }) {
+            actual.copy(title = "Set OneTwo ~ Three")
+        })
         assertNotEquals(request.key, binding(medley.copy(title = "Set OneTwo ~ Three")).key)
         for (bad in listOf("/root", "../x", "a/../b", "a\\b", "x//y", "a/", "x\u0001y")) {
             assertNull(MusicLyrics.lookupKey("com.ibasso.music", song.copy(title = bad)))
+            assertNull(MusicLyrics.lookupKey("com.apple.android.music", song.copy(title = bad)))
         }
+    }
+
+    @Test fun appleSlashTitleNeedsAnActualTaggedRecordingAndCannotNameAStandaloneFile() {
+        val apple = "com.apple.android.music"
+        val track = song.copy(title = "20/20")
+        val request = binding(track, apple)
+        val entry = file.copy(name = "07. 2020.wav")
+        val lyric = "07. 2020.lrc"
+        val page = MusicCatalog.Listing(listOf(entry), setOf(lyric))
+        val actual = tags.copy(title = track.title)
+        fun resolve(read: MangoLyricMatch.Tags? = actual, contents: MusicCatalog.Listing = page,
+                    key: MusicLyrics.Binding = request): MusicLyrics.Document? =
+            MangoLyricMatch.resolve(key, true, false, { false }, { path ->
+                when (path) {
+                    emptyList<String>() -> MusicCatalog.Listing(listOf(dir(track.artist)))
+                    listOf(track.artist) -> MusicCatalog.Listing(listOf(dir(track.album)))
+                    listOf(track.artist, track.album) -> contents
+                    else -> error("Title metadata must never become part of the path")
+                }
+            }) { read }
+        assertTrue(request.key.isNotEmpty())
+        assertNotEquals(request.key, binding(track.copy(title = "2020"), apple).key)
+        val result = requireNotNull(resolve())
+        assertEquals(lyric, result.recheck(track, page))
+        assertEquals(lyric, resolve(actual.copy(durationMs = 130_994))?.name)
+        assertNull(resolve(contents = MusicCatalog.Listing(emptyList(), setOf("2020.lrc", "20/20.lrc", lyric))))
+        assertNull(resolve(key = binding(track)))
+        assertNull(resolve(key = request.copy(song = track.copy(title = "2/020"))))
+        for (bad in listOf(null, actual.copy(title = "2020"), actual.copy(artist = "Guest"),
+            actual.copy(album = null), actual.copy(durationMs = 131_000))) assertNull(resolve(bad))
+        val ambiguous = MusicCatalog.Listing(listOf(entry, entry.copy(name = "20_20.flac")), setOf(lyric))
+        assertNull(resolve(contents = ambiguous))
+        assertTrue(runCatching { result.recheck(track, ambiguous) }.isFailure)
+        assertNull(MusicLyrics.lookupKey(apple, track.copy(album = "")))
+        assertNull(MusicLyrics.lookupKey(apple, track.copy(artist = "A/B")))
+        assertNull(MusicLyrics.lookupKey("other", track))
+        for (bad in listOf("/start", "end/", "x/./y", "x/.hidden", "C:/a", "file:/music", "a//b", "x\\y"))
+            assertNull(MusicLyrics.lookupKey(apple, track.copy(title = bad)))
     }
 
     @Test fun alternateQuoteAndQuestionMarkNeedOriginalTags() {

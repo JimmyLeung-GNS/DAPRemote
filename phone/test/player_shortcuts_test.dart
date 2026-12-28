@@ -138,6 +138,16 @@ void main() {
         expect(find.text('Song details'), findsOneWidget);
         expect(find.text(longAlbum), findsNWidgets(2));
         expect(t.widget<Text>(find.text(longAlbum).last).maxLines, isNull);
+        expect(find.text('Length 4:00.000'), findsOneWidget);
+        r.accept(playerSong()..['state']['position'] = 8000);
+        await t.pumpAndSettle();
+        expect(find.text('Length 4:00.000'), findsOneWidget);
+        r.accept(playerSong()..['state']['duration'] = 240023);
+        await t.pumpAndSettle();
+        expect(find.text('Song details'), findsNothing);
+        await t.tap(find.text(longTitle));
+        await t.pumpAndSettle();
+        expect(find.text('Length 4:00.023'), findsOneWidget);
         await t.tap(find.text('Done'));
         await t.pumpAndSettle();
         expect(find.text('Song details'), findsNothing);
@@ -187,6 +197,7 @@ void main() {
         );
         expect(t.widget<Text>(find.text(longTitle)).maxLines, isNull);
         expect(t.widget<Text>(find.text(longAlbum)).maxLines, isNull);
+        expect(find.text('Length 4:00.000'), findsOneWidget);
         expect(
           find.bySemanticsLabel('Refresh player').hitTestable(),
           findsOneWidget,

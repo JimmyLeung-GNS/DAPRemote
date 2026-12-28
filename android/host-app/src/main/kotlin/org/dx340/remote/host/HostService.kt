@@ -709,7 +709,13 @@ class HostService : Service() {
                                 ledger.finish(id, value)
                             }
                         }
-                        "GET_QUEUE" -> result(sources.queueState(args))
+                        "GET_QUEUE" -> {
+                            if (args.has("knownCovers")) respond("ACCEPTED")
+                            sources.readQueue(args, { authorized(device, requestLease) }) { data, error ->
+                                if (error == null && data != null) result(data)
+                                else ledger.finish(id, respond("ERROR", JSONObject().put("code", error ?: "STALE_LIBRARY")))
+                            }
+                        }
                         "GET_LYRICS" -> {
                             val key = args.opt("key") as? String ?: error("INVALID_ARGUMENT")
                             val musicFile = args.opt("musicFile") == true

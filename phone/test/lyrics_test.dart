@@ -40,6 +40,60 @@ Json _data({String source = Remote.appleMusic}) {
 
 void main() {
   test(
+    'phone files accept strict UTF-8 and both marked UTF-16 byte orders',
+    () {
+      const sample = '[00:01]音🌙\n[00:01]First line';
+      for (final bytes in [
+        utf8.encode(sample),
+        [0xef, 0xbb, 0xbf, ...utf8.encode(sample)],
+        [
+          0xff,
+          0xfe,
+          for (final unit in sample.codeUnits) ...[unit & 255, unit >> 8],
+        ],
+        [
+          0xfe,
+          0xff,
+          for (final unit in sample.codeUnits) ...[unit >> 8, unit & 255],
+        ],
+      ]) {
+        final line = LyricDocument.fromBytes(bytes)!.lines.single;
+        expect(line.atMs, 1000);
+        expect(line.text, '音🌙');
+        expect(line.translation, 'First line');
+      }
+    },
+  );
+
+  test('phone file decoder rejects malformed, binary and oversized input', () {
+    for (final bytes in <List<int>>[
+      [],
+      [0xff],
+      [0xc0, 0xaf],
+      [0xff, 0xfe],
+      [65, 0, 66, 0],
+      [0xff, 0xfe, 65],
+      [0xfe, 0xff, 0, 65, 0, 0],
+      [0xff, 0xfe, 0, 0xd8],
+      [0xfe, 0xff, 0xdc, 0],
+      [0xfe, 0xff, 0xd8, 0, 0, 65],
+      [0xff, 0xfe, 0, 0xd8, 0, 0xd8, 0, 0xdc],
+      List.filled(LyricDocument.maxBytes + 1, 65),
+      [
+        0xfe,
+        0xff,
+        for (int i = 0; i < 250; i++) ...[
+          for (int j = 0; j < 100; j++) ...[0x4e, 0x00],
+          0,
+          10,
+        ],
+      ],
+    ]) {
+      expect(LyricDocument.fromBytes(bytes), isNull);
+    }
+  });
+
+  test(
     'timestamps, fractions, multiple cues, offset, bilingual, rest and seek',
     () {
       final doc = LyricDocument.parse(

@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 PACKAGE = 'org.dx340.remote.controller'
 TOOLS = ('Back to parent', 'Search this folder', 'Reload folder')
+PLAY_WITH_LYRICS = 'Play, local lyrics file available'
 LIMIT = 512 * 1024
 
 
@@ -97,7 +98,7 @@ def capture(path, waiting=False):
     container = None
     for node in nodes:
         action, separator, name = label(node).partition('\n')
-        if not separator or action not in ('Play', 'Unavailable', 'Browse', 'Selection pending'):
+        if not separator or action not in ('Play', PLAY_WITH_LYRICS, 'Unavailable', 'Browse', 'Selection pending'):
             continue
         if container is None:
             container = parent.get(node)
@@ -106,14 +107,14 @@ def capture(path, waiting=False):
             require(action == 'Unavailable' and node.get('enabled') == node.get('clickable') == 'false',
                     'Expected unavailable tracks throughout the retry')
         else:
-            require(action == 'Play' and button(node), 'Expected enabled song rows only')
+            require(action in ('Play', PLAY_WITH_LYRICS) and button(node), 'Expected enabled song rows only')
         box = bounds(node)
         require(name.strip() and toolbar[3] <= box[1] < box[3] <= bottom and
                 inside(box, screen) and inside(box, bounds(container)) and
                 (not rows or box[1] >= rows[-1][1][3]),
                 'Ambiguous track order or geometry')
-        rows.append((name, box))
-    require(rows and len({name for name, _ in rows}) == len(rows), 'Missing or ambiguous track names')
+        rows.append((name, box, action == PLAY_WITH_LYRICS))
+    require(rows and len({name for name, _, _ in rows}) == len(rows), 'Missing or ambiguous track names')
     require(len(container) == len(rows), 'Unexpected content in the song list')
     return titles[0], rows
 
@@ -125,10 +126,15 @@ def compare(before, after, during=()):
         title, sample = capture(path, waiting)
         stage = 'During retry' if waiting else 'After return'
         require(title == folder, stage + ' the folder heading changed')
-        require([name for name, _ in rows] == [name for name, _ in sample],
+        require([name for name, _, _ in rows] == [name for name, _, _ in sample],
                 stage + ' the visible songs or their order changed')
-        require(rows == sample, stage + ' the row positions changed')
-    return dict(visibleTracks=len(rows), matchingRowsAndBounds=True,
+        require([box for _, box, _ in rows] == [box for _, box, _ in sample],
+                stage + ' the row positions changed')
+        if not waiting:
+            require([hint for _, _, hint in rows] == [hint for _, _, hint in sample],
+                    stage + ' the local lyric hints changed')
+    return dict(visibleTracks=len(rows), tracksWithLyricHint=sum(hint for _, _, hint in rows),
+                matchingRowsAndBounds=True,
                 disabledRetrySamples=len(during), controlsRestored=True,
                 scope='Captured screens only. No file IDs, radio continuity, command or playback evidence.')
 

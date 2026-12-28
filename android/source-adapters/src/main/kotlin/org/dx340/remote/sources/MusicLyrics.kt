@@ -16,16 +16,20 @@ internal class MusicLyrics {
                        val albumAnchor: MusicCatalog.File? = null)
     data class Document(val parent: List<String>, val name: String, val recording: MusicCatalog.File?,
                         val checkFolder: Boolean = false, val anchor: MusicCatalog.File? = null) {
-        fun recheck(song: Song, contents: MusicCatalog.Listing) {
+        fun recheck(song: Song, contents: MusicCatalog.Listing): String {
             if (recording == null) {
                 if (standalone(song, parent, contents) != this) error("LYRICS_UNAVAILABLE")
-                return
+                return contents.lyricName(name) ?: error("LYRICS_UNAVAILABLE")
             }
             contents.checkLyrics(recording)
             if (anchor != null && !anchor.matches(contents.rows.singleOrNull { it.name == anchor.entry.name }))
                 error("STALE_LIBRARY")
-            if (checkFolder && inFolder(song, parent, contents, MangoLyricMatch.Names(song.title)) != recording)
-                error("LYRICS_UNAVAILABLE")
+            if (checkFolder) {
+                if (inFolder(song, parent, contents, MangoLyricMatch.Names(song.title)) != recording ||
+                    !matchesTitle(recording.entry.name, song.title) && contents.containsDocument(song.title + ".lrc"))
+                    error("LYRICS_UNAVAILABLE")
+            }
+            return contents.lyricName(name) ?: error("LYRICS_UNAVAILABLE")
         }
     }
     private data class Candidate(val file: MusicCatalog.File, val epoch: String, val previous: Song?,
@@ -117,9 +121,11 @@ internal class MusicLyrics {
             // It can never authorize an inferred folder or a title-only match.
             if (song.album.isNotBlank() && !MusicCatalog.validName(song.album)) return null
             if (!eligible(song)) {
-                // A slash in Mango's *metadata* can never be a provider path.
-                // Keep the original title in the key and require tag verification.
-                if (source != "com.ibasso.music" || song.album.isBlank()) return null
+                // A slash in a title such as "20/20" is metadata, never a path.
+                // Keep it in the key. The literal Apple standalone check still
+                // requires eligible(song), so only full recording tags can match.
+                if (song.album.isBlank() || (source != "com.ibasso.music" &&
+                        source != "com.apple.android.music")) return null
                 val stem = MangoLyricMatch.filenameTitle(song.title) ?: return null
                 if (!eligible(song.copy(title = stem))) return null
             }
@@ -170,7 +176,8 @@ internal class MusicLyrics {
         // accept an exact, provider-listed title.lrc under the one matching
         // artist and album. A competing recording always rules out this path.
         private fun standalone(song: Song, path: List<String>, contents: MusicCatalog.Listing): Document? {
-            if (contents.rows.any { !it.directory && matchesTitle(it.name, song.title) }) return null
+            val names = MangoLyricMatch.Names(song.title)
+            if (contents.rows.any { !it.directory && names.accepts(it.name) }) return null
             val name = song.title + ".lrc"
             if (!MusicCatalog.validName(name) || !contents.hasDocument(name)) return null
             return Document(path, name, null)
@@ -219,7 +226,11 @@ internal class MusicLyrics {
             val data = java.io.DataInputStream(input)
             data.readFully(bytes)
             if (data.read() != -1) return null
-            val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+            val encoding = if (bytes.size >= 2 &&
+                (bytes[0] == (-1).toByte() && bytes[1] == (-2).toByte() ||
+                    bytes[0] == (-2).toByte() && bytes[1] == (-1).toByte())) Charsets.UTF_16 else Charsets.UTF_8
+            val text = encoding.newDecoder().decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+            if (encoding == Charsets.UTF_16 && text.toByteArray().size > MAX_BYTES) return null
             if (text.isBlank() || text.any { it.isISOControl() && it !in "\r\n\t" }) return null
             if (text.lineSequence().any { it.length > 768 } || text.lineSequence().count() > 601) return null
             return text

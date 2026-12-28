@@ -2,6 +2,8 @@
 
 ## Check the installed builds first
 
+**28 December 2026 · 17:01 HKT.** Use **0.2.0 (25)** for the shared iPhone Release and LyricsLive and **0.2.0 (13)** for Watch and launcher. See the [current physical checks](test-results/2026-12-28-mac-handoff.md). The commands below read the checkout to determine expected versions.
+
 **27 December 2026.** Use **0.2.0 (13)** for shared Remote and LyricsLive and **0.2.0 (11)** for Watch and its launcher. Start with [the physical checklist](test-results/2026-12-27-slow-lyrics.md#physical-apple-checks). Earlier build labels below belong to prior checkpoints.
 
 On the authorized Mac, use the local identifiers from `xcrun devicectl list devices`. Run the following from the repository root before and after installation. Omit the flag for an unavailable device. For an existing custom app ID, add `--bundle-id` with that iPhone bundle ID.

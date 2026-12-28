@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'remote.dart';
 import 'ios_style.dart';
+import 'choose_cover.dart';
 
 /// Only reads the open Apple Music section. Progress stays in the navigation
 /// bar so the song under a finger never moves when a page finishes.
@@ -907,6 +908,9 @@ class _AppleLibraryState extends State<AppleLibrary> {
     final grid = gridWidth != null;
     final number = entry['trackNumber'];
     final numbered = remote.library['albumTracks'] == true && _detail;
+    final art = numbered
+        ? null
+        : remote.libraryArtwork(entry, editable: !pending && onTap != null);
     final cover = numbered
         ? SizedBox.square(
             dimension: 43,
@@ -930,7 +934,7 @@ class _AppleLibraryState extends State<AppleLibrary> {
             ),
           )
         : Cover(
-            remote.thumbnail(entry),
+            art?.image,
             seed: title.hashCode,
             size:
                 gridWidth ??
@@ -1020,21 +1024,28 @@ class _AppleLibraryState extends State<AppleLibrary> {
       if (subtitle.isNotEmpty) subtitle,
       if (pending) 'Selection pending',
     ].join(', ');
+    final target = art?.target;
+    final hold = target == null
+        ? null
+        : () => chooseCover(context, remote, target);
     return Semantics(
       key: ValueKey((remote.listIdentity, i)),
       button: true,
       enabled: onTap != null,
       label: label,
       onTap: onTap,
+      onLongPress: hold,
       excludeSemantics: true,
       child: widget.ios
           ? CupertinoButton(
               onPressed: onTap,
+              onLongPress: hold,
               padding: EdgeInsets.zero,
               child: visibleRow,
             )
           : InkWell(
               onTap: onTap,
+              onLongPress: hold,
               borderRadius: BorderRadius.circular(8),
               child: visibleRow,
             ),

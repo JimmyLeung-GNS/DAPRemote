@@ -11,6 +11,47 @@ class MusicCatalogTest {
         val folder = catalog.directory(epoch, MusicCatalog.ROOT, page, if (page > 0) epoch else null)
         return catalog.render(epoch, folder, MusicCatalog.ROOT, page, MusicCatalog.Listing(entries))
     }
+    @Test fun previewWindowsRemainContinuousAndDoNotDropColdAlbumCovers() {
+        val artists = (1..21).map { song.copy(name = "Artist $it", directory = true) }
+        val root = catalog.directory(epoch, MusicCatalog.ROOT, 0, null)
+        val parent = catalog.render(epoch, root, MusicCatalog.ROOT, 0, MusicCatalog.Listing(artists), true)
+        assertEquals(21, parent.getJSONArray("items").length())
+        val token = parent.getJSONArray("items").getJSONObject(0).getString("id")
+        val artist = catalog.directory(epoch, token, 0, epoch)
+        val listing = MusicCatalog.Listing((1..17).map { song.copy(name = "Album $it", directory = true) })
+        assertEquals(17, catalog.render(epoch, artist, token, 0, listing).getJSONArray("items").length())
+        val result = mutableListOf<String>()
+        for (page in 0..3) {
+            val pageData = catalog.render(epoch, artist, token, page, listing, true)
+            val items = pageData.getJSONArray("items")
+            val tiles = (0 until items.length()).associateWith {
+                MusicPreviews.Tile("%064x".format(it), "x".repeat(2500))
+            }
+            MusicPreviews.attach(pageData, tiles, emptySet())
+            assertEquals(listing.identity, pageData.getString("collectionId"))
+            if (page < 3) assertEquals(page + 1, pageData.getInt("nextPage")) else assertTrue(pageData.isNull("nextPage"))
+            assertEquals(17, pageData.getInt("total"))
+            for (n in 0 until items.length()) {
+                val row = items.getJSONObject(n)
+                val title = row.getString("title")
+                assertTrue(row.has("thumb"))
+                assertEquals(artist + title, catalog.directory(epoch, row.getString("id"), 0, epoch))
+                result += title
+            }
+        }
+        assertEquals(listing.rows.map { it.name }, result)
+    }
+
+    @Test fun previewRowsOpenExactlyTheRecordingsOnThatPage() {
+        val songs = MusicCatalog.Listing((1..15).map { song.copy(name = "Song $it.wav") })
+        val reads = mutableListOf<String>()
+        MusicPreviews().page(listOf("Album"), songs, 1, { false }, { error("directory") }) { _, entry ->
+            reads += entry.name
+            null
+        }
+        assertEquals(songs.rows.subList(5, 10).map { it.name }, reads)
+    }
+
     @Test fun matchingLrcIsOnlyAHintAndCannotShiftSongPositionsOrProduceAPlayableHandle() {
         val entries = listOf(song, song.copy(name = "04. Next.wav"), song.copy(name = "05. Track.m4a"))
         val folder = catalog.directory(epoch, MusicCatalog.ROOT, 0, null)

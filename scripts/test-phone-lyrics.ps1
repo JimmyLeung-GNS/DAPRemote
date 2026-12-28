@@ -38,6 +38,7 @@ try {
     & "$sdk/bin/flutter.bat" analyze --no-pub
     if ($LASTEXITCODE) { throw 'Phone analysis failed.' }
     $files = @('test/lyric_reader_test.dart', 'test/lyrics_test.dart',
+               'test/lyric_collection_test.dart', 'test/lyric_collection_ui_test.dart',
                'test/lyrics_controls_test.dart', 'test/playback_progress_test.dart')
     & $dart @runner '^(?!.*[Vv]olume).*' @files
     if ($LASTEXITCODE) { throw 'Reader and playback checks failed.' }

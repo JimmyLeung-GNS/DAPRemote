@@ -1,5 +1,27 @@
 # Implementation status
 
+**28 December 2026 · 17:01 HKT.** The Windows source and tests are ready for the [Mac handoff](test-results/2026-12-28-mac-handoff.md). Installed Android hashes and the transfer are documented below. The 600 additions are complete. Preserve all 2,081 files. The next physical targets are shared iPhone and LyricsLive 25, Watch and launcher 13. Verify GitHub results by commit, then record physical Apple checks separately.
+
+## 28 December 2026 · 16:06 HKT · Transfer verified
+
+[All 600 approved files](test-results/2026-12-28-lyric-transfer.md) matched their PC checksums. All 1,481 originals were unchanged. The sleeping DX340 served 46 new rows with indicators and artwork to the Pixel before the owner needed to unplug. The other 554 await inspection. Mango reopened existing timed lyrics. The current Apple Music single still lacks a matching file. The earlier dry run is historical.
+
+## 28 December 2026 · 14:03 HKT · Comparing offline lyrics and verifying covers
+
+[Remote 25 on the Pixel and DX340](test-results/2026-12-27-offline-media.md#remote-25-28-december-hkt) and [redacted counts](test-results/2026-12-27-offline-media.json) supersede earlier Android version notes. The DX340 still has Companion `279819a8`. The Pixel has release `49b0ce76` (25). Both sources retained their Player picture over restart. Visible queue pictures matched all 73 Apple Music rows and 35 Mango rows. In the earlier full Music survey 3,054 of 3,066 playable rows had a picture. Twelve WAVs and four folders still have no source picture. The Apple Music app’s full library was not read.
+
+Mango changed tracks twice with Lyrics open. All 30 stable samples matched and all 31 connection checks passed. Time was estimated while Mango stopped updating, then the paused time matched. Apple Music still has no matching words for the sampled single. An exact generated file loaded and a saved alternate survived restart. All test copies were removed. See the [local collection guide](offline-lyric-collection.md#compare-two-copies-of-one-song) for the new comparison and preview. The 600 automatic matches and 33 additional review rows are local preparation results. No personal collection was imported. Another 952 playable rows lack a verified file. Of 11 existing LRCs that could not be matched by tags, nine matched a [simulated direct Mango selection](test-results/2026-12-27-offline-media.md#wav-files-with-missing-tags). Two have conflicting titles.
+
+Flutter 3.41.4 analysis, 2,057 selected Flutter tests and the release build passed. Keep iPhone 25, Watch 13, field checks, audio and strict offline operation on the physical pair open. Get the owner’s destination before copying any personal files. No new CI result is implied.
+
+## 27 December 2026 · 13:43 HKT · Offline pictures, local files and automatic song changes
+
+[Offline lyrics and cover checks](test-results/2026-12-27-offline-media.md) and [redacted counts](test-results/2026-12-27-offline-media.json). Preserve the signed in-place updates on DX340 (Companion `279819a8`) and Pixel 9a (Remote 14, `72cc0552`). The player stayed asleep. On the phone, all 73 Apple Music and 35 Mango queue rows matched their Bluetooth artwork. Both Player covers survived a Remote restart. The open Mango reader followed two natural changes. All 30 stable samples matched. The in-between sample cleared old words. Moving estimates are labeled.
+
+The current Apple Music single had a cover and no matching local words. A separate temporary timed file verified reading, saving and reopening on that recording. The test data was removed. No automatic Apple Music screen read or online search. The approved Windows client separately verified 714 distinct Music pages, 3,080 file pictures, 132 folder pictures and 1,481 lyric hints after two interruptions. There are 12 WAVs without embedded artwork. Keep the 607 additional PC files separate until transfer is authorized and their current contents are rechecked.
+
+Local checks passed 1,785 selected Flutter tests, 815 selected Android tests plus three state cases and 47 portable Swift tests. Do not count overlapping reruns twice. Internet radios were enabled. Strict offline field use, physical checks of iPhone app build 14 and Watch app build 12, personal installation and Watch transfer remain open.
+
 ## 27 December 2026 · 05:02 HKT · Mango after a phone restart and seven sleeping refreshes
 
 [Physical measurements, limits and CI evidence](test-results/2026-12-27-sleep-refresh.md). DX340 Companion `d3538293…` is installed in place and Pixel 9a Remote 13 `388e2459…` is unchanged. Companion now retains a verified cue estimate on an ordinary refresh even if it joined without the preceding song. The cold Companion case is a regression test. On hardware the phone process restarted during playback, reconnected, reused the saved copy on opening Lyrics and followed the next recording automatically with the player asleep.

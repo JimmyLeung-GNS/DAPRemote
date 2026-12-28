@@ -19,6 +19,28 @@ class MusicLyricsTest {
 
     private val song = MusicLyrics.Song("e", "Test", "Band", "Album", 30000, 3, 3)
     private val lookup = MusicLyrics()
+    @Test fun lyricsUseTheExactProviderSpellingAndRejectCollidingNames() {
+        val track = file.copy(entry = file.entry.copy(name = "01. Café.flac"))
+        val foreign = "01. Cafe\u0301.LRC"
+        val doc = MusicLyrics.Document(track.parent, "01. Café.lrc", track)
+        val contents = MusicCatalog.Listing(listOf(track.entry), setOf(foreign))
+        assertEquals(foreign, doc.recheck(song, contents))
+        val conflict = MusicCatalog.Listing(listOf(track.entry), setOf(foreign, doc.name))
+        assertFalse(conflict.hasLyrics(track.entry))
+        assertTrue(runCatching { doc.recheck(song, conflict) }.isFailure)
+        assertFalse(MusicCatalog.Listing(listOf(track.entry), setOf("01. Café.txt")).hasLyrics(track.entry))
+    }
+    @Test fun markedUtf16FromDesktopExportsIsValidatedAndStillBoundedOnTheWire() {
+        val lyric = "[00:12.00]例\n[00:22.10]Second"
+        for (encoding in listOf(Charsets.UTF_16LE, Charsets.UTF_16BE)) {
+            val bytes = ("\uFEFF" + lyric).toByteArray(encoding)
+            assertEquals(lyric, MusicLyrics.decode(bytes.inputStream(), bytes.size.toLong()))
+            val malformed = bytes + byteArrayOf(5)
+            assertTrue(runCatching { MusicLyrics.decode(malformed.inputStream(), malformed.size.toLong()) }.isFailure)
+            val big = ("\uFEFF" + ("字".repeat(400) + "\n").repeat(40)).toByteArray(encoding)
+            assertNull(MusicLyrics.decode(big.inputStream(), big.size.toLong()))
+        }
+    }
     @Test fun standaloneAppleFileNeedsOneArtistOneAlbumAndTheExactTitle() {
         fun folder(name: String) = MusicCatalog.Entry(name, true, 0, 0)
         val folder = listOf("Band", "Album")
@@ -62,6 +84,32 @@ class MusicLyricsTest {
         assertNull(MusicLyrics.sidecar(file.copy(parent=listOf(".."))))
         assertNull(MusicLyrics.sidecar(file.copy(entry=file.entry.copy(directory=true))))
     }
+    @Test fun blankArtistNeedsAConfirmedDirectMangoSelectionAndTheUnchangedSibling() {
+        val track = file.copy(entry = file.entry.copy(name = "03 Title.wav"))
+        val sparse = song.copy(title = "03 Title.wav", artist = "", album = "")
+        val mango = "com.ibasso.music"
+        val album = MusicCatalog.Listing(listOf(track.entry), setOf("03 Title.lrc"))
+        assertNull(lookup.request(mango, sparse, true, 50))
+        assertNull(MusicLyrics.lookupKey("com.apple.android.music", sparse))
+        lookup.dispatched(track, "e", old, 100)
+        assertNull(lookup.request(mango, sparse, false, 110))
+        val binding = requireNotNull(lookup.request(mango, sparse, true, 200))
+        assertSame(track, binding.file)
+        val candidate = requireNotNull(MangoLyricMatch.resolve(binding, false, false, { false },
+            { error("Only read the selected file") }) {
+            assertSame(track, it)
+            MangoLyricMatch.Tags(null, null, null, sparse.duration)
+        })
+        assertEquals("03 Title.lrc", candidate.recheck(sparse, album))
+        assertTrue(runCatching {
+            candidate.recheck(sparse, MusicCatalog.Listing(listOf(track.entry)))
+        }.isFailure)
+        assertNull(MangoLyricMatch.resolve(binding, false, false, { false }, { album }) {
+            MangoLyricMatch.Tags(null, null, null, sparse.duration + 2000)
+        })
+        assertNull(lookup.request(mango, sparse.copy(item = 9), true, 300))
+    }
+
     @Test fun bindsOnlyAfterTheExpectedSongPlaysAndSurvivesPause() {
         start()
         assertNull(lookup.current(old, true, 200))

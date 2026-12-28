@@ -206,7 +206,7 @@ class _LyricSourcesState extends State<LyricSources> {
             Semantics(liveRegion: true, child: Text(_notice!))
           else
             const Text(
-              'Open a UTF-8 file or paste plain text or timed LRC. Give two lines the same timestamp to show both languages together.',
+              'Open a UTF-8 or UTF-16 file, or paste plain text or timed LRC. Give two lines the same timestamp to show both languages together.',
             ),
           field('Text or LRC', _words, words: true),
         ] else if (!_editing) ...[

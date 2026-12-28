@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-28",
+  "zone": "Asia/Hong_Kong",
+  "transfer": {
+    "created": 600,
+    "priorFiles": 4585,
+    "afterFiles": 5185,
+    "removed": 0,
+    "originalDigests": 1481,
+    "newDigests": 600,
+    "afterDigests": 2081,
+    "bytes": 1772920,
+    "screenOffThroughout": true
+  },
+  "recordings": {
+    "direct": 552,
+    "playerLabel": 24,
+    "concertCuts": 24,
+    "otherReviewOnly": 33,
+    "sourceFiles": 599,
+    "destinations": 600,
+    "folders": 35
+  },
+  "pixel": {
+    "remote": 25,
+    "queues": {
+      "apple": {
+        "rows": 73,
+        "screens": 10,
+        "coverRetainedAfterRestart": true
+      },
+      "mango": {
+        "rows": 35,
+        "screens": 5,
+        "coverRetainedAfterRestart": true
+      }
+    },
+    "mangoExistingTimedLines": 4,
+    "appleSingleHasMatchingLyrics": false,
+    "newRowsWithIndicatorAndCoverByFolder": [
+      21,
+      25
+    ],
+    "rowsWithoutLrcOrIndicator": 9,
+    "captures": 8,
+    "remainingNewRows": 554,
+    "foldersLeft": 33,
+    "dxDisplayOff": true,
+    "playbackStarted": false,
+    "strictNetworkIsolation": false
+  },
+  "windowsReplay": {
+    "lookup": {
+      "apple": {
+        "new": 600,
+        "matchedNew": 599,
+        "matchedOld": 1470,
+        "unresolvedNew": 1,
+        "unresolvedOld": 11,
+        "wrong": 0,
+        "olderResultDifferences": 0
+      },
+      "mango": {
+        "new": 600,
+        "matchedNew": 599,
+        "matchedOld": 1470,
+        "unresolvedNew": 1,
+        "unresolvedOld": 11,
+        "wrong": 0,
+        "olderResultDifferences": 0
+      }
+    },
+    "decode": {
+      "total": 600,
+      "kotlinRejected": 0,
+      "dartRejected": 0,
+      "synced": 600,
+      "plain": 0,
+      "cacheRoundTrip": 600,
+      "maxBytes": 25822,
+      "maxWireDart": 26561
+    }
+  }
+}

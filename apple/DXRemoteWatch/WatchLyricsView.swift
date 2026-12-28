@@ -300,17 +300,20 @@ private struct WatchVerseView: View {
     @State private var follow = true
     @State private var adjusting = false
     @State private var current: Int?
+    @State private var waitingForSong = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Schedule: Equatable {
         let sample: String
         let anchor: WatchCueAnchor?
+        let observedMango: Bool
         let document: WatchLyrics
         let earlierMs: Int
     }
 
     var body: some View {
         let schedule = Schedule(sample: connection.stateSampleId, anchor: connection.mangoCueAnchor,
+                                observedMango: connection.mangoTime != nil,
                                 document: document, earlierMs: timing.earlierMs)
         ScrollViewReader { reader in
             VStack(spacing: 4) {
@@ -360,6 +363,14 @@ private struct WatchVerseView: View {
                     }.padding(.vertical, 10)
                 }
             }
+            .opacity(waitingForSong ? 0 : 1)
+            .accessibilityHidden(waitingForSong)
+            .allowsHitTesting(!waitingForSong)
+            .overlay {
+                if waitingForSong {
+                    Text("Checking current song…").font(.footnote).multilineTextAlignment(.center)
+                }
+            }
             .onChange(of: current, initial: true) { before, index in
                 guard follow, let index else { return }
                 let adjacent = before.map { $0 + 1 == index } ?? false
@@ -372,10 +383,20 @@ private struct WatchVerseView: View {
             }
             .task(id: schedule) {
                 while !Task.isCancelled, schedule.sample == connection.stateSampleId {
-                    let cue = document.cue(state: connection.state, ageMs: connection.stateAgeMs,
+                    let age = connection.stateAgeMs
+                    let remaining = document.remainingMs(state: connection.state, ageMs: age,
+                                                         waiting: waitingForSong, observedMango: schedule.observedMango)
+                    waitingForSong = remaining == 0
+                    if waitingForSong {
+                        current = nil
+                        return
+                    }
+                    let cue = document.cue(state: connection.state, ageMs: age,
                                            earlierMs: schedule.earlierMs, anchor: schedule.anchor)
                     current = cue.index
-                    guard let wait = cue.waitMs else { return }
+                    // Plain text needs one wake at the end too. A lyric timing
+                    // adjustment never shifts the recording boundary.
+                    guard let wait = cue.waitMs ?? remaining else { return }
                     do {
                         try await Task.sleep(for: .milliseconds(wait), tolerance: .milliseconds(5))
                     } catch { return }

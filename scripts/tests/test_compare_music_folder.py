@@ -74,6 +74,33 @@ class FolderComparisonTests(unittest.TestCase):
         self.assertEqual(data['disabledRetrySamples'], 2)
         self.assertTrue(data['matchingRowsAndBounds'] and data['controlsRestored'])
 
+    def test_local_lyric_hints_must_return_on_the_same_song(self):
+        # An unavailable row has no Play affordance and no lyric badge.
+        hint = b'Play, local lyrics file available&#10;'
+        plain = b'Play&#10;'
+        with_hint = capture().replace(plain, hint, 1)
+        self.save('before', with_hint)
+        self.save('after', with_hint)
+        report = json.loads(self.review(0, '--during', self.retry))
+        self.assertEqual(report['visibleTracks'], 2)
+        self.assertEqual(report['tracksWithLyricHint'], 1)
+        for changed in [capture(), capture().replace(plain, hint),
+                        capture().replace(plain, hint).replace(hint, plain, 1)]:
+            self.save('after', changed)
+            self.assertIn('lyric hints changed', self.review(1))
+
+    def test_lyric_hint_cannot_enable_a_disabled_row_or_replace_a_song(self):
+        hint = b'Play, local lyrics file available&#10;'
+        with_hint = capture().replace(b'Play&#10;', hint, 1)
+        self.save('before', with_hint)
+        self.save('after', with_hint)
+        self.save('during', capture(True).replace(b'Unavailable&#10;', hint, 1))
+        self.review(1, '--during', self.retry)
+        self.save('after', with_hint.replace(hint, b'Play, possibly has lyrics&#10;'))
+        self.review(1)
+        self.save('after', with_hint.replace(hint + b'Private.flac', hint))
+        self.review(1)
+
     def test_no_retry_capture_makes_no_disabled_claim(self):
         self.assertEqual(json.loads(self.review(0))['disabledRetrySamples'], 0)
         self.save('before', capture(folder='Music'))

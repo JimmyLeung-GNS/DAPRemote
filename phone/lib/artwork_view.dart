@@ -1,7 +1,17 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'remote.dart';
+import 'choose_cover.dart';
+import 'lyrics.dart' show recordingLength;
 import 'ios_style.dart';
+
+// The token can contain recording metadata or image bytes. Keep them out
+// of widget diagnostics while retaining value equality for held gestures.
+class _PictureKey extends ValueKey<Object> {
+  const _PictureKey(super.value);
+  @override
+  String toString() => '[Player picture]';
+}
 
 // Close only this preview when its track changes, even if another route
 // has since taken focus. A position update should leave the preview open.
@@ -39,6 +49,9 @@ Future<void> showSongDetails(
     for (final name in ['title', 'artist', 'album'])
       if (textValue(remote.state[name]).trim().isNotEmpty)
         textValue(remote.state[name]),
+    if (remote.lyricSong.durationMs > 0 &&
+        remote.lyricSong.durationMs <= 86400000)
+      'Length ${recordingLength(remote.lyricSong.durationMs)}',
   ];
   return _preview(
     context,
@@ -100,34 +113,64 @@ class ArtworkView extends StatelessWidget {
           child: SafeArea(
             child: Column(
               children: [
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: Semantics(
-                    container: true,
-                    label: 'Close artwork',
-                    button: true,
-                    onTap: close,
-                    excludeSemantics: true,
-                    child: SizedBox.square(
-                      dimension: 48,
-                      child: ios
-                          ? CupertinoButton(
-                              onPressed: close,
-                              padding: EdgeInsets.zero,
-                              child: const Icon(
-                                CupertinoIcons.xmark_circle_fill,
-                                color: Colors.white,
-                              ),
-                            )
-                          : IconButton(
-                              onPressed: close,
-                              icon: const Icon(
-                                Icons.close,
-                                color: Colors.white,
-                              ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Flexible(
+                      child: AnimatedBuilder(
+                        animation: remote,
+                        builder: (context, _) {
+                          final choice = remote.playerCover;
+                          if (choice == null ||
+                              remote.artworkIdentity != identity) {
+                            return const SizedBox.shrink();
+                          }
+                          final title = choice.current == null
+                              ? 'Keep cover'
+                              : 'Manage cover';
+                          void edit() => chooseCover(context, remote, choice);
+                          final label = Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
                             ),
+                          );
+                          return ios
+                              ? CupertinoButton(onPressed: edit, child: label)
+                              : TextButton(onPressed: edit, child: label);
+                        },
+                      ),
                     ),
-                  ),
+                    Semantics(
+                      container: true,
+                      label: 'Close artwork',
+                      button: true,
+                      onTap: close,
+                      excludeSemantics: true,
+                      child: SizedBox.square(
+                        dimension: 48,
+                        child: ios
+                            ? CupertinoButton(
+                                onPressed: close,
+                                padding: EdgeInsets.zero,
+                                child: const Icon(
+                                  CupertinoIcons.xmark_circle_fill,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : IconButton(
+                                onPressed: close,
+                                icon: const Icon(
+                                  Icons.close,
+                                  color: Colors.white,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
                 ),
                 Expanded(
                   child: AnimatedBuilder(
@@ -202,17 +245,69 @@ class ArtworkView extends StatelessWidget {
         ),
       ),
     );
-    if (identity == null) return picture;
+    final personal = remote.playerCover;
+    void edit() {
+      if (personal != null) chooseCover(context, remote, personal);
+    }
+
+    if (identity == null) {
+      if (personal == null) return picture;
+      return Semantics(
+        container: true,
+        key: _PictureKey(personal.gesture),
+        excludeSemantics: true,
+        label: 'Add Player cover',
+        hint: 'Choose a photo for this recording on this phone.',
+        button: true,
+        onTap: edit,
+        child: InkWell(
+          onTap: edit,
+          borderRadius: BorderRadius.circular(ios ? 16 : 12),
+          child: Stack(
+            children: [
+              picture,
+              PositionedDirectional(
+                end: 6,
+                bottom: 6,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Theme.of(context).colorScheme.primaryContainer,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Icon(
+                      ios
+                          ? CupertinoIcons.plus
+                          : Icons.add_photo_alternate_outlined,
+                      size: 19,
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     void open() => _show(context, identity);
     return Semantics(
       container: true,
-      key: ValueKey(identity),
+      key: _PictureKey(identity),
       excludeSemantics: true,
       label: 'Enlarge album artwork',
+      hint: personal == null
+          ? null
+          : personal.current == null
+          ? 'Hold to keep this cover offline.'
+          : 'Hold to change or remove this cover.',
       button: true,
       onTap: open,
+      onLongPress: personal == null ? null : edit,
       child: InkWell(
         onTap: open,
+        onLongPress: personal == null ? null : edit,
         borderRadius: BorderRadius.circular(ios ? 16 : 12),
         child: picture,
       ),

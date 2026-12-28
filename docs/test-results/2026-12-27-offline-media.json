@@ -1,0 +1,3018 @@
+{
+  "date": "2026-12-27",
+  "zone": "Asia/Hong_Kong",
+  "base": "a297a55fe82f63e28979b6462f1c0cc03c1599ec",
+  "setup": {
+    "phone": "Pixel 9a / Android 17",
+    "player": "iBasso DX340 / Android 13",
+    "remote": "0.2.0 (14)",
+    "companion": "0.1.0 (1)",
+    "mango": "4.1.37 (240)",
+    "appleMusic": "7.1.0 (1635)",
+    "remoteApkSha256": "72cc0552e71d42c84ca446dd6e5c35cde5f65c9a75c299255c7f45a47e580cee",
+    "companionApkSha256": "279819a80571804e5a72608d5d8591804cdd9378e53ff5d8ed8dbf5113d86882",
+    "signerMatched": true,
+    "bluetooth": true,
+    "usbPowered": true,
+    "wifiEnabled": true,
+    "pixelDataEnabled": true,
+    "strictOffline": false,
+    "onlineLookup": false,
+    "automaticAppleScreenRead": false,
+    "volumeTest": false,
+    "recordScope": "The pixel section refers to Remote 14"
+  },
+  "pixel": {
+    "queue": {
+      "apple": {
+        "rows": 73,
+        "matched": 73,
+        "lowestCorrelation": 0.7108
+      },
+      "mango": {
+        "rows": 35,
+        "matched": 35,
+        "oneAlbum": true
+      }
+    },
+    "playerPictureEqualAfterRestart": {
+      "apple": true,
+      "mango": true
+    },
+    "mangoReader": {
+      "transitions": 2,
+      "linkedSamples": 31,
+      "totalSamples": 31,
+      "stableSamples": 30,
+      "stableWithMatchingWords": 30,
+      "previousTrackHits": 0,
+      "transitionLoading": 1,
+      "distinctHighlightedTimesAfterChanges": [
+        9,
+        5
+      ],
+      "freshReads": 1,
+      "estimatedWhilePlaying": true,
+      "originalPausedMs": 48126,
+      "restoredPausedMs": 47645,
+      "pausedCueMs": 47542
+    },
+    "appleActual": {
+      "pausedMs": 33185,
+      "durationMs": 253031,
+      "localMatch": false,
+      "readsBeforeRestart": 1,
+      "readsAfterRestart": 1,
+      "exactQueueMatchesWithLrc": 0
+    },
+    "appleControl": {
+      "synthetic": true,
+      "encoding": "UTF-16LE BOM",
+      "bytes": 2946,
+      "markers": 64,
+      "selectedBeforeAndAfterRestart": 9,
+      "readsBeforeRestart": 1,
+      "readsAfterRestart": 0,
+      "temporaryDataRemoved": true
+    },
+    "musicFolders": {
+      "directories": 159,
+      "captures": 505,
+      "observations": 3250,
+      "playable": 3066,
+      "previewOnly": 26,
+      "folders": 158,
+      "fileImages": 3080,
+      "folderImages": 132,
+      "lyricHints": 1481,
+      "distinctThumbKeys": 119,
+      "verifiedPictures": 3212,
+      "icons": 38,
+      "repeatChecks": 1,
+      "recheck": {
+        "folderTile": true,
+        "repeated": 2,
+        "rank": 1,
+        "references": 119,
+        "meanDifference": 0.96,
+        "runnerUp": 30.891
+      }
+    }
+  },
+  "windowsPhysicalBluetooth": {
+    "distinctPages": 714,
+    "interruptions": 2,
+    "recordings": {
+      "flac": 2311,
+      "wav": 755,
+      "m4aPreviewOnly": 26
+    },
+    "filePictures": {
+      "expected": 3080,
+      "received": 3080,
+      "unexpected": 0,
+      "unavailableWav": 12
+    },
+    "folderPictures": {
+      "entries": 158,
+      "expected": 132,
+      "received": 132,
+      "unexpected": 0
+    },
+    "imageGroups": 122,
+    "minimumReferenceCorrelation": 0.9473,
+    "lyricHints": 1481
+  },
+  "localReplay": {
+    "device": {
+      "files": 1481,
+      "roundTrips": 1481,
+      "matchesBoth": 1470,
+      "withoutTags": 9,
+      "conflicts": 2
+    },
+    "pcAdditional": {
+      "files": 607,
+      "roundTrips": 607,
+      "matchesBoth": 601,
+      "review": 6,
+      "personalFilesCopied": 0
+    },
+    "noMatchingFile": 978,
+    "appleTitleComparisons": {
+      "appleQueueRows": 73,
+      "distinctQueueTitles": 72,
+      "sameTitleOrStem": 17,
+      "sameTitle": 17,
+      "severalPossibleTitleMatches": 13,
+      "matchingRows": 17,
+      "strictMatches": 0
+    }
+  },
+  "automated": {
+    "flutter": {
+      "selected": 1785,
+      "focused": 455,
+      "lyricsScript": 437,
+      "presentation": 4,
+      "overlap": true
+    },
+    "android": {
+      "coreProtocol": 169,
+      "controller": 27,
+      "host": 250,
+      "sourceAdapters": 362,
+      "libraryCache": 7,
+      "additionalStateChanges": 3
+    },
+    "swift": {
+      "portableTests": 47,
+      "parsedFiles": 28
+    }
+  },
+  "notTested": [
+    "private Apple Music downloads",
+    "full Apple Music Library",
+    "human audibility",
+    "strict cellular-off field use",
+    "physical iPhone and Watch",
+    "CI"
+  ],
+  "followUp": {
+    "15": {
+      "sha256": "1ec158683b7625c10f8232889ad190976c5f6d30da36d90452b28d9f1947b371",
+      "originalSignerVerified": true,
+      "installedHashVerified": true,
+      "playerScreenOffDuringQueueAndPlayerSamples": true,
+      "appleQueue": {
+        "seen": 73,
+        "rankOne": 73,
+        "referenceImages": 16,
+        "maximumAbsoluteMeanError": 7.45,
+        "minimumRunnerUpGap": 14.257
+      },
+      "mangoQueue": {
+        "seen": 35,
+        "matched": 35,
+        "oneAlbum": true,
+        "minimumCorrelation": 0.7989
+      },
+      "playerCropSize": 270,
+      "playerCropsEqualAfterRestart": {
+        "apple": true,
+        "mango": true
+      },
+      "applePersonalLyricsFound": false,
+      "appleLibraryScreenRead": false,
+      "applePausedMs": 33185,
+      "mangoPausedMs": 47645,
+      "mangoVisibleTextMatches": [
+        4,
+        4
+      ],
+      "mangoObservedSelectedLabelsMs": [
+        [
+          23522,
+          35462,
+          47542
+        ],
+        [
+          23522,
+          35462,
+          47542
+        ]
+      ],
+      "mangoRollover": {
+        "observedRows": [
+          21,
+          22,
+          23
+        ],
+        "connected": 31,
+        "linkSamples": 31,
+        "visibleSamples": 31,
+        "stable": 30,
+        "stableWithAtLeastTwoMatchingLines": 30,
+        "staleLyricHits": 0,
+        "loadingSamples": 1,
+        "distinctHighlightedTimesAfterChanges": [
+          9,
+          5
+        ],
+        "automaticGetLyricsCalls": 1,
+        "estimatedWhilePlaying": true,
+        "endedPaused": true,
+        "restoredRow": 21,
+        "restoredMs": 47485,
+        "deltaFromOriginalMs": -641
+      },
+      "appleControl": {
+        "synthetic": true,
+        "encoding": "UTF-16LE BOM",
+        "bytes": 2946,
+        "markers": 64,
+        "selectedBeforeAndAfterRestart": 9,
+        "readsBeforeRestart": 1,
+        "readsAfterRestart": 0,
+        "temporaryDataRemoved": true,
+        "originalMissReproduced": true
+      },
+      "artistFolders": {
+        "checked": 21,
+        "beforeOpening": 0,
+        "onReturn": 20,
+        "afterRestart": 20,
+        "additionalBrowseAfterRoot": 0
+      }
+    },
+    "16": {
+      "sha256": "238af6a18be884923ed2d01e81112a5c836d22b38894d02e99827cf5b291d292",
+      "originalSignerVerified": true,
+      "installedHashVerified": true,
+      "playerScreenOffDuringQueueAndPlayerSamples": true,
+      "appleQueue": {
+        "seen": 73,
+        "rankOne": 73,
+        "referenceImages": 16,
+        "maximumAbsoluteMeanError": 7.45,
+        "minimumRunnerUpGap": 14.241
+      },
+      "mangoQueue": {
+        "seen": 35,
+        "matched": 35,
+        "oneAlbum": true,
+        "minimumCorrelation": 0.7869
+      },
+      "playerCropSize": 270,
+      "playerCropsEqualAfterRestart": {
+        "apple": true,
+        "mango": true
+      },
+      "applePersonalLyricsFound": false,
+      "appleLibraryScreenRead": false,
+      "applePausedMs": 33185,
+      "mangoPausedMs": 47485,
+      "mangoVisibleTextMatches": [
+        4,
+        4
+      ],
+      "mangoObservedSelectedLabelsMs": [
+        [
+          32522,
+          44542
+        ],
+        [
+          32522,
+          44542
+        ]
+      ],
+      "nestedFolderCheck": [
+        {
+          "slot": 29,
+          "firstChoice": true,
+          "strictSecondaryPass": true,
+          "references": 119,
+          "meanDifference": 2.044,
+          "runnerUp": 30.501,
+          "correlation": 0.9882
+        },
+        {
+          "slot": 28,
+          "firstChoice": true,
+          "strictSecondaryPass": false,
+          "references": 119,
+          "meanDifference": 9.205,
+          "runnerUp": 52.126,
+          "correlation": 0.952
+        }
+      ],
+      "physicalMusic": {
+        "directories": 159,
+        "captures": 506,
+        "observations": 3250,
+        "playable": 3066,
+        "previewOnly": 26,
+        "folders": 158,
+        "fileImages": 3080,
+        "folderImages": 154,
+        "lyricHints": 1481,
+        "distinctThumbKeys": 119,
+        "verifiedPictures": 3234,
+        "icons": 16,
+        "repeatChecks": 1,
+        "display": {
+          "asleep": {
+            "directories": 30,
+            "rows": 677
+          },
+          "lockedAwake": {
+            "directories": 129,
+            "rows": 2573
+          },
+          "mixed": {
+            "directories": 0,
+            "rows": 0
+          }
+        },
+        "phoneBuild": 16,
+        "manualComparison": {
+          "tiles": 5,
+          "capturesPerTile": 2,
+          "allFirstOf119": true,
+          "playerLockedAwake": true
+        }
+      }
+    },
+    "17": {
+      "sha256": "73ffd62dab048ba636a28b626457d254cec7a5496e195ea4a0794eca90238d50",
+      "originalSignerVerified": true,
+      "installedHashVerified": true,
+      "playerScreenOffDuringQueueAndPlayerSamples": true,
+      "appleQueue": {
+        "seen": 73,
+        "rankOne": 73,
+        "referenceImages": 16,
+        "maximumAbsoluteMeanError": 7.45,
+        "minimumRunnerUpGap": 14.211
+      },
+      "mangoQueue": {
+        "seen": 35,
+        "matched": 35,
+        "oneAlbum": true,
+        "minimumCorrelation": 0.7989
+      },
+      "playerCropSize": 270,
+      "playerCropsEqualAfterRestart": {
+        "apple": true,
+        "mango": true
+      },
+      "applePersonalLyricsFound": false,
+      "appleLibraryScreenRead": false,
+      "applePausedMs": 33185,
+      "mangoPausedMs": 47485,
+      "mangoVisibleTextMatches": [
+        4,
+        4
+      ],
+      "mangoObservedSelectedLabelsMs": [
+        [
+          32522,
+          44542
+        ],
+        [
+          32522,
+          44542
+        ]
+      ],
+      "mangoRollover": {
+        "observedRows": [
+          21,
+          22,
+          23
+        ],
+        "connected": 31,
+        "linkSamples": 31,
+        "visibleSamples": 31,
+        "stable": 29,
+        "stableWithAtLeastTwoMatchingLines": 29,
+        "staleLyricHits": 0,
+        "loadingSamples": 1,
+        "distinctHighlightedTimesAfterChanges": [
+          9,
+          5
+        ],
+        "automaticGetLyricsCalls": 1,
+        "estimatedWhilePlaying": true,
+        "endedPaused": true,
+        "restoredRow": 21,
+        "restoredMs": 47357,
+        "deltaFromOriginalMs": -769
+      },
+      "appleControl": {
+        "synthetic": true,
+        "encoding": "UTF-16LE BOM",
+        "bytes": 2946,
+        "markers": 64,
+        "selectedBeforeAndAfterRestart": 9,
+        "readsBeforeRestart": 1,
+        "readsAfterRestart": 0,
+        "temporaryDataRemoved": true,
+        "originalMissReproduced": true
+      },
+      "syntheticImports": {
+        "scope": "Synthetic collections on the Pixel with the same two paused source sessions. Test data removed.",
+        "cases": {
+          "appleWholeSecond": {
+            "input": 6,
+            "rejected": 3,
+            "accepted": 3,
+            "bytes": 4796,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": false,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "appleLargeCollection": {
+            "input": 2048,
+            "rejected": 3,
+            "accepted": 2045,
+            "bytes": 7141586,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": false,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "appleExplicitAlbum": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6468,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "appleExplicitArtist": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6476,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "mangoFilePriority": {
+            "input": 6,
+            "rejected": 3,
+            "accepted": 3,
+            "bytes": 1825,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "realMusicFileMatches": 4
+          }
+        }
+      },
+      "localChecks": {
+        "selectedFlutter": 1850,
+        "readerAndPresentationReruns": [
+          473,
+          4
+        ],
+        "flutterSdk": "3.41.4",
+        "volumeExcluded": true
+      },
+      "nestedFolderCheck": [
+        {
+          "slot": 29,
+          "firstChoice": true,
+          "strictSecondaryPass": true,
+          "references": 119,
+          "meanDifference": 2.044,
+          "runnerUp": 30.501,
+          "correlation": 0.9882
+        },
+        {
+          "slot": 28,
+          "firstChoice": true,
+          "strictSecondaryPass": false,
+          "references": 119,
+          "meanDifference": 9.205,
+          "runnerUp": 52.126,
+          "correlation": 0.952
+        }
+      ],
+      "physicalMusic": {
+        "directories": 159,
+        "captures": 506,
+        "observations": 3250,
+        "playable": 3066,
+        "previewOnly": 26,
+        "folders": 158,
+        "fileImages": 3080,
+        "folderImages": 154,
+        "lyricHints": 1481,
+        "distinctThumbKeys": 119,
+        "verifiedPictures": 3234,
+        "icons": 16,
+        "repeatChecks": 1,
+        "display": {
+          "asleep": {
+            "directories": 159,
+            "rows": 3250
+          },
+          "lockedAwake": {
+            "directories": 0,
+            "rows": 0
+          },
+          "mixed": {
+            "directories": 0,
+            "rows": 0
+          }
+        },
+        "phoneBuild": 17,
+        "powerOnRepeat": {
+          "asleep": 76,
+          "lockedAwake": 0,
+          "states": 1
+        },
+        "repeatControls": 4
+      }
+    },
+    "18": {
+      "sha256": "4ba9be2e6a5dbb450c6f11dec210cc85ca47666647036a54e924fbfbbecaa198",
+      "originalSignerVerified": true,
+      "installedHashVerified": true,
+      "playerScreenOffDuringQueueAndPlayerSamples": true,
+      "appleQueue": {
+        "seen": 73,
+        "rankOne": 73,
+        "referenceImages": 16,
+        "maximumAbsoluteMeanError": 10.146,
+        "minimumRunnerUpGap": 14.263
+      },
+      "mangoQueue": {
+        "seen": 35,
+        "matched": 35,
+        "oneAlbum": true,
+        "minimumCorrelation": 0.7866
+      },
+      "playerCropSize": 270,
+      "playerCropsEqualAfterRestart": {
+        "apple": true,
+        "mango": true
+      },
+      "applePersonalLyricsFound": false,
+      "appleLibraryScreenRead": false,
+      "applePausedMs": 33185,
+      "mangoPausedMs": 47357,
+      "mangoVisibleTextMatches": [
+        4,
+        4
+      ],
+      "mangoObservedSelectedLabelsMs": [
+        [
+          32522,
+          44542
+        ],
+        [
+          32522,
+          44542
+        ]
+      ],
+      "appleQueueRepeat": {
+        "initialOverLimit": [
+          60
+        ],
+        "originalLimit": 8,
+        "firstResult": {
+          "corr": 0.962,
+          "colors": 6801,
+          "rank": 1,
+          "best": 10.146,
+          "next": 40.939
+        },
+        "centeredChecks": [
+          {
+            "59": {
+              "corr": 0.9648,
+              "rank": 1,
+              "best": 1.634,
+              "next": 41.07
+            },
+            "60": {
+              "corr": 0.9612,
+              "rank": 1,
+              "best": 2.123,
+              "next": 41.036
+            },
+            "61": {
+              "corr": 0.9582,
+              "rank": 1,
+              "best": 1.685,
+              "next": 41.059
+            }
+          },
+          {
+            "59": {
+              "corr": 0.9648,
+              "rank": 1,
+              "best": 1.634,
+              "next": 41.07
+            },
+            "60": {
+              "corr": 0.9612,
+              "rank": 1,
+              "best": 2.123,
+              "next": 41.036
+            },
+            "61": {
+              "corr": 0.9582,
+              "rank": 1,
+              "best": 1.685,
+              "next": 41.059
+            }
+          }
+        ]
+      },
+      "mangoRollover": {
+        "observedRows": [
+          21,
+          22,
+          23
+        ],
+        "connected": 31,
+        "linkSamples": 31,
+        "visibleSamples": 31,
+        "stable": 29,
+        "stableWithAtLeastTwoMatchingLines": 28,
+        "staleLyricHits": 1,
+        "loadingSamples": 1,
+        "distinctHighlightedTimesAfterChanges": [
+          9,
+          5
+        ],
+        "automaticGetLyricsCalls": 1,
+        "estimatedWhilePlaying": true,
+        "endedPaused": true,
+        "restoredRow": 21,
+        "restoredMs": 47325,
+        "deltaFromOriginalMs": -801,
+        "boundarySamples": [
+          {
+            "row": 22,
+            "titleMatchesLaterSample": true,
+            "otherRows": [],
+            "seen": 5,
+            "checking": false,
+            "oldClock": false
+          },
+          {
+            "row": 23,
+            "titleMatchesLaterSample": false,
+            "otherRows": [
+              22
+            ],
+            "seen": 0,
+            "checking": false,
+            "oldClock": true
+          }
+        ],
+        "stableOldWords": 0,
+        "autoReopenPrompt": false
+      },
+      "appleControl": {
+        "synthetic": true,
+        "encoding": "UTF-16LE BOM",
+        "bytes": 2946,
+        "markers": 64,
+        "selectedBeforeAndAfterRestart": 9,
+        "readsBeforeRestart": 1,
+        "readsAfterRestart": 0,
+        "temporaryDataRemoved": true,
+        "originalMissReproduced": true
+      },
+      "localChecks": {
+        "selectedFlutter": 1920,
+        "readerAndPresentationReruns": [
+          481,
+          4
+        ],
+        "flutterSdk": "3.41.4",
+        "volumeExcluded": true,
+        "selectedFiles": 46,
+        "analysis": "clean",
+        "swiftWindows": 47,
+        "swiftParsed": 28,
+        "coverRerun": 80,
+        "pythonPreparation": 16,
+        "pythonFolderChecks": 12,
+        "windowsJitSyntheticCollection": {
+          "synthetic": true,
+          "count": 2048,
+          "inputBytes": 7112124,
+          "privateBytes": 7346465,
+          "ms": {
+            "input": 123,
+            "prepare": 401,
+            "save": 173,
+            "count": 17
+          },
+          "lookupUs": {
+            "min": 2828,
+            "median": 3625,
+            "max": 10325
+          },
+          "exact": 32,
+          "manual": 32,
+          "spelling": 32,
+          "wholeSecond": 32,
+          "title": 32
+        }
+      },
+      "syntheticImports": {
+        "scope": "Synthetic collections on the Pixel with the same two paused source sessions. Test data removed.",
+        "cases": {
+          "appleWholeSecond": {
+            "input": 6,
+            "rejected": 3,
+            "accepted": 3,
+            "bytes": 4795,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": false,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "appleLargeCollection": {
+            "input": 2048,
+            "rejected": 3,
+            "accepted": 2045,
+            "bytes": 7141585,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": false,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "appleExplicitAlbum": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6473,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "appleExplicitArtist": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6481,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "mangoFilePriority": {
+            "input": 6,
+            "rejected": 3,
+            "accepted": 3,
+            "bytes": 1811,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "realMusicFileMatches": 4
+          },
+          "appleExplicitTitleOnly": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6449,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          }
+        }
+      },
+      "personalCoverCheck": {
+        "syntheticImage": true,
+        "blankFolder": 1,
+        "blankSongs": 4,
+        "twoCaptures": true,
+        "firstMatch": 0.9779,
+        "sameAfterRestart": true,
+        "childrenMinCorrelation": 0.9604,
+        "restoredIcons": 5,
+        "downloadRemoved": true,
+        "mediaUnchanged": true
+      }
+    },
+    "19": {
+      "sha256": "b5d120b5d5a3f5466f4b4d1ebf74d5b9c5b43d14b4756e81a8e780ac7c1a5552",
+      "originalSignerVerified": true,
+      "installedHashVerified": true,
+      "playerScreenOffDuringQueueAndPlayerSamples": true,
+      "appleQueue": {
+        "seen": 73,
+        "rankOne": 73,
+        "referenceImages": 16,
+        "maximumAbsoluteMeanError": 8.842,
+        "minimumRunnerUpGap": 14.211
+      },
+      "mangoQueue": {
+        "seen": 35,
+        "matched": 35,
+        "oneAlbum": true,
+        "minimumCorrelation": 0.7866
+      },
+      "playerCropSize": 270,
+      "playerCropsEqualAfterRestart": {
+        "apple": true,
+        "mango": true
+      },
+      "applePersonalLyricsFound": false,
+      "appleLibraryScreenRead": false,
+      "applePausedMs": 33185,
+      "mangoPausedMs": 47325,
+      "mangoVisibleTextMatches": [
+        4,
+        4
+      ],
+      "mangoObservedSelectedLabelsMs": [
+        [
+          32522,
+          44542
+        ],
+        [
+          32522,
+          44542
+        ]
+      ],
+      "appleQueueRepeat": {
+        "initialOverLimit": [
+          60
+        ],
+        "originalLimit": 8,
+        "firstResult": {
+          "corr": 0.9663,
+          "colors": 6837,
+          "rank": 1,
+          "best": 8.842,
+          "next": 41.183
+        },
+        "centeredChecks": [
+          {
+            "59": {
+              "corr": 0.9609,
+              "rank": 1,
+              "best": 2.06,
+              "next": 41.047
+            },
+            "60": {
+              "corr": 0.9575,
+              "rank": 1,
+              "best": 1.608,
+              "next": 41.07
+            },
+            "61": {
+              "corr": 0.9633,
+              "rank": 1,
+              "best": 1.719,
+              "next": 41.04
+            }
+          },
+          {
+            "59": {
+              "corr": 0.9609,
+              "rank": 1,
+              "best": 2.06,
+              "next": 41.047
+            },
+            "60": {
+              "corr": 0.9575,
+              "rank": 1,
+              "best": 1.608,
+              "next": 41.07
+            },
+            "61": {
+              "corr": 0.9633,
+              "rank": 1,
+              "best": 1.719,
+              "next": 41.04
+            }
+          }
+        ]
+      },
+      "mangoRollover": {
+        "observedRows": [
+          21,
+          22,
+          23
+        ],
+        "connected": 31,
+        "linkSamples": 31,
+        "visibleSamples": 31,
+        "stable": 30,
+        "stableWithAtLeastTwoMatchingLines": 30,
+        "staleLyricHits": 0,
+        "loadingSamples": 0,
+        "distinctHighlightedTimesAfterChanges": [
+          9,
+          6
+        ],
+        "automaticGetLyricsCalls": 1,
+        "estimatedWhilePlaying": true,
+        "endedPaused": true,
+        "restoredRow": 21,
+        "restoredMs": 47197,
+        "deltaFromOriginalMs": -929,
+        "boundarySamples": [
+          {
+            "row": 23,
+            "titleMatchesLaterSample": false,
+            "otherRows": [],
+            "seen": 0,
+            "checking": true,
+            "oldClock": false
+          }
+        ],
+        "stableOldWords": 0,
+        "autoReopenPrompt": false
+      },
+      "appleControl": {
+        "synthetic": true,
+        "encoding": "UTF-16LE BOM",
+        "bytes": 2946,
+        "markers": 64,
+        "selectedBeforeAndAfterRestart": 9,
+        "readsBeforeRestart": 1,
+        "readsAfterRestart": 0,
+        "temporaryDataRemoved": true,
+        "originalMissReproduced": true
+      },
+      "localChecks": {
+        "selectedFlutter": 1936,
+        "readerAndPresentationReruns": [
+          497,
+          4
+        ],
+        "endProjectionTestsWithinSuite": 16,
+        "flutterSdk": "3.41.4",
+        "volumeExcluded": true,
+        "selectedFiles": 46,
+        "analysis": "clean",
+        "swiftWindows": 48,
+        "swiftParsed": 28
+      },
+      "syntheticImports": {
+        "scope": "Synthetic collections on the Pixel with the same two paused source sessions. Test data removed.",
+        "cases": {
+          "appleWholeSecond": {
+            "input": 6,
+            "rejected": 3,
+            "accepted": 3,
+            "bytes": 4795,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": false,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "appleLargeCollection": {
+            "input": 2048,
+            "rejected": 3,
+            "accepted": 2045,
+            "bytes": 7141585,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": false,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "appleExplicitAlbum": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6473,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "appleExplicitArtist": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6481,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "mangoFilePriority": {
+            "input": 6,
+            "rejected": 3,
+            "accepted": 3,
+            "bytes": 1811,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "realMusicFileMatches": 4
+          },
+          "appleExplicitTitleOnly": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6449,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          }
+        }
+      },
+      "personalCoverCheck": {
+        "syntheticImage": true,
+        "blankFolder": 1,
+        "blankSongs": 4,
+        "twoCaptures": true,
+        "firstMatch": 0.9779,
+        "sameAfterRestart": true,
+        "childrenMinCorrelation": 0.9604,
+        "restoredIcons": 5,
+        "downloadRemoved": true,
+        "mediaUnchanged": true
+      },
+      "physicalMusic": {
+        "directories": 159,
+        "captures": 503,
+        "observations": 3250,
+        "playable": 3066,
+        "previewOnly": 26,
+        "folders": 158,
+        "fileImages": 3080,
+        "folderImages": 154,
+        "lyricHints": 1481,
+        "distinctThumbKeys": 119,
+        "verifiedPictures": 3234,
+        "icons": 16,
+        "repeatChecks": 1,
+        "display": {
+          "asleep": {
+            "directories": 159,
+            "rows": 3250
+          },
+          "lockedAwake": {
+            "directories": 0,
+            "rows": 0
+          },
+          "mixed": {
+            "directories": 0,
+            "rows": 0
+          }
+        },
+        "phoneBuild": 19,
+        "powerOnRepeat": {
+          "asleep": 76,
+          "lockedAwake": 0,
+          "states": 1
+        },
+        "repeatControls": 4
+      }
+    },
+    "21": {
+      "sha256": "4005b1313eaf621c306b51627d74c696dcd9d85869b8cdae84b2f1c09a1c4e66",
+      "originalSignerVerified": true,
+      "installedHashVerified": true,
+      "playerScreenOffDuringQueueAndPlayerSamples": true,
+      "appleQueue": {
+        "seen": 73,
+        "rankOne": 73,
+        "referenceImages": 16,
+        "maximumAbsoluteMeanError": 7.45,
+        "minimumRunnerUpGap": 14.305
+      },
+      "mangoQueue": {
+        "seen": 35,
+        "matched": 35,
+        "oneAlbum": true,
+        "minimumCorrelation": 0.7989
+      },
+      "playerCropSize": 270,
+      "playerCropsEqualAfterRestart": {
+        "apple": true,
+        "mango": true
+      },
+      "applePersonalLyricsFound": false,
+      "appleLibraryScreenRead": false,
+      "applePausedMs": 33185,
+      "mangoPausedMs": 47197,
+      "mangoVisibleTextMatches": [
+        4,
+        4
+      ],
+      "mangoObservedSelectedLabelsMs": [
+        [
+          32522,
+          44542
+        ],
+        [
+          32522,
+          44542
+        ]
+      ],
+      "mangoRollover": {
+        "observedRows": [
+          21,
+          22,
+          23
+        ],
+        "connected": 31,
+        "linkSamples": 31,
+        "visibleSamples": 31,
+        "stable": 29,
+        "stableWithAtLeastTwoMatchingLines": 29,
+        "staleLyricHits": 0,
+        "loadingSamples": 0,
+        "distinctHighlightedTimesAfterChanges": [
+          9,
+          6
+        ],
+        "automaticGetLyricsCalls": 1,
+        "estimatedWhilePlaying": true,
+        "endedPaused": true,
+        "restoredRow": 21,
+        "restoredMs": 47037,
+        "deltaFromOriginalMs": -1089,
+        "boundarySamples": [
+          {
+            "row": 22,
+            "titleMatchesLaterSample": true,
+            "otherRows": [],
+            "seen": 5,
+            "checking": false,
+            "oldClock": false
+          },
+          {
+            "row": 23,
+            "titleMatchesLaterSample": false,
+            "otherRows": [],
+            "seen": 0,
+            "checking": true,
+            "oldClock": false
+          }
+        ],
+        "stableOldWords": 0,
+        "autoReopenPrompt": false
+      },
+      "appleControl": {
+        "synthetic": true,
+        "encoding": "UTF-16LE BOM",
+        "bytes": 2946,
+        "markers": 64,
+        "selectedBeforeAndAfterRestart": 9,
+        "readsBeforeRestart": 1,
+        "readsAfterRestart": 0,
+        "temporaryDataRemoved": true,
+        "originalMissReproduced": true
+      },
+      "localChecks": {
+        "selectedFlutter": 1966,
+        "readerAndPresentationReruns": [
+          509,
+          4
+        ],
+        "focusedCollectionRerun": 54,
+        "flutterSdk": "3.41.4",
+        "volumeExcluded": true,
+        "selectedFiles": 46,
+        "analysis": "clean",
+        "swiftWindows": 48,
+        "swiftParsed": 28,
+        "pythonMetadataComparison": 17,
+        "pythonPreparation": 17,
+        "pythonFolderChecks": 12
+      },
+      "syntheticImports": {
+        "scope": "Synthetic collections on the Pixel with the same two paused source sessions. Test data removed.",
+        "cases": {
+          "appleWholeSecond": {
+            "input": 6,
+            "rejected": 3,
+            "accepted": 3,
+            "bytes": 4795,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": false,
+            "marker": 9,
+            "restoredOriginalMiss": true,
+            "whenPhoneFirst": {
+              "selected": 9,
+              "calls": {
+                "GET_LYRICS": 1
+              },
+              "sameAfterRestart": true,
+              "playerPriorityRestored": true
+            }
+          },
+          "appleLargeCollection": {
+            "input": 2048,
+            "rejected": 3,
+            "accepted": 2045,
+            "bytes": 7141585,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": false,
+            "marker": 9,
+            "restoredOriginalMiss": true,
+            "whenPhoneFirst": {
+              "selected": 9,
+              "calls": {},
+              "sameAfterRestart": true,
+              "playerPriorityRestored": true
+            }
+          },
+          "appleExplicitAlbum": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6473,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "appleExplicitArtist": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6481,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          },
+          "mangoFilePriority": {
+            "input": 6,
+            "rejected": 3,
+            "accepted": 3,
+            "bytes": 1811,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "realMusicFileMatches": 4,
+            "whenPhoneFirst": {
+              "selected": 12,
+              "calls": {},
+              "sameAfterRestart": true,
+              "playerPriorityRestored": true
+            }
+          },
+          "appleExplicitTitleOnly": {
+            "input": 5,
+            "rejected": 3,
+            "accepted": 2,
+            "bytes": 6449,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": true,
+            "marker": 9,
+            "restoredOriginalMiss": true
+          }
+        }
+      },
+      "personalCoverCheck": {
+        "syntheticImage": true,
+        "blankFolder": 1,
+        "blankSongs": 4,
+        "twoCaptures": true,
+        "firstMatch": 0.9779,
+        "sameAfterRestart": true,
+        "childrenMinCorrelation": 0.9604,
+        "restoredIcons": 5,
+        "downloadRemoved": true,
+        "mediaUnchanged": true
+      }
+    },
+    "22": {
+      "sha256": "17a1eb678ef3981d1d0a87b739a090495a7437c675166ffd3c00ad94188c7118",
+      "originalSignerVerified": true,
+      "installedHashVerified": true,
+      "playerScreenOffDuringQueueAndPlayerSamples": true,
+      "appleQueue": {
+        "seen": 73,
+        "rankOne": 73,
+        "referenceImages": 16,
+        "maximumAbsoluteMeanError": 7.45,
+        "minimumRunnerUpGap": 14.258
+      },
+      "mangoQueue": {
+        "seen": 35,
+        "matched": 35,
+        "oneAlbum": true,
+        "minimumCorrelation": 0.7989
+      },
+      "playerCropSize": 270,
+      "playerCropsEqualAfterRestart": {
+        "apple": true,
+        "mango": true
+      },
+      "applePersonalLyricsFound": false,
+      "appleLibraryScreenRead": false,
+      "applePausedMs": 33185,
+      "mangoPausedMs": 47037,
+      "mangoVisibleTextMatches": [
+        4,
+        4
+      ],
+      "mangoObservedSelectedLabelsMs": [
+        [
+          32522,
+          44542
+        ],
+        [
+          32522,
+          44542
+        ]
+      ],
+      "mangoRollover": {
+        "observedRows": [
+          21,
+          22,
+          23
+        ],
+        "connected": 30,
+        "linkSamples": 30,
+        "visibleSamples": 30,
+        "stable": 28,
+        "stableWithAtLeastTwoMatchingLines": 28,
+        "staleLyricHits": 0,
+        "loadingSamples": 1,
+        "distinctHighlightedTimesAfterChanges": [
+          9,
+          5
+        ],
+        "automaticGetLyricsCalls": 1,
+        "estimatedWhilePlaying": true,
+        "endedPaused": true,
+        "restoredRow": 21,
+        "restoredMs": 47005,
+        "deltaFromOriginalMs": -1121,
+        "boundarySamples": [
+          {
+            "row": 22,
+            "titleMatchesLaterSample": true,
+            "otherRows": [],
+            "seen": 5,
+            "checking": false,
+            "oldClock": false
+          },
+          {
+            "row": 23,
+            "titleMatchesLaterSample": true,
+            "otherRows": [],
+            "seen": 0,
+            "checking": false,
+            "oldClock": false
+          }
+        ],
+        "stableOldWords": 0,
+        "autoReopenPrompt": false
+      },
+      "localChecks": {
+        "selectedFlutter": 1997,
+        "coveredFiles": 46,
+        "volumeExcluded": true,
+        "flutterSdk": "3.41.4",
+        "focusedArtRerun": 141,
+        "analysis": "clean"
+      },
+      "personalCoverCheck": {
+        "syntheticImage": true,
+        "blankFolder": 1,
+        "blankSongs": 4,
+        "twoCaptures": true,
+        "firstMatch": 0.9779,
+        "sameAfterRestart": true,
+        "childrenMinCorrelation": 0.9604,
+        "restoredIcons": 5,
+        "downloadRemoved": true,
+        "mediaUnchanged": true
+      },
+      "syntheticImports": {
+        "scope": "Synthetic collections on the Pixel with the same two paused source sessions. Test data removed.",
+        "cases": {
+          "appleLargeCollection": {
+            "input": 2048,
+            "rejected": 3,
+            "accepted": 2045,
+            "bytes": 7141585,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": false,
+            "marker": 9,
+            "restoredOriginalMiss": true,
+            "whenPhoneFirst": {
+              "selected": 9,
+              "calls": {},
+              "sameAfterRestart": true,
+              "playerPriorityRestored": true
+            }
+          }
+        }
+      },
+      "offlineEmulatorPersonalCovers": {
+        "scope": "Two offline Android 15 emulators with generated media and a synthetic BLE host. No Apple services or physical devices.",
+        "phoneSha256": "17a1eb678ef3981d1d0a87b739a090495a7437c675166ffd3c00ad94188c7118",
+        "labSha256": "701212bb448f8cbed668b67b4adeb6e18ea4442104024c235fc308338d6bf557",
+        "syntheticSource": "No JPEG payload or reference in any tested view. Manual JPEG selection in the file picker.",
+        "playlist": {
+          "hitPixels": [
+            8428,
+            8379,
+            2778
+          ],
+          "afterRestart": [
+            8428,
+            8379,
+            2778
+          ],
+          "restoredSameView": true,
+          "hiddenAfterMovedPositions": true,
+          "hiddenOnCreditChange": true
+        },
+        "songs": {
+          "initialConflictedPosition": "Numbered selection remained visible only with numbers. The earlier numbered visits had conflicting positions. No unnumbered reuse or edit.",
+          "cleanRun": {
+            "hitPixels": [
+              4844,
+              4849,
+              1641
+            ],
+            "afterRestart": [
+              4844,
+              4849,
+              1641
+            ],
+            "afterPositionsDisappear": [
+              4844,
+              4849,
+              1641
+            ],
+            "hiddenOnCreditChange": true,
+            "conflictRetained": true
+          }
+        },
+        "secondRowMatches": 0
+      },
+      "physicalMusic": {
+        "directories": 159,
+        "captures": 506,
+        "observations": 3250,
+        "playable": 3066,
+        "previewOnly": 26,
+        "folders": 158,
+        "fileImages": 3080,
+        "folderImages": 154,
+        "lyricHints": 1481,
+        "distinctThumbKeys": 119,
+        "verifiedPictures": 3234,
+        "icons": 16,
+        "repeatChecks": 1,
+        "display": {
+          "asleep": {
+            "directories": 159,
+            "rows": 3250
+          },
+          "lockedAwake": {
+            "directories": 0,
+            "rows": 0
+          },
+          "mixed": {
+            "directories": 0,
+            "rows": 0
+          }
+        },
+        "phoneBuild": 22,
+        "powerOnRepeat": {
+          "asleep": 76,
+          "lockedAwake": 0,
+          "states": 1
+        },
+        "repeatControls": 4
+      }
+    },
+    "23": {
+      "sha256": "6eb10ec64b756b45943a0f1f4838a78cd0a2c253ee266d87545f4feb9872eaf5",
+      "originalSignerVerified": true,
+      "installedHashVerified": true,
+      "playerScreenOffDuringQueueAndPlayerSamples": true,
+      "appleQueue": {
+        "seen": 73,
+        "rankOne": 73,
+        "referenceImages": 16,
+        "maximumAbsoluteMeanError": 7.45,
+        "minimumRunnerUpGap": 14.23,
+        "rowStates": {
+          "screens": 10,
+          "rows": 73,
+          "enabled": 73,
+          "editable": 0,
+          "current": 1,
+          "asleep": true,
+          "unchanged": true
+        }
+      },
+      "mangoQueue": {
+        "seen": 35,
+        "matched": 35,
+        "oneAlbum": true,
+        "minimumCorrelation": 0.8005,
+        "rowStates": {
+          "screens": 5,
+          "rows": 35,
+          "enabled": 35,
+          "editable": 0,
+          "current": 1,
+          "asleep": true,
+          "unchanged": true
+        }
+      },
+      "playerCropSize": 270,
+      "playerCropsEqualAfterRestart": {
+        "apple": true,
+        "mango": true
+      },
+      "applePersonalLyricsFound": false,
+      "appleLibraryScreenRead": false,
+      "applePausedMs": 33185,
+      "mangoPausedMs": 47005,
+      "mangoVisibleTextMatches": [
+        4,
+        4
+      ],
+      "mangoObservedSelectedLabelsMs": [
+        [
+          32522,
+          44542
+        ],
+        [
+          32522,
+          44542
+        ]
+      ],
+      "mangoRollover": {
+        "observedRows": [
+          21,
+          22,
+          23
+        ],
+        "connected": 31,
+        "linkSamples": 31,
+        "visibleSamples": 31,
+        "stable": 29,
+        "stableWithAtLeastTwoMatchingLines": 29,
+        "staleLyricHits": 0,
+        "loadingSamples": 1,
+        "distinctHighlightedTimesAfterChanges": [
+          9,
+          5
+        ],
+        "automaticGetLyricsCalls": 1,
+        "estimatedWhilePlaying": true,
+        "endedPaused": true,
+        "restoredRow": 21,
+        "restoredMs": 46845,
+        "deltaFromOriginalMs": -1281,
+        "boundarySamples": [
+          {
+            "row": 22,
+            "titleMatchesLaterSample": true,
+            "otherRows": [],
+            "seen": 5,
+            "checking": false,
+            "oldClock": false
+          },
+          {
+            "row": 23,
+            "titleMatchesLaterSample": true,
+            "otherRows": [],
+            "seen": 0,
+            "checking": false,
+            "oldClock": false
+          }
+        ],
+        "stableOldWords": 0,
+        "autoReopenPrompt": false
+      },
+      "localChecks": {
+        "selectedFlutter": 2005,
+        "coveredFiles": 46,
+        "volumeExcluded": true,
+        "flutterSdk": "3.41.4",
+        "analysis": "clean",
+        "firstFailureCount": 2,
+        "readerAndPresentationReruns": [
+          521,
+          4
+        ]
+      },
+      "offlineEmulatorQueue": {
+        "scope": "Two Android 15 emulators, synthetic host and release phone app. No default network. Six queue rows per source.",
+        "frames": 11,
+        "rowsInspected": 66,
+        "knownImageMarkers": 3,
+        "keptPlayerPicture": 2,
+        "manualPictures": 2,
+        "afterSongChange": true,
+        "afterPhoneRestart": true,
+        "isolatedBySource": true,
+        "removed": true
+      },
+      "localMerge": {
+        "scope": "Windows marker replay with local metadata in both source formats. No hardware transfer or user lyrics.",
+        "bothFormats": true,
+        "perSource": {
+          "baseline": 1725,
+          "added": 24,
+          "firstKept": 55,
+          "updatedLater": 55,
+          "after": 1749,
+          "verifiedMarkers": 3498,
+          "preferenceRetained": true,
+          "rejectedStalePlan": true,
+          "noFurtherChanges": true
+        }
+      },
+      "emulatorFollowUp": {
+        "scope": "Two offline Android 15 emulators with synthetic BLE host. Saved image reuse after phone restart and no new image hints or images.",
+        "syntheticClock": {
+          "mango": {
+            "sequence": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "samples": 32,
+            "missingThird": 7,
+            "wrongTextInFrame": 0,
+            "reopenPrompts": 0,
+            "highlightedCueCounts": [
+              4,
+              6,
+              0,
+              6,
+              3
+            ],
+            "framesWithLines": [
+              4,
+              7,
+              0,
+              7,
+              7
+            ]
+          },
+          "apple": {
+            "sequence": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "samples": 31,
+            "missingThird": 10,
+            "wrongTextInFrame": 0,
+            "reopenPrompts": 0,
+            "highlightedCueCounts": [
+              3,
+              6,
+              0,
+              6,
+              3
+            ],
+            "framesWithLines": [
+              3,
+              6,
+              0,
+              6,
+              6
+            ]
+          }
+        },
+        "views": {
+          "sets-cold": {
+            "references": 111,
+            "rows": 4,
+            "wrong": 0,
+            "maxError": 2.165,
+            "minGap": 6.322,
+            "minCorrelation": 0.98723,
+            "captures": 1,
+            "pages": 1,
+            "hints": 4,
+            "sent": 0
+          },
+          "sets-omit": {
+            "references": 111,
+            "rows": 4,
+            "wrong": 0,
+            "maxError": 2.165,
+            "minGap": 6.322,
+            "minCorrelation": 0.98723,
+            "captures": 1,
+            "pages": 1,
+            "hints": 0,
+            "sent": 0
+          },
+          "playlist-cold": {
+            "references": 111,
+            "rows": 106,
+            "wrong": 0,
+            "maxError": 3.875,
+            "minGap": 6.12,
+            "minCorrelation": 0.9695,
+            "captures": 25,
+            "pages": 13,
+            "hints": 130,
+            "sent": 106
+          },
+          "playlist-omit": {
+            "references": 111,
+            "rows": 106,
+            "wrong": 0,
+            "maxError": 5.506,
+            "minGap": 6.219,
+            "minCorrelation": 0.95933,
+            "captures": 24,
+            "pages": 13,
+            "hints": 0,
+            "sent": 0
+          },
+          "songs-cold": {
+            "references": 111,
+            "rows": 106,
+            "wrong": 0,
+            "maxError": 3.821,
+            "minGap": 6.287,
+            "minCorrelation": 0.97468,
+            "captures": 24,
+            "pages": 13,
+            "hints": 130,
+            "sent": 1
+          },
+          "songs-omit": {
+            "references": 111,
+            "rows": 106,
+            "wrong": 0,
+            "maxError": 3.813,
+            "minGap": 6.287,
+            "minCorrelation": 0.97224,
+            "captures": 24,
+            "pages": 13,
+            "hints": 0,
+            "sent": 0
+          }
+        }
+      },
+      "personalCoverCheck": {
+        "syntheticImage": true,
+        "blankFolder": 1,
+        "blankSongs": 4,
+        "twoCaptures": true,
+        "firstMatch": 0.9779,
+        "sameAfterRestart": true,
+        "childrenMinCorrelation": 0.9604,
+        "restoredIcons": 5,
+        "downloadRemoved": true,
+        "mediaUnchanged": true
+      },
+      "syntheticImports": {
+        "scope": "Synthetic collections on the Pixel with the same two paused source sessions. Test data removed.",
+        "cases": {
+          "appleLargeCollection": {
+            "input": 2048,
+            "rejected": 3,
+            "accepted": 2045,
+            "bytes": 7141585,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "explicitChoice": false,
+            "marker": 9,
+            "restoredOriginalMiss": true,
+            "whenPhoneFirst": {
+              "selected": 9,
+              "calls": {},
+              "sameAfterRestart": true,
+              "playerPriorityRestored": true
+            },
+            "merge": [
+              {
+                "action": "Add new only",
+                "added": 1,
+                "updated": 0,
+                "after": 2046,
+                "skipped": 3,
+                "selected": 9,
+                "savedMarker": "BATCH",
+                "noBluetoothLyricRequest": true,
+                "reopened": false
+              },
+              {
+                "action": "Update changed",
+                "added": 0,
+                "updated": 1,
+                "after": 2046,
+                "skipped": 3,
+                "selected": 9,
+                "savedMarker": "REVISED",
+                "noBluetoothLyricRequest": true,
+                "reopened": true
+              }
+            ],
+            "afterRestoringPriority": "revised local marker after music miss"
+          },
+          "mangoFilePriority": {
+            "input": 6,
+            "rejected": 3,
+            "accepted": 3,
+            "bytes": 1811,
+            "restarted": true,
+            "perOpenLocalRead": 1,
+            "off": true,
+            "realMusicFileMatches": 4,
+            "whenPhoneFirst": {
+              "selected": 12,
+              "calls": {},
+              "sameAfterRestart": true,
+              "playerPriorityRestored": true
+            },
+            "merge": [
+              {
+                "action": "Add and update",
+                "added": 1,
+                "updated": 1,
+                "after": 4,
+                "skipped": 3,
+                "selected": 12,
+                "savedMarker": "REVISED",
+                "noBluetoothLyricRequest": true,
+                "reopened": true
+              }
+            ],
+            "afterRestoringPriority": "original player recording"
+          }
+        }
+      },
+      "appleMusicIndividualChoice": {
+        "synthetic": true,
+        "sourcePausedMs": 33185,
+        "choices": 2,
+        "explicit": true,
+        "visibleMarkers": 13,
+        "marker": 9,
+        "afterProcessRestart": true,
+        "afterCollectionRemovedAndRestarted": true,
+        "lyricRequestsAtRestart": [
+          0,
+          0
+        ],
+        "originalMissRestored": true,
+        "asleep": true
+      },
+      "physicalMusic": {
+        "directories": 159,
+        "captures": 503,
+        "observations": 3250,
+        "playable": 3066,
+        "previewOnly": 26,
+        "folders": 158,
+        "fileImages": 3080,
+        "folderImages": 154,
+        "lyricHints": 1481,
+        "distinctThumbKeys": 119,
+        "verifiedPictures": 3234,
+        "icons": 16,
+        "repeatChecks": 1,
+        "display": {
+          "asleep": {
+            "directories": 159,
+            "rows": 3250
+          },
+          "lockedAwake": {
+            "directories": 0,
+            "rows": 0
+          },
+          "mixed": {
+            "directories": 0,
+            "rows": 0
+          }
+        },
+        "phoneBuild": 23,
+        "powerOnRepeat": {
+          "asleep": 76,
+          "lockedAwake": 0,
+          "states": 1
+        },
+        "repeatControls": 4
+      }
+    },
+    "24": {
+      "sha256": "7ab0ab93ba2678c8b5fb43cc0f1d9e43f7b52546bea3d21c014a487e32728300",
+      "originalSignerVerified": true,
+      "installedHashVerified": true,
+      "playerScreenOffDuringQueueAndPlayerSamples": true,
+      "appleQueue": {
+        "seen": 73,
+        "rankOne": 73,
+        "referenceImages": 16,
+        "maximumAbsoluteMeanError": 7.45,
+        "minimumRunnerUpGap": 14.263,
+        "rowStates": {
+          "screens": 10,
+          "rows": 73,
+          "enabled": 73,
+          "editable": 0,
+          "current": 1,
+          "asleep": true,
+          "unchanged": true
+        }
+      },
+      "mangoQueue": {
+        "seen": 35,
+        "matched": 35,
+        "oneAlbum": true,
+        "minimumCorrelation": 0.8005,
+        "rowStates": {
+          "screens": 5,
+          "rows": 35,
+          "enabled": 35,
+          "editable": 0,
+          "current": 1,
+          "asleep": true,
+          "unchanged": true
+        }
+      },
+      "playerCropSize": 270,
+      "playerCropsEqualAfterRestart": {
+        "apple": true,
+        "mango": true
+      },
+      "applePersonalLyricsFound": false,
+      "appleLibraryScreenRead": false,
+      "applePausedMs": 33185,
+      "mangoPausedMs": 46845,
+      "mangoVisibleTextMatches": [
+        4,
+        4
+      ],
+      "mangoObservedSelectedLabelsMs": [
+        [
+          32522,
+          44542
+        ],
+        [
+          32522,
+          44542
+        ]
+      ],
+      "subscriptionSeconds": 1.9,
+      "mangoRollover": {
+        "observedRows": [
+          21,
+          22,
+          23
+        ],
+        "connected": 31,
+        "linkSamples": 31,
+        "visibleSamples": 31,
+        "stable": 29,
+        "stableWithAtLeastTwoMatchingLines": 28,
+        "staleLyricHits": 0,
+        "loadingSamples": 1,
+        "distinctHighlightedTimesAfterChanges": [
+          9,
+          5
+        ],
+        "automaticGetLyricsCalls": 1,
+        "estimatedWhilePlaying": true,
+        "endedPaused": true,
+        "restoredRow": 21,
+        "restoredMs": 46717,
+        "deltaFromOriginalMs": -1409,
+        "boundarySamples": [
+          {
+            "row": 22,
+            "titleMatchesLaterSample": true,
+            "otherRows": [],
+            "seen": 5,
+            "checking": false,
+            "oldClock": false
+          },
+          {
+            "row": 23,
+            "titleMatchesLaterSample": false,
+            "otherRows": [],
+            "seen": 0,
+            "checking": true,
+            "oldClock": false
+          }
+        ],
+        "stableOldWords": 0,
+        "autoReopenPrompt": false,
+        "whilePlaying": {
+          "21": {
+            "samples": 2,
+            "firstSecond": 52,
+            "lastSecond": 57,
+            "rawMs": [
+              47464
+            ],
+            "loadingSeconds": []
+          },
+          "22": {
+            "samples": 21,
+            "firstSecond": 8,
+            "lastSecond": 113,
+            "rawMs": [
+              141
+            ],
+            "loadingSeconds": []
+          },
+          "23": {
+            "samples": 6,
+            "firstSecond": 5,
+            "lastSecond": 35,
+            "rawMs": [
+              181
+            ],
+            "loadingSeconds": [
+              5
+            ]
+          }
+        },
+        "afterPause": {
+          "elapsed": 36,
+          "reportedMs": 36397,
+          "selectedMs": [
+            33577
+          ]
+        },
+        "positionChangeThisPassMs": -128
+      },
+      "localChecks": {
+        "analysis": "clean",
+        "flutterSdk": "3.41.4",
+        "selectedFlutter": 2045,
+        "coveredFiles": 47,
+        "volumeExcluded": true,
+        "readerAndPresentationReruns": [
+          541,
+          4
+        ],
+        "python": 137
+      },
+      "offlineEmulatorChecks": {
+        "scope": "Android 15 pair, synthetic releases, no default network",
+        "bt": true,
+        "api": 35,
+        "activeDefaultNetwork": false,
+        "fixtureRemoved": true,
+        "host": "3b6fd1afdbc449cc8796cceb8fdf0bdf6f6f5e41833faa72e0a7860b1ad675d5",
+        "release": "7ab0ab93ba2678c8b5fb43cc0f1d9e43f7b52546bea3d21c014a487e32728300",
+        "apple": {
+          "personalPictureRetained": true,
+          "headerMatched": true,
+          "providerPriorityRestored": true,
+          "keptToSourceMeanChannelDifference": 0.3122,
+          "clearedAfterRemoval": true,
+          "otherTrackBlank": true,
+          "syntheticTracks": 5,
+          "samples": 29,
+          "visibleCorrectMarkers": 20,
+          "missingFileCleared": 9,
+          "selectedMarker": 18,
+          "noSelectedMarkerAtTransition": 2,
+          "wrongTrackMarkers": 0,
+          "manualReopen": 0
+        },
+        "mango": {
+          "personalPictureRetained": true,
+          "headerMatched": true,
+          "providerPriorityRestored": true,
+          "keptToSourceMeanChannelDifference": 0.3122,
+          "clearedAfterRemoval": true,
+          "otherTrackBlank": true,
+          "syntheticTracks": 5,
+          "samples": 31,
+          "visibleCorrectMarkers": 24,
+          "missingFileCleared": 7,
+          "selectedMarker": 22,
+          "noSelectedMarkerAtTransition": 2,
+          "wrongTrackMarkers": 0,
+          "manualReopen": 0
+        }
+      },
+      "standalone": {
+        "apple": {
+          "generatedInputs": 6,
+          "duplicatesExcluded": 2,
+          "incompleteExcluded": 1,
+          "reviewedAndImported": 3,
+          "syntheticFileBytes": 4956,
+          "directReader": true,
+          "phoneFirstCue": 9,
+          "phoneFirstReads": 0,
+          "sameAfterBothRestarts": true,
+          "defaultOrderRestored": true,
+          "collectionRemoved": true,
+          "sessionsUnchanged": true,
+          "screenOff": true,
+          "cueAfterImport": 9,
+          "durationMs": 253031,
+          "extraLyricReads": 0,
+          "originalMissRestored": true
+        },
+        "mango": {
+          "generatedInputs": 6,
+          "duplicatesExcluded": 2,
+          "incompleteExcluded": 1,
+          "reviewedAndImported": 3,
+          "syntheticFileBytes": 1730,
+          "directReader": false,
+          "phoneFirstCue": 12,
+          "phoneFirstReads": 0,
+          "sameAfterBothRestarts": true,
+          "defaultOrderRestored": true,
+          "collectionRemoved": true,
+          "sessionsUnchanged": true,
+          "screenOff": true,
+          "initialActualPlayerLines": 4
+        }
+      },
+      "keptPicture": {
+        "apple": {
+          "kept": true,
+          "originalPictureRetained": true,
+          "sameAfterRestart": true,
+          "removed": true,
+          "mediaUnchanged": true,
+          "screenOff": true,
+          "localActionsQueued": 0
+        },
+        "mango": {
+          "kept": true,
+          "originalPictureRetained": true,
+          "sameAfterRestart": true,
+          "removed": true,
+          "mediaUnchanged": true,
+          "screenOff": true,
+          "localActionsQueued": 0
+        }
+      },
+      "personalCoverCheck": {
+        "syntheticImage": true,
+        "blankFolder": 1,
+        "blankSongs": 4,
+        "twoCaptures": true,
+        "firstMatch": 0.9779,
+        "sameAfterRestart": true,
+        "childrenMinCorrelation": 0.9604,
+        "restoredIcons": 5,
+        "downloadRemoved": true,
+        "mediaUnchanged": true
+      },
+      "sharedFilesUnchanged": 4585,
+      "lyricDigestsUnchanged": 1481
+    },
+    "25": {
+      "sha256": "49b0ce7669322fbcf15252e033bd114304ef61dc3508eaa8c85e1993d45e5a11",
+      "originalSignerVerified": true,
+      "installedHashVerified": true,
+      "playerScreenOffDuringQueueAndPlayerSamples": true,
+      "appleQueue": {
+        "seen": 73,
+        "rankOne": 73,
+        "referenceImages": 16,
+        "maximumAbsoluteMeanError": 7.45,
+        "minimumRunnerUpGap": 14.257,
+        "rowStates": {
+          "screens": 10,
+          "rows": 73,
+          "enabled": 73,
+          "editable": 0,
+          "current": 1,
+          "asleep": true,
+          "unchanged": true
+        }
+      },
+      "mangoQueue": {
+        "seen": 35,
+        "matched": 35,
+        "oneAlbum": true,
+        "minimumCorrelation": 0.7989,
+        "rowStates": {
+          "screens": 5,
+          "rows": 35,
+          "enabled": 35,
+          "editable": 0,
+          "current": 1,
+          "asleep": true,
+          "unchanged": true
+        }
+      },
+      "playerCropSize": 270,
+      "playerCropsEqualAfterRestart": {
+        "apple": true,
+        "mango": true
+      },
+      "applePersonalLyricsFound": false,
+      "appleLibraryScreenRead": false,
+      "applePausedMs": 33185,
+      "mangoPausedMs": 46717,
+      "mangoVisibleTextMatches": [
+        4,
+        4
+      ],
+      "mangoObservedSelectedLabelsMs": [
+        [
+          32522,
+          44542
+        ],
+        [
+          32522,
+          44542
+        ]
+      ],
+      "subscriptionSeconds": 1.9,
+      "localChecks": {
+        "analysis": "clean",
+        "flutterSdk": "3.41.4",
+        "selectedFlutter": 2057,
+        "coveredFiles": 47,
+        "volumeExcluded": true,
+        "readerAndPresentationReruns": [
+          553,
+          4
+        ]
+      },
+      "standalone": {
+        "apple": {
+          "generatedInputs": 6,
+          "duplicatesExcluded": 2,
+          "incompleteExcluded": 1,
+          "reviewedAndImported": 3,
+          "syntheticFileBytes": 4956,
+          "directReader": true,
+          "phoneFirstCue": 9,
+          "phoneFirstReads": 0,
+          "sameAfterBothRestarts": true,
+          "defaultOrderRestored": true,
+          "collectionRemoved": true,
+          "sessionsUnchanged": true,
+          "screenOff": true,
+          "cueAfterImport": 9,
+          "durationMs": 253031,
+          "extraLyricReads": 0,
+          "originalMissRestored": true
+        },
+        "mango": {
+          "generatedInputs": 6,
+          "duplicatesExcluded": 2,
+          "incompleteExcluded": 1,
+          "reviewedAndImported": 3,
+          "syntheticFileBytes": 1730,
+          "directReader": false,
+          "phoneFirstCue": 12,
+          "phoneFirstReads": 0,
+          "sameAfterBothRestarts": true,
+          "defaultOrderRestored": true,
+          "collectionRemoved": true,
+          "sessionsUnchanged": true,
+          "screenOff": true,
+          "initialActualPlayerLines": 4
+        }
+      },
+      "mangoComparison": {
+        "trials": 3,
+        "playerTimedLines": 13,
+        "phoneGeneratedTimedLines": 15,
+        "previewCue": 12,
+        "originalLinesMatchedAfter": 4,
+        "wrongLines": 0,
+        "bleCalls": 0
+      },
+      "appleChoiceComparison": {
+        "synthetic": true,
+        "manualAlternatives": 2,
+        "generatedSavedLines": 78,
+        "generatedPhoneLines": 64,
+        "cue": 9,
+        "restoredLines": 13,
+        "wrongLines": 0,
+        "comparisonBleCalls": 0,
+        "retainedOnRestart": true,
+        "retainedAfterRemovingCollectionAndRestart": true,
+        "initialMissRestoredAfterRemovingChoice": true,
+        "sessionsUnchanged": true,
+        "screenOff": true
+      },
+      "localMusicTagCheck": {
+        "flac": 1009,
+        "wav": 799,
+        "m4a": 26,
+        "commentValues": 328,
+        "recognizedLyrics": 0,
+        "personalFilesTransferred": 0
+      },
+      "mangoRollover": {
+        "observedRows": [
+          21,
+          22,
+          23
+        ],
+        "connected": 31,
+        "linkSamples": 31,
+        "visibleSamples": 31,
+        "stable": 30,
+        "stableWithAtLeastTwoMatchingLines": 30,
+        "staleLyricHits": 0,
+        "loadingSamples": 1,
+        "distinctHighlightedTimesAfterChanges": [
+          9,
+          5
+        ],
+        "automaticGetLyricsCalls": 1,
+        "estimatedWhilePlaying": true,
+        "endedPaused": true,
+        "restoredRow": 21,
+        "restoredMs": 46685,
+        "deltaFromOriginalMs": -1441,
+        "boundarySamples": [
+          {
+            "row": 23,
+            "titleMatchesLaterSample": true,
+            "otherRows": [],
+            "seen": 0,
+            "checking": false,
+            "oldClock": false
+          }
+        ],
+        "whilePlaying": {
+          "21": {
+            "samples": 2,
+            "firstSecond": 53,
+            "lastSecond": 59,
+            "rawMs": [
+              47254
+            ],
+            "loadingSeconds": []
+          },
+          "22": {
+            "samples": 22,
+            "firstSecond": 4,
+            "lastSecond": 114,
+            "rawMs": [
+              102
+            ],
+            "loadingSeconds": []
+          },
+          "23": {
+            "samples": 6,
+            "firstSecond": 8,
+            "lastSecond": 37,
+            "rawMs": [
+              134
+            ],
+            "loadingSeconds": []
+          }
+        },
+        "afterPause": {
+          "elapsed": 38,
+          "reportedMs": 38446,
+          "selectedMs": [
+            37061
+          ]
+        },
+        "positionChangeThisPassMs": -32
+      },
+      "sharedFilesUnchanged": 4585,
+      "lyricDigestsUnchanged": 1481,
+      "directWavReplay": {
+        "softwareOnly": true,
+        "recordedFileNamesAndDurations": true,
+        "simulatedMangoSelection": true,
+        "phoneWidgetChecks": [
+          "iOS",
+          "Android"
+        ],
+        "unsafeOrStaleRejections": 165,
+        "missingNamesRejected": 6,
+        "titleConflictsUnbound": 2,
+        "variants": 33,
+        "untaggedExisting": 9,
+        "untaggedMissing": 3,
+        "boundNamesMatched": 27
+      },
+      "privateReport": {
+        "rows": 3066,
+        "filters": 32,
+        "shortcuts": 6,
+        "perViewportChecks": 41,
+        "viewportsCssPixels": [
+          1284,
+          484
+        ]
+      }
+    }
+  },
+  "offlineEmulators": {
+    "phoneSha256": "4005b1313eaf621c306b51627d74c696dcd9d85869b8cdae84b2f1c09a1c4e66",
+    "labSha256": "b4c1171e3c254a8113cac1fdf4be3ccc2ddd9f88f39c99cd7f9da5b7152df7ae",
+    "views": {
+      "sets-cold": {
+        "frames": 1,
+        "testedPages": 1,
+        "jpegTransfers": 4,
+        "references": 4,
+        "rows": 4,
+        "wrong": 0,
+        "maxError": 2.165,
+        "minGap": 28.596,
+        "minCorrelation": 0.98723
+      },
+      "sets-omit": {
+        "frames": 1,
+        "testedPages": 1,
+        "jpegTransfers": 0,
+        "references": 110,
+        "rows": 4,
+        "wrong": 0,
+        "maxError": 2.165,
+        "minGap": 6.322,
+        "minCorrelation": 0.98723
+      },
+      "playlist-cold": {
+        "frames": 26,
+        "testedPages": 13,
+        "jpegTransfers": 106,
+        "references": 110,
+        "rows": 106,
+        "wrong": 0,
+        "maxError": 4.724,
+        "minGap": 6.366,
+        "minCorrelation": 0.95922
+      },
+      "playlist-omit": {
+        "frames": 26,
+        "testedPages": 13,
+        "jpegTransfers": 0,
+        "references": 110,
+        "rows": 106,
+        "wrong": 0,
+        "maxError": 4.724,
+        "minGap": 6.366,
+        "minCorrelation": 0.95922
+      },
+      "songs-cold": {
+        "frames": 24,
+        "testedPages": 13,
+        "jpegTransfers": 10,
+        "references": 110,
+        "rows": 106,
+        "wrong": 0,
+        "maxError": 5.058,
+        "minGap": 6.287,
+        "minCorrelation": 0.95226
+      },
+      "songs-omit": {
+        "frames": 25,
+        "testedPages": 13,
+        "jpegTransfers": 0,
+        "references": 110,
+        "rows": 106,
+        "wrong": 0,
+        "maxError": 4.118,
+        "minGap": 6.44,
+        "minCorrelation": 0.97483
+      }
+    },
+    "scope": "Two offline Android 15 emulators. Remote release APK and synthetic BLE host. No physical or Apple services.",
+    "changes": {
+      "list-stale": {
+        "reorderedPlaceholders": 4,
+        "wrongCovers": 0
+      },
+      "songs-stale": {
+        "reorderedPlaceholders": 8,
+        "wrongCovers": 0
+      },
+      "freshImage": {
+        "song": 1,
+        "validIncludingNeighbors": 8,
+        "rank": 1,
+        "correlation": 0.99646
+      }
+    },
+    "syntheticClock": {
+      "apple": {
+        "sequence": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "samples": 32,
+        "missingThird": 10,
+        "wrongTextInFrame": 0,
+        "reopenPrompts": 0,
+        "highlightedCueCounts": [
+          4,
+          4,
+          0,
+          6,
+          3
+        ],
+        "framesWithLines": [
+          4,
+          5,
+          0,
+          6,
+          7
+        ]
+      },
+      "mango": {
+        "sequence": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "samples": 31,
+        "missingThird": 7,
+        "wrongTextInFrame": 0,
+        "reopenPrompts": 0,
+        "highlightedCueCounts": [
+          4,
+          6,
+          0,
+          6,
+          4
+        ],
+        "framesWithLines": [
+          4,
+          6,
+          0,
+          7,
+          7
+        ]
+      }
+    }
+  },
+  "localAvailability": {
+    "asOf": "2026-12-28 HKT",
+    "personalFilesTransferred": 0,
+    "existingOnPlayer": 1481,
+    "additionalDistinctPcFiles": 607,
+    "additionalRecordingCopies": 1,
+    "noVerifiedFile": 977,
+    "existingPairCheck": {
+      "recordingLabels": "exact metadata and duration",
+      "fileHashesChecked": 1481,
+      "screenOff": true,
+      "pairs": 1050,
+      "same": 12,
+      "sameBytes": 12,
+      "beyondDuration": 0,
+      "playerShort": 18,
+      "pcShort": 17,
+      "playerShortPCNotShort": 1,
+      "pcMoreLines": 594,
+      "pcAdditionalLines": 215,
+      "differentWords": 66,
+      "timingOnly": 138,
+      "formatOrRests": 25,
+      "timedPlayerLines": 50194,
+      "timedPcLines": 57228,
+      "moreOnPc": 809,
+      "fewerOnPc": 0
+    },
+    "phoneCollection": {
+      "counts": {
+        "LRC files": 1691,
+        "unreadable or incomplete tags": 3,
+        "short files requiring review": 43,
+        "filename and title disagree": 4,
+        "ready for phone validation": 1641,
+        "legacy WAV aliases": 84
+      },
+      "metadata": {
+        "pc-exact": 553,
+        "omitted-short": 25,
+        "dx-exact": 1033,
+        "different-02": 23,
+        "no-pc-tags": 3,
+        "mismatch": 2,
+        "different-3": 1
+      },
+      "app": {
+        "bothSourceFormats": true,
+        "accepted": 1725,
+        "skipped": 0
+      },
+      "bytes": 5901034,
+      "availability": {
+        "ready": 553,
+        "short": 25,
+        "version": 23,
+        "tags": 3,
+        "mismatch": 2,
+        "time": 1
+      },
+      "usb": {
+        "scope": "physical FLAC metadata",
+        "counts": {
+          "LRC files": 1691,
+          "unreadable or incomplete tags": 3,
+          "short files requiring review": 43,
+          "filename and title disagree": 4,
+          "ready for phone validation": 1641,
+          "legacy WAV aliases": 84,
+          "verified player FLAC aliases": 24
+        },
+        "streamReads": {
+          "list": 2,
+          "stream": 1702,
+          "meta": 300
+        },
+        "dart": {
+          "bothSourceFormats": true,
+          "accepted": 1749,
+          "skipped": 0
+        },
+        "recordingMatches": 24,
+        "retitledMatches": 23,
+        "additionalCopies": 1,
+        "rejectedOtherTitles": 4,
+        "extraQueueTitleCandidates": 1,
+        "inputBytes": 6046803,
+        "pcCandidateResults": {
+          "matched": 576,
+          "short": 25,
+          "tags": 3,
+          "mismatch": 2,
+          "time": 1
+        },
+        "unchanged": true,
+        "screenOff": true
+      }
+    },
+    "appleTitles": {
+      "appleQueueRows": 73,
+      "distinctQueueTitles": 72,
+      "sameTitleOrStem": 17,
+      "sameTitle": 17,
+      "severalPossibleTitleMatches": 13,
+      "matchingRows": 17,
+      "strictMatches": 0,
+      "localRowsByTitleOnly": 84,
+      "localRowsWithPlayerLrc": 25,
+      "localRowsWithNewPcFile": 42,
+      "positionsWithTitleOverlap": 17
+    },
+    "candidateFileParsing": {
+      "total": 607,
+      "kotlinRejected": 0,
+      "dartRejected": 0,
+      "synced": 607,
+      "plain": 0,
+      "cacheRoundTrip": 607,
+      "maxBytes": 25822,
+      "maxWireDart": 26561
+    },
+    "markerOnly": {
+      "count": 3066,
+      "collectionSize": 1749,
+      "synthetic": true,
+      "checks": {
+        "mangoFormat": {
+          "automatic": 1610,
+          "auto-pc": 576,
+          "manualVersions": 388,
+          "missing": 855,
+          "auto-other": 1,
+          "manualTitle": 200,
+          "auto-existing": 1033,
+          "incomplete": 13,
+          "manualSelected": 17
+        },
+        "appleFormat": {
+          "automatic": 1616,
+          "auto-pc": 577,
+          "manualVersions": 382,
+          "missing": 855,
+          "auto-other": 1,
+          "manualTitle": 200,
+          "auto-existing": 1038,
+          "incomplete": 13,
+          "manualSelected": 17
+        }
+      },
+      "ms": 21773
+    }
+  },
+  "physicalRecordingComparison": {
+    "proof": "Public FLAC STREAMINFO or on-player PCM checksum and sample format. Metadata comparison only.",
+    "sameSourceCount": 1657,
+    "rows": 1658,
+    "playerFiles": {
+      ".flac": 979,
+      ".wav": 679
+    },
+    "pcFiles": {
+      ".flac": 955,
+      ".wav": 702
+    },
+    "counts": {
+      "both": 1050,
+      "new": 607,
+      "copy": 1
+    },
+    "stableFileStats": true,
+    "unchanged": true,
+    "displayOff": true,
+    "moreOnPCAtSignatureCheck": 809,
+    "moreOnPC": 809
+  },
+  "offlineFiles28Dec": {
+    "phone": {
+      "bothSourceFormats": true,
+      "accepted": 1772,
+      "skipped": 0,
+      "elapsedMs": 903
+    },
+    "available": {
+      "eligible": 600,
+      "short": 26,
+      "mismatch": 2,
+      "time": 1,
+      "repeated": 1,
+      "tags": 3
+    },
+    "counts": {
+      "LRC files": 1691,
+      "unreadable or incomplete tags": 3,
+      "short files requiring review": 43,
+      "filename and title disagree": 4,
+      "repeated text requiring review": 1,
+      "ready for phone validation": 1640,
+      "legacy WAV aliases": 84,
+      "verified player FLAC aliases": 24,
+      "verified concert boundary aliases": 24
+    },
+    "privateBytes": 6125588,
+    "checkedCopies": 25,
+    "shiftsFrames": {
+      "0": 19,
+      "48": 5,
+      "-96": 1
+    },
+    "clockHz": 48000,
+    "usbHeadersRead": 1702,
+    "metadataRanges": 556,
+    "usbLists": 2,
+    "elapsed": 326,
+    "screenOff": true,
+    "unchanged": true,
+    "desktopMarkers": {
+      "count": 3066,
+      "collectionSize": 1772,
+      "synthetic": true,
+      "checks": {
+        "mangoFormat": {
+          "automatic": 1633,
+          "auto-pc": 575,
+          "manualVersions": 372,
+          "missing": 853,
+          "auto-other": 25,
+          "manualTitle": 195,
+          "auto-existing": 1033,
+          "incomplete": 13,
+          "manualSelected": 17
+        },
+        "appleFormat": {
+          "automatic": 1639,
+          "auto-pc": 576,
+          "manualVersions": 366,
+          "missing": 853,
+          "auto-other": 25,
+          "manualTitle": 195,
+          "auto-existing": 1038,
+          "incomplete": 13,
+          "manualSelected": 17
+        }
+      },
+      "ms": 25014
+    },
+    "existingPairsAdded": {
+      "fileHashesChecked": 1481,
+      "screenOff": true,
+      "pairs": 8,
+      "pcAdditionalLines": 2,
+      "sameBytes": 0,
+      "beyondDuration": 0,
+      "playerShort": 0,
+      "pcShort": 0,
+      "playerShortPCNotShort": 0,
+      "pcMoreLines": 5,
+      "timingOnly": 1
+    },
+    "publicFields": {
+      "withoutLrc": 952,
+      "initialFields": {
+        "flac": 891,
+        "wav": 61
+      },
+      "reviewed": {
+        ".wav": 61,
+        ".flac": 7
+      },
+      "standardLyricTags": 0,
+      "observedFields": {
+        "COMMENT": 7,
+        "ICMT": 6,
+        "COMM": 6,
+        "TXXX": 6
+      },
+      "findings": {},
+      "maxima": {
+        "flac COMMENT": 45,
+        "INFO ICMT": 44,
+        "ID3 COMM": 48,
+        "ID3 TXXX": 23
+      },
+      "screenOff": true,
+      "unchanged": true
+    },
+    "timedInputs": {
+      "total": 632,
+      "kotlinRejected": 0,
+      "dartRejected": 0,
+      "synced": 632,
+      "plain": 0,
+      "cacheRoundTrip": 632,
+      "maxBytes": 25822,
+      "maxWireDart": 26561
+    },
+    "placementReplay": {
+      "whole": {
+        "tests": 4228,
+        "matched": {
+          "apple": {
+            "pc": 601,
+            "copy": 1,
+            "dx": 1470,
+            "cuts": 25
+          },
+          "mango": {
+            "pc": 601,
+            "copy": 1,
+            "dx": 1470,
+            "cuts": 25
+          }
+        },
+        "wrong": 0
+      },
+      "standard": {
+        "tests": 4162,
+        "matched": {
+          "apple": {
+            "pc": 574,
+            "copy": 1,
+            "dx": 1470,
+            "cuts": 24
+          },
+          "mango": {
+            "pc": 574,
+            "copy": 1,
+            "dx": 1470,
+            "cuts": 24
+          }
+        },
+        "wrong": 0
+      }
+    },
+    "collectionUpdate": {
+      "markerReplay": true,
+      "ms": 24795,
+      "checks": {
+        "mangoFormat": {
+          "baseline": 1724,
+          "added": 48,
+          "firstKept": 55,
+          "updatedLater": 55,
+          "after": 1772,
+          "verifiedMarkers": 3544,
+          "preferenceRetained": true,
+          "rejectedStalePlan": true,
+          "noFurtherChanges": true
+        },
+        "appleFormat": {
+          "baseline": 1724,
+          "added": 48,
+          "firstKept": 55,
+          "updatedLater": 55,
+          "after": 1772,
+          "verifiedMarkers": 3544,
+          "preferenceRetained": true,
+          "rejectedStalePlan": true,
+          "noFurtherChanges": true
+        }
+      }
+    },
+    "totals": {
+      "playable": 3066,
+      "existingLrc": 1481,
+      "newMatchesBeforeValidation": 633,
+      "uniquePcFiles": 632,
+      "unavailable": 952,
+      "transferred": 0,
+      "review": 33,
+      "eligible": 600,
+      "default": 552,
+      "playerLabels": 24,
+      "concertLabels": 24
+    },
+    "existingOnBoth": {
+      "pairs": 1058,
+      "extraLinesOnPc": 816,
+      "timing": 139,
+      "differentWords": 66,
+      "other": 25,
+      "identical": 12,
+      "pcLines": 57728,
+      "dxLines": 50650
+    }
+  }
+}

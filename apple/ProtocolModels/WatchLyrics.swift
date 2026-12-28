@@ -249,6 +249,16 @@ struct WatchPlaybackTime {
         return !reading.stale && rate > 0 && abs(position - atReceipt) > 1_500
     }
 
+    /// An ordinary Mango position can belong to the previous song. Use a
+    /// projection only on a checked resume, rollover or visible correction.
+    static func mangoEstimate(state: [String: Any], ageMs: Int64?) -> Self? {
+        guard let flag = state["mangoPositionEstimate"] as? NSNumber, isBoolean(flag), flag.boolValue,
+              MangoTimerReading.activeKey(state) != nil,
+              let time = Self(state: state, ageMs: ageMs), time.rate == 1,
+              time.position < Double(time.duration) else { return nil }
+        return time
+    }
+
     static func mangoLabel(state: [String: Any], reading: MangoTimerReading?) -> String {
         if state["playbackState"] as? Int == 2,
            let paused = Self(state: state, ageMs: 0), paused.rate == 0 {
@@ -352,6 +362,23 @@ struct WatchLyrics: Equatable {
         guard let value = value as? NSNumber, !isBoolean(value), let n = Int(exactly: value),
               (0...86_400_000).contains(n) else { return nil }
         return n
+    }
+
+    /// The last verse may outlive playback while the next state is in flight.
+    /// End a reader display only on its own checked clock. A repeated capped
+    /// position may preserve a wait but can never create one on attachment.
+    func remainingMs(state: [String: Any], ageMs: Int64?, waiting: Bool, observedMango: Bool) -> Int? {
+        guard matches(state), Self.clockKey(state) != nil,
+              let start = Self.number(state["position"]),
+              let clock = WatchPlaybackTime(state: state, ageMs: ageMs), clock.rate == 1 else { return nil }
+        let mango = state["source"] as? String == "com.ibasso.music"
+        if mango, observedMango { return nil }
+        if start == clock.duration { return waiting ? 0 : nil }
+        if mango {
+            guard let flag = state["mangoPositionEstimate"] as? NSNumber, isBoolean(flag), flag.boolValue,
+                  MangoTimerReading.activeKey(state) != nil else { return nil }
+        }
+        return clock.wait(until: clock.duration) ?? 0
     }
 
     struct Cue: Equatable {

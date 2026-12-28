@@ -18,6 +18,45 @@ class MangoPlaybackClockTest {
         clock.playback(tail, b, start + 160)
     }
 
+    @Test fun aConfirmedResumeAllowsAnEstimateUntilAnotherPlaybackObservation() {
+        val paused = Tick(a.item, 48_126, start - 3_600_000L)
+        val resumed = Tick(a.item, 48_518, start)
+        clock.pause(a, paused, start - 1000)
+        clock.playback(resumed, a, start + 138)
+        assertEquals(PlaybackPosition(48_656L, 1.0), clock.estimate(a, resumed, start + 138))
+        val projection = Tick(a.item, 50_518L, start + 2000)
+        assertEquals(PlaybackPosition(50_694L, 1.0), clock.estimate(a, projection, start + 2176))
+        assertNull(clock.estimate(a, projection.copy(position = 50_519), start + 2176))
+        assertNull(clock.estimate(a.copy(epoch = "other"), projection, start + 2176))
+        val changed = projection.copy(position = 99_000)
+        clock.playback(changed, a, start + 2200)
+        assertNull(clock.estimate(a, changed, start + 2300))
+        clock.pause(a, paused, start + 3000)
+        assertNull(clock.estimate(a, resumed, start + 3000))
+    }
+
+    @Test fun resumeDoesNotTrustAnUnconfirmedMidSongPositionOrSeek() {
+        val paused = Tick(a.item, 48_126, start - 3000)
+        val resumed = Tick(a.item, 48_518, start)
+        for (bad in listOf(null, a.copy(epoch = "new"), a.copy(number = 4),
+            a.copy(album = "Other"), a.copy(artist = ""), a.copy(item = 3), a.copy(duration = 0))) {
+            clock.pause(bad, paused, start)
+            clock.playback(resumed, a, start + 1)
+            assertNull(clock.estimate(a, resumed, start + 2))
+        }
+        for (bad in listOf(resumed.copy(position = 47_125), resumed.copy(position = 49_627),
+            resumed.copy(position = a.duration), resumed.copy(updatedAt = paused.updatedAt),
+            resumed.copy(updatedAt = start - 1501))) {
+            clock.pause(a, paused, start)
+            clock.playback(bad, a, start)
+            assertNull(clock.estimate(a, bad, start))
+        }
+        clock.pause(a, paused, start)
+        clock.playback(null, null, start)
+        clock.playback(resumed, a, start)
+        assertNull(clock.estimate(a, resumed, start))
+    }
+
     @Test fun onlyExactAndroidProjectionsKeepTheOriginalCallbackForDelivery() {
         val first = Tick(a.item, 30_604, start)
         clock.playback(first, a, start)
@@ -41,6 +80,49 @@ class MangoPlaybackClockTest {
         assertEquals(later, clock.observation(a, fresh, start + 2_800))
         clock.playback(null, null, now)
         assertEquals(fresh, clock.observation(a, fresh, start + 2_800))
+    }
+
+    @Test fun aVerifiedSleepingResumeCanContinueAtZeroThroughANaturalTransition() {
+        val before = a.copy(item = 22, duration = 118_000)
+        val next = b.copy(item = 23, duration = 65_000)
+        val paused = Tick(22, 63_068, start - 68_000)
+        val playing = Tick(22, 63_494, start - 54_506)
+        fun resume() {
+            clock.pause(before, paused, playing.updatedAt)
+            clock.playback(playing, before, playing.updatedAt + 176)
+        }
+        val zero = Tick(23, 0, start)
+        resume()
+        clock.playback(zero, before.copy(item = 23), start + 90)
+        assertNull(clock.estimate(next, zero, start + 95))
+        clock.metadata(next, start + 126)
+        assertEquals(PlaybackPosition(12_345, 1.0),
+            clock.estimate(next, Tick(23, 12_300, start + 12_300), start + 12_345))
+        assertNull(clock.estimate(next, Tick(23, 12_301, start + 12_300), start + 12_345))
+        for ((song, tick, delay) in listOf(
+            Triple(next, zero.copy(position = 1), 150L),
+            Triple(next, zero.copy(updatedAt = start - 3_000), 100L),
+            Triple(next, zero, 1_501L),
+            Triple(next.copy(epoch = "other"), zero, 100L),
+            Triple(next.copy(item = 24), zero.copy(item = 24), 100L))) {
+            resume()
+            clock.playback(tick, song, tick.updatedAt + delay)
+            assertNull(clock.estimate(song, tick, start + 2_000))
+        }
+        change()
+        val newSong = Tick(7, 0, start + b.duration)
+        clock.playback(newSong, c, newSong.updatedAt + 5)
+        assertEquals(PlaybackPosition(95, 1.0), clock.estimate(c, newSong, newSong.updatedAt + 95))
+    }
+
+    @Test fun contradictoryVisibleSecondsRevokeAValidatedBoundaryUntilNewEvidenceArrives() {
+        change()
+        clock.visibleTime(key(b), 54_000, start + 12_000)
+        assertNull(clock.estimate(b, tail, start + 12_100))
+        clock.visibleTime(key(b), 55_000, start + 13_000)
+        assertEquals(PlaybackPosition(55_250, 1.0), clock.estimate(b, tail, start + 13_250))
+        clock.visibleTime(key(b), 0, start + 13_750)
+        assertNull(clock.estimate(b, tail, start + 13_800))
     }
 
     @Test fun rolloverAndPendingMetadataKeepTheirOwnObservationIdentities() {

@@ -1,7 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' show min, max;
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
+
+part 'cover_links.dart';
+part 'personal_previews.dart';
 
 /// Only small, verified JPEGs. The cache contains no titles, commands, URIs,
 /// raw Bluetooth identifiers, directory paths or transcripts. Native bridges
@@ -9,14 +14,16 @@ import 'package:crypto/crypto.dart';
 class CoverStore {
   CoverStore(this.directory, {this.previousDirectory, this.limit = imageLimit})
     : assert(limit > 0);
-  static const imageLimit = 512;
+  static const imageLimit = 1024;
   final Future<String?> Function() directory;
   final Future<String?> Function()? previousDirectory;
   final int limit;
   // A filtered result, All songs and multiple playlists can show one JPEG.
   // Bound the distinct scoped images and the row files separately. Keeping
   // the old file format preserves existing previews and isolates corruption.
-  int get _rowLimit => limit * 4;
+  // Leave the original 2,048 JPEG file ceiling in place. Local artwork
+  // uses one slot per hash, so it can coexist with a large Apple library.
+  int get _rowLimit => max(limit, min(limit * 4, 2048));
   static final _scope = RegExp(r'^[a-f0-9]{32}$');
   static final _hash = RegExp(r'^[a-f0-9]{64}$');
   static final _name = RegExp(
@@ -27,15 +34,53 @@ class CoverStore {
   final _images = <(String, String), Set<String>>{};
   Directory? _disk;
   Future<void>? _started;
+  bool _restoring = false;
+  final _pendingReferences = <String, String>{};
+  final _pendingLinks = <String, String>{};
+  final _links = _CoverLinks();
+  final _personal = _PersonalPreviews();
+  int _linkTicket = 0;
+  bool _savingLinks = false;
   Future<void> _writes = Future.value();
   int _generation = 0;
   int get length => _items.length;
+  int get personalCount => _personal.length;
+  static const personalLimit = _PersonalPreviews.limit;
+  bool get hasCovers => length > 0 || personalCount > 0;
+
+  // Pictures chosen in Files cannot become provider hints, byte sources
+  // for GET_ARTWORK or references for another row with the same title.
+  Uint8List? personal(String id) => _personal.lookup(id);
+
+  bool personalForSongs(String id) => _personal.forSongs(id);
+
+  Future<bool> setPersonal(
+    String id,
+    Uint8List? png,
+    bool Function() current, {
+    bool forSongs = false,
+  }) {
+    final generation = _generation;
+    final ready = start();
+    final result = _writes.then((_) async {
+      await ready;
+      final dir = _disk;
+      bool active() => generation == _generation && current();
+      if (dir == null || !active()) return false;
+      return _personal.update(dir, id, png, active, forSongs: forSongs);
+    });
+    _writes = result.then<void>((_) {}, onError: (Object _) {});
+    // A personal image may be the first and only picture on this player.
+    // Keep the verified view (including conflicts) across a cold restart.
+    if (png != null) _saveViews();
+    return result;
+  }
 
   // Count distinct JPEGs, not rows. A thumbnail and a larger detail preview
   // can differ, and a failed write only leaves the image in this process.
   final _onDisk = <String>{};
   int get savedCount => _onDisk.map((id) => _items[id]!.hash).toSet().length;
-  bool get hasTemporary => _onDisk.length < _items.length;
+  bool get hasTemporary => _onDisk.length < _items.length || _links.dirty;
 
   // Only called with a checked scope-slot ID. Recency follows verified
   // source references, never widget rebuilds or speculative cache lookups.
@@ -119,7 +164,7 @@ class CoverStore {
   String detailSlot(String scope, String slot, String thumbnailKey) {
     if (!_scope.hasMatch(scope) || !_hash.hasMatch(slot)) return '';
     final key = thumbnailKey.isEmpty
-        ? _items['$scope-$slot']?.hash ?? ''
+        ? _slotHash(scope, slot) ?? ''
         : thumbnailKey;
     if (key.isNotEmpty && !_hash.hasMatch(key)) return '';
     return sha256.convert(utf8.encode('detail:$slot:$key')).toString();
@@ -128,17 +173,273 @@ class CoverStore {
   Uint8List? lookup(String scope, String key, {String slot = ''}) {
     if (!_scope.hasMatch(scope)) return null;
     if (key.isEmpty) {
-      return _hash.hasMatch(slot) ? _items['$scope-$slot']?.bytes : null;
+      if (!_hash.hasMatch(slot)) return null;
+      final saved = _slotHash(scope, slot);
+      return saved == null || saved.isEmpty ? null : lookup(scope, saved);
     }
     if (!_hash.hasMatch(key)) return null;
     final rows = _images[(scope, key)];
     return rows == null ? null : _items[rows.first]!.bytes;
   }
 
+  String? _slotHash(String scope, String slot) =>
+      _links.lookup(scope, slot) ?? _items['$scope-$slot']?.hash;
+
+  // A verified row may share its picture with thousands of recordings.
+  // Persist the JPEG once, then store only a scoped slot-to-image proof.
+  // Old files with an embedded slot remain readable after an upgrade.
+  void acceptPreview(
+    String scope,
+    String key,
+    String encoded, {
+    String slot = '',
+  }) {
+    if (!_scope.hasMatch(scope) || !_hash.hasMatch(key)) return;
+    if (!_hash.hasMatch(slot)) {
+      accept(scope, key, encoded);
+      return;
+    }
+    final id = '$scope-$slot';
+    _pendingLinks.remove(id);
+    final known = _images[(scope, key)]?.firstOrNull;
+    if (known == null) {
+      accept(scope, key, encoded);
+    } else {
+      // Referencing an existing image refreshes the same physical file.
+      accept(scope, key, '', slot: known.substring(33));
+    }
+    // A new key without verified bytes hides an old picture on the live
+    // row. Only verified bytes may replace a saved offline association.
+    if (lookup(scope, key) == null) {
+      if (_restoring && encoded.isEmpty && _pendingLinks.length < _rowLimit) {
+        _pendingLinks[id] = key;
+      }
+      return;
+    }
+    _links.note(scope, slot, key);
+    if (_links.dirty) _saveLinks();
+  }
+
+  void _saveLinks() {
+    if (_savingLinks) return;
+    _savingLinks = true;
+    final ticket = ++_linkTicket;
+    final ready = start();
+    _writes = _writes.then((_) async {
+      try {
+        await ready;
+        if (ticket != _linkTicket || _disk == null) return;
+        await _links.save(_disk!);
+      } finally {
+        if (ticket == _linkTicket) _savingLinks = false;
+      }
+    });
+  }
+
   // A phone holds more images than it can name in one request. A page hint
   // selects only images already verified for this player. It
   // cannot supply bytes, identify a row for display or authorize a tap.
   final _pages = <String, List<String>>{};
+  // On return Apple can omit the row numbers on any page.
+  // Keep only ordered, scoped hashes for display. An empty list records
+  // conflicting observations and may never supply a cover.
+  final _views = <String, ({List<String> slots, String encoded})>{};
+  int _viewBytes = 1;
+  bool _hasConflicts = false;
+
+  // A later page without positions also depends on its earlier pages.
+  // Consult the current index even when disk restore finishes after the UI
+  // has already accepted a new page.
+  bool conflictsThrough(Map<String, int> starts, int row) =>
+      _hasConflicts &&
+      starts.entries.any(
+        (entry) =>
+            entry.value <= row && _views[entry.key]?.slots.isEmpty == true,
+      );
+  // Each five-row page usually adds four songs and needs separate proofs
+  // for Back and for scrolling. Allow 2,048 rows of this size, still under
+  // the original file budget even when a source returns wider pages.
+  static const _maxViews = 1024;
+  static const _maxViewBytes = 896 * 1024;
+  int _viewRevision = 0;
+  int _savedViewRevision = 0;
+
+  String viewKey(String scope, String signature) {
+    if (!_scope.hasMatch(scope) || !_hash.hasMatch(signature)) return '';
+    return sha256.convert(utf8.encode('view:1:$scope:$signature')).toString();
+  }
+
+  String viewSlot(
+    String key,
+    int index,
+    int length, {
+    bool unnumbered = false,
+  }) {
+    final slots = _views[key]?.slots;
+    if (!_hash.hasMatch(key) ||
+        length < 2 ||
+        length > 50 ||
+        index < 0 ||
+        index >= length) {
+      return '';
+    }
+    if (slots != null) return length == slots.length ? slots[index] : '';
+    // Neither visit had positions. A view hash commits to the player, parent,
+    // boundaries and every full label in order. Use it for the JPEG only.
+    // Never bypass a known position conflict (an empty list above).
+    return unnumbered ? _openingSlot(key, index) : '';
+  }
+
+  String _openingSlot(String key, int index) =>
+      sha256.convert(utf8.encode('preview:1:$key:$index')).toString();
+
+  // A view first observed without positions can subsequently regain them.
+  // Keep the unnumbered JPEG as a display fallback for the exact same view.
+  // Never copy its association into a numbered row, where another viewport
+  // could reuse it without verifying all its neighbours.
+  String previousOpeningSlot(String key, int index, int length, String slot) {
+    final slots = _views[key]?.slots;
+    if (slots == null ||
+        slots.length != length ||
+        index < 0 ||
+        index >= slots.length ||
+        slots[index] != slot) {
+      return '';
+    }
+    return _openingSlot(key, index);
+  }
+
+  void rememberView(String key, List<String> slots) {
+    if (!_hash.hasMatch(key) ||
+        slots.length < 2 ||
+        slots.length > 50 ||
+        !slots.every(_hash.hasMatch) ||
+        slots.toSet().length != slots.length) {
+      return;
+    }
+    final old = _views[key];
+    if (old != null) {
+      if (old.slots.isEmpty) return;
+      if (old.slots.join() == slots.join()) {
+        // Keep a reconfirmed page recent without rewriting the index.
+        _views.remove(key);
+        _views[key] = old;
+        return;
+      }
+    }
+    _putView(key, old == null ? List.unmodifiable(slots) : const []);
+    _viewRevision++;
+    if (_started != null) _saveViews();
+  }
+
+  void _putView(String key, List<String> slots) {
+    final old = _views.remove(key);
+    if (old != null) _viewBytes -= old.encoded.length + 1;
+    if (slots.isEmpty) _hasConflicts = true;
+    // Only validated ASCII hashes. Compute each proof once, not once per
+    // visible page. Count one separator per entry and the final brace.
+    final encoded = '"$key":${jsonEncode([_viewDigest(key, slots), ...slots])}';
+    _views[key] = (slots: slots, encoded: encoded);
+    _viewBytes += encoded.length + 1;
+    while (_views.length > _maxViews || _viewBytes > _maxViewBytes) {
+      final victim = _views.keys
+          .where((k) => _views[k]!.slots.isNotEmpty)
+          .firstOrNull;
+      // A full index of conflict markers cannot accept a new association.
+      _viewBytes -= _views.remove(victim ?? key)!.encoded.length + 1;
+    }
+  }
+
+  File _viewFile(Directory dir) =>
+      File.fromUri(dir.uri.resolve('cover-views-v1.json'));
+
+  String _viewDigest(String id, List<String> slots) =>
+      sha256.convert(utf8.encode('slots:1:$id:${slots.join()}')).toString();
+
+  void _saveViews() {
+    if (_savedViewRevision == _viewRevision) return;
+    final generation = _generation;
+    final ready = start();
+    _writes = _writes.then((_) async {
+      await ready;
+      final dir = _disk;
+      if (generation != _generation ||
+          dir == null ||
+          _savedViewRevision == _viewRevision ||
+          !hasCovers) {
+        return;
+      }
+      try {
+        final file = _viewFile(dir);
+        final type = await FileSystemEntity.type(file.path, followLinks: false);
+        if (generation != _generation ||
+            type != FileSystemEntityType.file &&
+                type != FileSystemEntityType.notFound) {
+          return;
+        }
+        final revision = _viewRevision;
+        await file.writeAsString(
+          '{${_views.values.map((v) => v.encoded).join(',')}}',
+        );
+        if (generation == _generation) _savedViewRevision = revision;
+      } on FileSystemException {
+        // The JPEGs and numbered list remain usable without this index.
+      }
+    });
+  }
+
+  Future<void> _restoreViews(Directory dir, int generation) async {
+    final file = _viewFile(dir);
+    try {
+      if (await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          await file.length() > _maxViewBytes) {
+        return;
+      }
+      final data = jsonDecode(await file.readAsString());
+      if (_generation != generation ||
+          data is! Map ||
+          data.length > _maxViews) {
+        return;
+      }
+      final restored = <String, List<String>>{};
+      for (final entry in data.entries) {
+        final raw = entry.value;
+        if (!_hash.hasMatch(entry.key) ||
+            raw is! List ||
+            raw.isEmpty ||
+            raw.length == 2 ||
+            raw.length > 51 ||
+            !raw.every((v) => v is String && _hash.hasMatch(v))) {
+          continue;
+        }
+        final slots = raw.skip(1).cast<String>().toList();
+        if (slots.toSet().length != slots.length ||
+            raw.first != _viewDigest(entry.key, slots)) {
+          continue;
+        }
+        restored[entry.key] = slots;
+      }
+      // Keep pages received during a slow startup newer than disk pages.
+      // Resolve conflicts before admitting either copy into the bounded map.
+      for (final fresh in _views.entries) {
+        final saved = restored.remove(fresh.key);
+        final slots = fresh.value.slots;
+        if (saved != null && saved.join() != slots.join()) {
+          restored[fresh.key] = const [];
+          _viewRevision++;
+        } else {
+          restored[fresh.key] = slots;
+        }
+      }
+      _views.clear();
+      _viewBytes = 1;
+      restored.forEach(_putView);
+    } catch (_) {
+      // Never try a partial or corrupt identity.
+    }
+  }
+
   int _pageRevision = 0;
   int _savedPageRevision = 0;
   static const _maxPages = 128;
@@ -180,7 +481,7 @@ class CoverStore {
     // A missing hint only costs a fresh preview, never a row or a command.
     final limit = albumTracks ? 8 : 96;
     final detail = albumTracks ? detailSlot(scope, group, '') : '';
-    final header = detail.isEmpty ? null : _items['$scope-$detail']?.hash;
+    final header = detail.isEmpty ? null : _slotHash(scope, detail);
     if (page < 0 || page > 10000) return available.take(limit).toList();
     // Repeated reads need only the requested viewport and its neighbours.
     // Padding each hit to 96 used several more Bluetooth writes per page.
@@ -214,6 +515,7 @@ class CoverStore {
           key.substring(0, 16),
     };
     if (hits.isEmpty) return;
+    _saveViews();
     final old = _pages.remove(id);
     _pages[id] = hits.toList();
     if (_pages.length > _maxPages) _pages.remove(_pages.keys.first);
@@ -335,9 +637,34 @@ class CoverStore {
 
   // Share a single directory lookup across a page of covers. A missing
   // directory at startup can be temporary (for example, a locked phone).
-  Future<void> start() => _started ??= _restore(_generation).whenComplete(() {
+  Future<void> start() => _started ??= _load();
+
+  Future<void> _load() async {
+    _restoring = true;
+    await _restore(_generation);
+    _restoring = false;
     if (_disk == null) _started = null;
-  });
+    // A restored native snapshot may reference a JPEG that is still on
+    // disk under another row. Bind it only after the verified bytes are
+    // available. A newer payload or a clear has already removed its entry.
+    final links = Map.of(_pendingLinks);
+    _pendingLinks.clear();
+    for (final entry in links.entries) {
+      final scope = entry.key.substring(0, 32);
+      if (lookup(scope, entry.value) != null) {
+        _links.note(scope, entry.key.substring(33), entry.value);
+      }
+    }
+    if (links.isNotEmpty && _disk != null && _links.dirty) _saveLinks();
+    final pending = Map.of(_pendingReferences);
+    _pendingReferences.clear();
+    for (final entry in pending.entries) {
+      final scope = entry.key.substring(0, 32);
+      if (lookup(scope, entry.value) != null) {
+        accept(scope, entry.value, '', slot: entry.key.substring(33));
+      }
+    }
+  }
 
   Future<Directory?> _previous(Directory dir) async {
     final path = await previousDirectory?.call();
@@ -360,12 +687,14 @@ class CoverStore {
     try {
       final old = await _previous(dir);
       if (old == null || generation != _generation) return;
-      final existing = await _files(dir);
+      final files = await _files(old);
+      final existing = files.isEmpty
+          ? const <(File, DateTime)>[]
+          : await _files(dir);
       final slots = {
         for (final (file, _) in existing)
           _name.firstMatch(file.uri.pathSegments.last)?[1],
       };
-      final files = await _files(old);
       files.sort((a, b) => b.$2.compareTo(a.$2));
       for (final (file, _) in files) {
         if (generation != _generation) return;
@@ -425,27 +754,35 @@ class CoverStore {
       final files = await _files(dir);
       files.sort((a, b) => b.$2.compareTo(a.$2));
       final restored = <String, ({String hash, Uint8List bytes})>{};
-      for (final (file, _) in files) {
+      // Read a small batch at a time so a full offline library doesn't
+      // serialize thousands of opens. Commit in timestamp order, independent
+      // of completion order. A damaged newer file must not hide a valid one.
+      const batch = 8;
+      for (var i = 0; i < files.length; i += batch) {
         if (_generation != generation) return;
-        final match = _name.firstMatch(file.uri.pathSegments.last);
-        try {
+        final end = min(files.length, i + batch);
+        final data = await Future.wait([
+          for (var j = i; j < end; j++) _readPicture(files[j].$1),
+        ]);
+        for (var j = i; j < end; j++) {
+          if (_generation != generation) return;
+          final file = files[j].$1;
+          final match = _name.firstMatch(file.uri.pathSegments.last);
+          final bytes = data[j - i];
+          // An I/O failure can be temporary. Leave that file alone.
+          if (bytes == null) continue;
           if (match == null ||
               restored.containsKey(match[1]) ||
               restored.length >= _rowLimit ||
-              await file.length() > 4096) {
-            if (_generation == generation) await file.delete();
+              !_valid(match[2]!, bytes)) {
+            try {
+              await file.delete();
+            } on FileSystemException {
+              // Skip missing, damaged or excess cache entries.
+            }
             continue;
           }
-          final bytes = await file.readAsBytes();
-          if (_generation != generation) return;
-          final key = match[2]!;
-          if (!_valid(key, bytes)) {
-            await file.delete();
-            continue;
-          }
-          restored[match[1]!] = (hash: key, bytes: bytes);
-        } on FileSystemException {
-          continue;
+          restored[match[1]!] = (hash: match[2]!, bytes: bytes);
         }
       }
       if (_generation != generation) return;
@@ -477,6 +814,9 @@ class CoverStore {
         if (_generation != generation) break;
         await _deleteIfPresent(file);
       }
+      if (_generation == generation) await _personal.load(dir);
+      if (_generation == generation) await _links.load(dir);
+      if (_generation == generation) await _restoreViews(dir, generation);
       if (_generation == generation) await _restorePages(dir, generation);
     } catch (_) {
       // Missing native support or a storage problem leaves a memory cache.
@@ -488,6 +828,15 @@ class CoverStore {
 
   Future<void> _deleteIfPresent(File file) async {
     if (await file.exists()) await file.delete();
+  }
+
+  Future<Uint8List?> _readPicture(File file) async {
+    try {
+      if (await file.length() > 4096) return Uint8List(0);
+      return await file.readAsBytes();
+    } on FileSystemException {
+      return null;
+    }
   }
 
   Future<List<(File, DateTime)>> _files(Directory dir) async {
@@ -507,6 +856,7 @@ class CoverStore {
   void accept(String scope, String key, String encoded, {String slot = ''}) {
     if (!_scope.hasMatch(scope) || !_hash.hasMatch(key)) return;
     final id = '$scope-${_hash.hasMatch(slot) ? slot : key}';
+    _pendingReferences.remove(id);
     final current = _items[id];
     if (current != null && current.hash == key) {
       _put(id, key, current.bytes);
@@ -515,7 +865,15 @@ class CoverStore {
     }
     var bytes = lookup(scope, key);
     if (bytes == null) {
-      if (encoded.isEmpty || encoded.length > 5500) return;
+      if (encoded.isEmpty) {
+        if (_restoring &&
+            _hash.hasMatch(slot) &&
+            _pendingReferences.length < _rowLimit) {
+          _pendingReferences[id] = key;
+        }
+        return;
+      }
+      if (encoded.length > 5500) return;
       try {
         bytes = base64Decode(encoded);
       } on FormatException {
@@ -599,11 +957,21 @@ class CoverStore {
     // Begin restoration with the previous generation even before first use.
     final ready = start();
     _generation++;
+    _linkTicket++;
+    _savingLinks = false;
+    _links.clear();
+    _personal.reset();
+    _pendingLinks.clear();
+    _pendingReferences.clear();
     _onDisk.clear();
     _items.clear();
     _images.clear();
     _pages.clear();
     _pageRevision = _savedPageRevision = 0;
+    _views.clear();
+    _viewBytes = 1;
+    _hasConflicts = false;
+    _viewRevision = _savedViewRevision = 0;
     final task = _writes.then((_) async {
       await ready;
       final dir = _disk;
@@ -622,6 +990,9 @@ class CoverStore {
           await _deleteIfPresent(file);
         }
         await _deleteIfPresent(_pageFile(folder));
+        await _deleteIfPresent(_viewFile(folder));
+        await _deleteIfPresent(_CoverLinks.file(folder));
+        await _personal.clearFiles(folder);
       }
 
       final old = await _previous(dir);

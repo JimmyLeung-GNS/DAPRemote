@@ -30,7 +30,7 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
     }
     private var exportingDiagnostics = false
     private var permissionReply: MethodChannel.Result? = null
-    private var lyricsFileReply: MethodChannel.Result? = null
+    private var documentReply: MethodChannel.Result? = null
     private val operations = setOf("GET_STATE", "GET_QUEUE", "SET_PLAYING", "NEXT", "PREVIOUS", "PLAY_ADJACENT", "SEEK", "SELECT_SOURCE", "PLAY_ITEM", "PLAY_QUEUE_ITEM", "ADJUST_VOLUME")
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -76,20 +76,24 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
                     result.success(java.io.File(noBackupFilesDir, "DX340Lyrics").absolutePath)
                     return@setMethodCallHandler
                 }
-                if (call.method == "pickLyricsFile") {
-                    if (lyricsFileReply != null || !visible) {
+                if (call.method in setOf("pickLyricsFile", "pickLyricsCollection", "pickCoverFile")) {
+                    val cover = call.method == "pickCoverFile"
+                    val collection = call.method == "pickLyricsCollection"
+                    if (documentReply != null || !visible) {
                         result.error("BUSY", "Return to Remote and close the file chooser.", null)
                     } else {
                         // LRC is often reported as application/octet-stream. Validate
                         // the display name and contents after a single user choice.
                         val open = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            type = "*/*"
+                            type = if (cover) "image/*" else "*/*"
+                            if (cover) putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/jpeg", "image/png"))
+                            if (collection || cover) putExtra(Intent.EXTRA_LOCAL_ONLY, true)
                             addCategory(Intent.CATEGORY_OPENABLE)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         try {
-                            startActivityForResult(open, 341)
-                            lyricsFileReply = result
+                            startActivityForResult(open, if (cover) 343 else if (collection) 342 else 341)
+                            documentReply = result
                         } catch (_: Exception) {
                             result.error("PICK_FAILED", "Could not open Files.", null)
                         }
@@ -199,14 +203,17 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
         }
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != 341) {
+        if (requestCode !in 341..343) {
             super.onActivityResult(requestCode, resultCode, data)
             return
         }
-        val reply = lyricsFileReply ?: return
+        val reply = documentReply ?: return
+        val collection = requestCode == 342
+        val cover = requestCode == 343
+        val limit = if (collection || cover) 8 * 1024 * 1024 else 65536
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) {
-            lyricsFileReply = null
+            documentReply = null
             reply.success(null)
             return
         }
@@ -219,24 +226,36 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
                 val name = contentResolver.query(uri, arrayOf(column), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
                 } ?: error("No file name")
-                require(name.substringAfterLast('.', "").lowercase() in setOf("lrc", "txt"))
+                if (cover) {
+                    require(name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png"))
+                } else if (collection) {
+                    require(name.endsWith(".dx340-lyrics.json", ignoreCase = true))
+                } else {
+                    require(name.substringAfterLast('.', "").lowercase() in setOf("lrc", "txt"))
+                }
                 contentResolver.openInputStream(uri)?.use { input ->
                     val block = ByteArray(8192)
                     val out = java.io.ByteArrayOutputStream()
                     while (true) {
                         val count = input.read(block)
                         if (count == -1) break
-                        require(count > 0 && out.size() + count <= 65536)
+                        require(count > 0 && out.size() + count <= limit)
                         out.write(block, 0, count)
                     }
                     out.toByteArray()
                 }
             }.getOrNull()
             runOnUiThread {
-                if (lyricsFileReply !== reply) return@runOnUiThread
-                lyricsFileReply = null
+                if (documentReply !== reply) return@runOnUiThread
+                documentReply = null
                 if (bytes != null) reply.success(bytes)
-                else reply.error("INVALID_LYRICS", "Choose an LRC or TXT file up to 64 KB.", null)
+                else reply.error(
+                    if (cover) "INVALID_COVER" else "INVALID_LYRICS",
+                    if (cover) "Choose a local JPEG or PNG up to 8 MB."
+                    else if (collection) "Choose a local .dx340-lyrics.json file up to 8 MB."
+                    else "Choose an LRC or TXT file up to 64 KB.",
+                    null
+                )
             }
         }.start()
     }
@@ -283,7 +302,7 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
         super.onPause()
     }
     override fun onDestroy() {
-        lyricsFileReply?.success(null); lyricsFileReply = null
+        documentReply?.success(null); documentReply = null
         permissionReply?.error("ACTIVITY_CLOSED", "Permission request interrupted.", null); permissionReply = null
         if (connectionService?.onRadioReady === resumeSaved) {
             connectionService?.onRadioReady = null

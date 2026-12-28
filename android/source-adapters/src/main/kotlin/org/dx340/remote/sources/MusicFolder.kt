@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -46,6 +47,7 @@ class MusicFolder(private val context: Context, private val main: Handler) {
         }
     }
     private val catalog = MusicCatalog()
+    private val previews = MusicPreviews()
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "MusicDirectory") }
     private val pending = mutableMapOf<CancellationSignal, () -> Unit>()
     var available = shared(context)
@@ -61,6 +63,7 @@ class MusicFolder(private val context: Context, private val main: Handler) {
     fun invalidate() {
         catalog.clear()
         pending.values.toList().forEach { it() }
+        if (!worker.isShutdown) worker.execute { previews.clear() }
     }
     fun close() { invalidate(); worker.shutdownNow() }
 
@@ -82,9 +85,9 @@ class MusicFolder(private val context: Context, private val main: Handler) {
                 val name = c.getString(1) ?: continue
                 val directory = c.getString(2) == Document.MIME_TYPE_DIR
                 if (c.getString(0) != "$id/$name") continue
-                // Directory metadata only. Never read any lyrics during browsing.
+                // Never read any lyrics during browsing.
                 if (sidecars != null && sidecars.size < MusicCatalog.LIMIT && !directory &&
-                    name.endsWith(".lrc") && MusicCatalog.validName(name) &&
+                    name.endsWith(".lrc", true) && MusicCatalog.validName(name) &&
                     c.getLong(3) in 1..MusicLyrics.MAX_BYTES.toLong()) sidecars += name
                 if (!MusicCatalog.include(name, directory)) continue
                 if (exact != null && name != exact) continue
@@ -112,12 +115,31 @@ class MusicFolder(private val context: Context, private val main: Handler) {
         }
     }
 
+    private fun <T> readMetadata(parent: List<String>, entry: MusicCatalog.Entry,
+                                 signal: CancellationSignal, read: MusicMetadata.() -> T): T? {
+        signal.throwIfCanceled()
+        require(entry.hasPreviewFormat && MusicCatalog.validName(entry.name) && parent.all(MusicCatalog::validName))
+        val id = (listOf(ROOT_ID) + parent + entry.name).joinToString("/")
+        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r", signal) ?: return null
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+            if (descriptor.statSize != entry.bytes) error("STALE_LIBRARY")
+            MusicMetadata(input.channel).read()
+        }
+    }
+
     /** Read tags from a provider-listed local recording on the directory worker.
      * Never accept a path from the remote or open an Apple Music download. */
-    private fun recordingTags(file: MusicCatalog.File, signal: CancellationSignal): MangoLyricMatch.Tags? {
+    private fun recordingTags(file: MusicCatalog.File, song: MusicLyrics.Song,
+                              signal: CancellationSignal): MangoLyricMatch.Tags? {
         signal.throwIfCanceled()
         val entry = file.entry
         if (!file.matchesForMetadata(children(file.parent, entry.name, signal).singleOrNull())) error("STALE_LIBRARY")
+        if (entry.playable && entry.name.endsWith(".wav", true)) {
+            val tags = readMetadata(file.parent, entry, signal) { waveTags(file, song) }
+            if (tags != null && !tags.title.isNullOrBlank() && !tags.artist.isNullOrBlank() &&
+                !tags.album.isNullOrBlank()) return tags
+        }
         val id = (listOf(ROOT_ID) + file.path).joinToString("/")
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
         val descriptor = context.contentResolver.openFileDescriptor(uri, "r", signal) ?: return null
@@ -144,27 +166,20 @@ class MusicFolder(private val context: Context, private val main: Handler) {
 
     internal fun lyrics(binding: MusicLyrics.Binding, allowed: () -> Boolean, explicitChoice: Boolean, allowStandalone: Boolean,
                         done: (String?, String?) -> Unit): (() -> Unit)? {
-        val unboundMango = !allowStandalone && binding.file == null && binding.albumAnchor == null
+        val unbound = !explicitChoice && binding.file == null && binding.albumAnchor == null
         val deadline = SystemClock.elapsedRealtime() + VERSION_SCAN_MS
         return task(null, allowed, { signal ->
             require(shared(context))
             val list = { path: List<String> -> listing(path, signal) }
-            val direct = MusicLyrics.document(binding, allowStandalone, list)
-            if (!allowStandalone && direct?.recording != null &&
-                (!explicitChoice || !MusicLyrics.matchesTitle(direct.recording.entry.name, binding.song.title))) {
-                val tags = recordingTags(direct.recording, signal)
-                if (tags == null || !MangoLyricMatch.acceptsRecording(binding.song, direct.recording.entry.name,
-                        tags, explicitChoice)) error("LYRICS_UNAVAILABLE")
+            val expired = { signal.isCanceled || SystemClock.elapsedRealtime() >= deadline }
+            val document = MangoLyricMatch.resolve(binding, allowStandalone, explicitChoice, expired, list) {
+                recordingTags(it, binding.song, signal)
             }
-            val document = direct ?: if (unboundMango) MangoLyricMatch.find(binding,
-                    { signal.isCanceled || SystemClock.elapsedRealtime() >= deadline }, list
-                ) { recordingTags(it, signal) } else null
             if (document == null) {
-                if (unboundMango && SystemClock.elapsedRealtime() >= deadline) error("SOURCE_TIMEOUT")
+                if (unbound && expired()) error("SOURCE_TIMEOUT")
                 error("LYRICS_UNAVAILABLE")
             }
-            val name = document.name
-            document.recheck(binding.song, listing(document.parent, signal))
+            val name = document.recheck(binding.song, listing(document.parent, signal))
             val id = (listOf(ROOT_ID) + document.parent + name).joinToString("/")
             val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
             val resolver = context.contentResolver
@@ -186,7 +201,7 @@ class MusicFolder(private val context: Context, private val main: Handler) {
                     error("LYRICS_UNAVAILABLE")
                 text
             }
-        }, timeoutMs = if (unboundMango) VERSION_TIMEOUT_MS else 4_500L) { text, issue ->
+        }, timeoutMs = if (unbound) VERSION_TIMEOUT_MS else 4_500L) { text, issue ->
             when {
                 !shared(context) -> done(null, "EXPIRED_ITEM")
                 issue == null && text != null -> done(text, null)
@@ -243,14 +258,27 @@ class MusicFolder(private val context: Context, private val main: Handler) {
     }
 
     fun browse(epoch: String, parent: String, page: Int, revision: String?, allowed: () -> Boolean,
-               done: (JSONObject?, String?) -> Unit) {
+               done: (JSONObject?, String?) -> Unit, knownCovers: Set<String>? = null) {
         val folder = catalog.directory(epoch, parent, page, revision)
+        // Cold artist listings need a separate document query and image
+        // decode for each album. Count the budget from the worker's start.
         task(null, allowed, { signal ->
-            listing(folder, signal)
-        }) { rows, error ->
-            if (error != null || rows == null) done(null, error)
+            val deadline = SystemClock.elapsedRealtime() + 3800L
+            val rows = listing(folder, signal)
+            val tiles = if (knownCovers == null) emptyMap() else previews.page(
+                folder, rows, page, { signal.isCanceled || SystemClock.elapsedRealtime() >= deadline },
+                { listing(it, signal) },
+            ) { path, entry -> readMetadata(path, entry, signal) { embedded() } }
+            rows to tiles
+        }, timeoutMs = if (knownCovers != null) 5_500L else 4_500L) { data, error ->
+            if (error != null || data == null) done(null, error)
+            else if (!shared(context)) done(null, "MUSIC_FOLDER_UNAVAILABLE")
             else {
-                val result = runCatching { catalog.render(epoch, folder, parent, page, rows) }
+                val result = runCatching {
+                    catalog.render(epoch, folder, parent, page, data.first, previews = knownCovers != null).also {
+                        MusicPreviews.attach(it, data.second, knownCovers.orEmpty())
+                    }
+                }
                 done(result.getOrNull(), result.exceptionOrNull()?.message)
             }
         }

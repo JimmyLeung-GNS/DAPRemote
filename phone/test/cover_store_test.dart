@@ -39,6 +39,203 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  String view(int i) => i.toRadixString(16).padLeft(64, '0');
+  final pair = [view(3), view(4)];
+  test('view budget protects conflicts and recently confirmed pages', () async {
+    final first = store();
+    await first.start();
+    first.accept(player, hash, encoded, slot: slot);
+    first.rememberView(view(0), pair);
+    first.rememberView(view(0), pair.reversed.toList());
+    for (var i = 1; i < 1024; i++) {
+      first.rememberView(view(i), pair);
+    }
+    first.rememberView(view(1), pair);
+    first.rememberView(view(1024), pair);
+    await first.settled;
+    final file = File.fromUri(dir.uri.resolve('cover-views-v1.json'));
+    expect(jsonDecode(await file.readAsString()), hasLength(1024));
+    final next = store();
+    await next.start();
+    expect(next.conflictsThrough({view(0): 0}, 0), isTrue);
+    expect(next.viewSlot(view(0), 0, 2, unnumbered: true), isEmpty);
+    expect(next.viewSlot(view(1), 0, 2), pair.first);
+    expect(next.viewSlot(view(2), 0, 2), isEmpty);
+    expect(next.viewSlot(view(1024), 1, 2), pair.last);
+  });
+
+  test(
+    'wide pages fit the old byte cap and merge with live work at restart',
+    () async {
+      final first = store();
+      await first.start();
+      first.accept(player, hash, encoded, slot: slot);
+      final wide = List.generate(50, view);
+      for (var i = 0; i < 400; i++) {
+        first.rememberView(view(i), wide);
+      }
+      await first.settled;
+      final file = File.fromUri(dir.uri.resolve('cover-views-v1.json'));
+      expect(await file.length(), lessThanOrEqualTo(896 * 1024));
+      final gate = Completer<String>();
+      final next = CoverStore(() => gate.future);
+      final loading = next.start();
+      next.rememberView(view(399), pair);
+      for (var i = 400; i < 480; i++) {
+        next.rememberView(view(i), wide);
+      }
+      gate.complete(dir.path);
+      await loading;
+      await next.settled;
+      expect(await file.length(), lessThanOrEqualTo(896 * 1024));
+      final last = store();
+      await last.start();
+      for (final current in [next, last]) {
+        expect(current.conflictsThrough({view(399): 0}, 0), isTrue);
+        expect(current.viewSlot(view(0), 0, 50), isEmpty);
+        expect(current.viewSlot(view(398), 49, 50), wide.last);
+        expect(current.viewSlot(view(479), 49, 50), wide.last);
+      }
+    },
+  );
+
+  test(
+    'a verified replacement supersedes a linked image without erasing other slots',
+    () async {
+      final first = store();
+      final one = '7' * 64;
+      final b = variant(2);
+      final second = digest(b);
+      first.accept(
+        player,
+        hash,
+        encoded,
+        slot: slot,
+      ); // Existing legacy cache entry.
+      await first.settled;
+      final c = store();
+      await c.start();
+      c.acceptPreview(player, hash, '', slot: one);
+      c.acceptPreview(player, second, encoded, slot: slot); // invalid data
+      expect(c.lookup(player, '', slot: slot), jpg);
+      c.acceptPreview(player, second, base64Encode(b), slot: slot);
+      c.acceptPreview(other, second, '', slot: one);
+      await c.settled;
+      final fresh = store();
+      await fresh.start();
+      expect(fresh.lookup(player, '', slot: slot), b);
+      expect(fresh.lookup(player, '', slot: one), jpg);
+      expect(fresh.lookup(other, '', slot: one), isNull);
+      expect(fresh.lookup(player, digest(variant(4)), slot: slot), isNull);
+      final damaged = dir.listSync().whereType<File>().singleWhere(
+        (f) => f.path.endsWith('$second.jpg'),
+      );
+      await damaged.writeAsBytes(variant(4));
+      final noImage = store();
+      await noImage.start();
+      expect(noImage.lookup(player, '', slot: slot), isNull);
+      expect(noImage.lookup(player, '', slot: one), jpg);
+    },
+  );
+
+  test(
+    'a slow disk and clear cannot restore an obsolete preview association',
+    () async {
+      final old = store();
+      old.acceptPreview(player, hash, encoded, slot: slot);
+      final b = variant(2);
+      final key = digest(b);
+      old.accept(player, key, base64Encode(b));
+      await old.settled;
+      final gate = Completer<String?>();
+      final delayed = CoverStore(() => gate.future);
+      final starting = delayed.start();
+      delayed.acceptPreview(player, key, '', slot: slot);
+      delayed.acceptPreview(player, hash, '', slot: 'f' * 64);
+      delayed.acceptPreview(player, key, base64Encode(b), slot: 'f' * 64);
+      delayed.acceptPreview(other, key, '', slot: slot);
+      gate.complete(dir.path);
+      await starting;
+      await delayed.settled;
+      final fresh = store();
+      await fresh.start();
+      expect(fresh.lookup(player, '', slot: slot), b);
+      expect(fresh.lookup(player, '', slot: 'f' * 64), b);
+      expect(fresh.lookup(other, '', slot: slot), isNull);
+      final again = Completer<String?>();
+      final clearing = CoverStore(() => again.future);
+      final opening = clearing.start();
+      clearing.acceptPreview(player, key, '', slot: slot);
+      final clear = clearing.clear();
+      again.complete(dir.path);
+      await Future.wait([opening, clear]);
+      await clearing.settled;
+      expect(dir.listSync(), isEmpty);
+    },
+  );
+
+  test(
+    'an interrupted link write retains complete records but a corrupt link grants no image',
+    () async {
+      final first = store();
+      first.acceptPreview(player, hash, encoded, slot: slot);
+      await first.settled;
+      final file = File.fromUri(dir.uri.resolve('cover-links-v1.dat'));
+      final bytes = await file.readAsBytes();
+      expect(bytes.length, 96);
+      await file.writeAsBytes([5, 6, 7], mode: FileMode.append);
+      final second = store();
+      await second.start();
+      expect(second.lookup(player, '', slot: slot), jpg);
+      second.acceptPreview(player, hash, '', slot: 'c' * 64);
+      await second.settled;
+      final data = await file.readAsBytes();
+      expect(data.length, 192);
+      data[37] ^= 7;
+      await file.writeAsBytes(data);
+      final third = store();
+      await third.start();
+      expect(third.lookup(player, '', slot: slot), isNull);
+      expect(third.lookup(player, '', slot: 'c' * 64), isNull);
+      expect(third.lookup(player, hash), jpg);
+      third.acceptPreview(player, hash, '', slot: 'd' * 64);
+      await third.settled;
+      expect(await file.length(), 96);
+      final repaired = store();
+      await repaired.start();
+      expect(repaired.lookup(player, '', slot: 'd' * 64), jpg);
+      expect(repaired.lookup(player, '', slot: slot), isNull);
+      await repaired.clear();
+      expect(dir.listSync(), isEmpty);
+    },
+  );
+
+  test(
+    'links compact at the display limit and never store a label or source ID',
+    () async {
+      final first = store();
+      final file = File.fromUri(dir.uri.resolve('cover-links-v1.dat'));
+      String key(int i) => i.toRadixString(16).padLeft(64, '0');
+      first.accept(player, hash, encoded);
+      await first.settled;
+      for (int window = 0; window < 4; window++) {
+        for (int i = 0; i < 4096; i++) {
+          first.acceptPreview(player, hash, '', slot: key(4096 * window + i));
+        }
+        await first.settled;
+        expect(await file.length(), lessThanOrEqualTo(12288 * 96));
+      }
+      expect(await file.length(), 8192 * 96);
+      expect(first.length, 1);
+      expect(latin1.decode(await file.readAsBytes()), isNot(contains(player)));
+      final fresh = store();
+      await fresh.start();
+      expect(fresh.lookup(player, '', slot: key(8191)), isNull);
+      expect(fresh.lookup(player, '', slot: key(8192)), jpg);
+      expect(fresh.lookup(player, '', slot: key(16383)), jpg);
+    },
+  );
+
   test(
     'restart, key-only reference and no cross-player cache disclosure',
     () async {
@@ -298,6 +495,53 @@ void main() {
       expect(dir.listSync(), isEmpty);
       expect(check.length, 0);
       expect(check.savedCount, 0);
+    },
+  );
+
+  test(
+    'a key-only page arriving during startup can reuse a verified JPEG in another row',
+    () async {
+      final first = store();
+      final changed = variant(45);
+      final key = digest(changed);
+      first.accept(player, hash, encoded, slot: slot);
+      first.accept(player, key, base64Encode(changed));
+      await first.settled;
+      final gate = Completer<String?>();
+      final next = CoverStore(() => gate.future);
+      final reading = next.start();
+      next.accept(player, key, '', slot: slot);
+      next.accept(other, key, '', slot: slot);
+      next.accept(player, key, '', slot: 'a' * 64);
+      next.accept(player, hash, encoded, slot: 'a' * 64);
+      gate.complete(dir.path);
+      await reading;
+      await next.settled;
+      for (final copy in [next, store()]) {
+        await copy.start();
+        expect(copy.lookup(player, '', slot: slot), changed);
+        expect(copy.lookup(other, '', slot: slot), isNull);
+        expect(copy.lookup(player, '', slot: 'a' * 64), jpg);
+      }
+    },
+  );
+
+  test(
+    'clear cancels pending key-only bindings even if the JPEG comes back',
+    () async {
+      final gate = Completer<String?>();
+      final delayed = CoverStore(() => gate.future);
+      final read = delayed.start();
+      delayed.accept(player, hash, '', slot: slot);
+      final clear = delayed.clear();
+      delayed.accept(player, hash, encoded);
+      gate.complete(dir.path);
+      await Future.wait([read, clear]);
+      await delayed.settled;
+      final check = store();
+      await check.start();
+      expect(check.lookup(player, hash), jpg);
+      expect(check.lookup(player, '', slot: slot), isNull);
     },
   );
 

@@ -46,6 +46,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     private var watchedAppleEpoch: String? = null
     private val appleSessionStart = AppleSessionStart()
     private val artwork = ArtworkRepository()
+    private val queuePreviews = QueuePreviews(context, main)
     private val items = mutableMapOf<String, LinkedHashMap<String, MediaBrowser.MediaItem>>()
     private data class ItemProof(val parent: String, val page: Int, val fingerprint: String)
     private val proofs = mutableMapOf<String, LinkedHashMap<String, ItemProof>>()
@@ -172,6 +173,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         lyricVersions.clear()
         lyricReads.observe(null)
         music.close()
+        queuePreviews.close()
         PACKAGES.forEach(nativePages::invalidate)
         outputVolume.close()
         callbackGuard.close()
@@ -193,6 +195,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         lyricVersions.clear()
         lyricReads.observe(null)
         music.invalidate()
+        queuePreviews.invalidate()
         items.clear(); proofs.clear(); rootSamples.clear(); revisionGuard.clear()
         PACKAGES.forEach(nativePages::invalidate)
         uiLibrary?.invalidateLibrary(); mangoUiLibrary?.invalidateLibrary()
@@ -231,6 +234,12 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         } else null
         fun observe(state: PlaybackState?) {
             clock ?: return
+            if (state?.state == PlaybackState.STATE_PAUSED) {
+                val track = controller.metadata?.let { song(pkg, it, state) }
+                clock.pause(track, MangoPlaybackClock.Tick(state.activeQueueItemId, state.position,
+                    state.lastPositionUpdateTime), android.os.SystemClock.elapsedRealtime())
+                return
+            }
             val tick = state?.mangoTick()
             val track = if (tick == null) null else controller.metadata?.let { song(pkg, it, state) }
             clock.playback(tick, track, android.os.SystemClock.elapsedRealtime())
@@ -406,6 +415,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         put("canNext", supports(pkg, PlaybackState.ACTION_SKIP_TO_NEXT)); put("canPrevious", supports(pkg, PlaybackState.ACTION_SKIP_TO_PREVIOUS))
         put("canSeek", supports(pkg, PlaybackState.ACTION_SEEK_TO)); put("canReadQueue", callbackGuard.canReadQueue(pkg))
         put("continuousQueue", true)
+        if (queueImagesEnabled(pkg)) put("canReadQueueCovers", true)
         put("canPlayQueueItem", supports(pkg, PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM))
         val musicAvailable = pkg == PACKAGES.first() && music.available && storage.active
         if (sessionReady && music.available && storage.active) {
@@ -414,6 +424,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         }
         if (pkg == PACKAGES.first()) {
             put("canBrowseMusicFolder", musicAvailable)
+            put("canReadMusicCovers", musicAvailable)
             put("canBrowseMangoCategories", nativeLibrary(pkg))
             put("canPlayMusicFile", musicAvailable && mangoUiLibrary?.ready == true && player != null)
         }
@@ -498,13 +509,13 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         if (state == PlaybackState.STATE_PLAYING && playbackSpeed == 1f)
             MangoPlaybackClock.Tick(activeQueueItemId, position, lastPositionUpdateTime) else null
 
-    private fun progress(m: android.media.MediaMetadata?, p: PlaybackState?, duration: Long): PlaybackPosition {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (selected == PACKAGES.first() && m != null && p != null) {
-            p.mangoTick()?.let { tick ->
-                mangoClock?.estimate(song(selected, m, p), tick, now)?.let { return it }
-            }
-        }
+    private fun mangoEstimate(m: android.media.MediaMetadata?, p: PlaybackState?, now: Long): PlaybackPosition? {
+        if (selected != PACKAGES.first() || m == null || p == null) return null
+        val tick = p.mangoTick() ?: return null
+        return mangoClock?.estimate(song(selected, m, p), tick, now)
+    }
+
+    private fun progress(p: PlaybackState?, duration: Long, now: Long): PlaybackPosition {
         return PlaybackPosition.snapshot(p?.position ?: -1, duration,
             p?.playbackSpeed?.toDouble() ?: 0.0, p?.state == PlaybackState.STATE_PLAYING,
             p?.lastPositionUpdateTime ?: 0, now)
@@ -518,7 +529,8 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         val playing = p.state == PlaybackState.STATE_PLAYING
         if (selected == PACKAGES.first() && mangoClock?.changing(song(selected, m, p),
                 android.os.SystemClock.elapsedRealtime()) == true) return null
-        val position = progress(m, p, duration)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val position = mangoEstimate(m, p, now) ?: progress(p, duration, now)
         if (position.position < 0 || playing && position.speed <= 0) return null
         val key = LyricClockSample.key(selected, epoch(selected), title,
             m.getString("android.media.metadata.ARTIST").orEmpty(),
@@ -551,7 +563,9 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     private fun state(p: PlaybackState?, m: android.media.MediaMetadata?): JSONObject {
         val c = controllers[selected]
         val duration = (m?.getLong("android.media.metadata.DURATION") ?: 0).coerceAtLeast(0)
-        val progress = progress(m, p, duration)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val estimate = mangoEstimate(m, p, now)
+        val progress = estimate ?: progress(p, duration, now)
         val track = currentAppleTrack()
         val artKey = artwork.remember(selected, m?.getBitmap("android.media.metadata.ART") ?: m?.getBitmap("android.media.metadata.ALBUM_ART") ?: m?.description?.iconBitmap)
         val volume = outputVolume.state()
@@ -569,7 +583,11 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                 lyricVersions.observe(key)
                 lyricReads.observe(key)
                 if (key != null) put("musicLyricsKey", key)
-                if (m != null && p != null) clockSample(m, p)?.let { put("lyricsClockKey", it.key) }
+                if (m != null && p != null) clockSample(m, p)?.let {
+                    put("lyricsClockKey", it.key)
+                    if (estimate != null && estimate.position in 0 until duration && estimate.speed == 1.0)
+                        put("mangoPositionEstimate", true)
+                }
                 if (steps != null) put("mangoAdjacent", steps)
                 if (selected == PACKAGES.last() && watchedAppleEpoch == epoch(selected)) {
                     val revision = appleQueue.current(epoch(selected))?.takeIf { caps.optBoolean("canReadQueue") }
@@ -605,6 +623,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             watchedAppleEpoch = null
             selected = pkg
             selectionGeneration++
+            queuePreviews.invalidate()
             localLyrics.clear()
             lyricVersions.clear()
             lyricReads.observe(null)
@@ -1311,15 +1330,62 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         val content = epoch(selected) + "\u0000" + queue.joinToString("\u0000") { "${it.queueId}:${it.description.mediaId}:${it.description.mediaUri}:${it.description.title}" }
         return java.security.MessageDigest.getInstance("SHA-256").digest(content.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
     }
-    fun queueState(args: JSONObject = JSONObject()): JSONObject {
-        val queue = controllers[selected]?.queue ?: error("UNSUPPORTED_CAPABILITY")
+    private fun queueImagesEnabled(pkg: String): Boolean {
+        if (closed || accessError != null || !storage.active || !callbackGuard.canReadQueue(pkg) ||
+            !QueuePreviews.supported(pkg, apps[pkg])) return false
+        return if (pkg == QueuePreviews.APPLE) uiLibrary?.coverPreviews == true else music.available
+    }
+
+    fun queueState(args: JSONObject = JSONObject()) =
+        queuePage(controllers[selected]?.queue ?: error("UNSUPPORTED_CAPABILITY"), args)
+
+    /** Revalidate the whole queue after the provider read. A playback skip,
+     * source change or expired permission cannot give the next row old art. */
+    fun readQueue(args: JSONObject, authorized: () -> Boolean, done: (JSONObject?, String?) -> Unit) {
+        val known = QueuePages.known(args)
+        val pkg = selected
+        val generation = selectionGeneration
+        val currentEpoch = epoch(pkg)
+        val player = controllers[pkg] ?: error("UNSUPPORTED_CAPABILITY")
+        val queue = player.queue ?: error("UNSUPPORTED_CAPABILITY")
+        if (known == null || !queueImagesEnabled(pkg) || (pkg == QueuePreviews.MANGO && !mangoQueueEnabled()))
+            return done(queuePage(queue, args), null)
+        val page = queuePage(queue, args, QueuePreviews.WINDOW)
+        val start = page.getInt("offset")
+        val end = start + page.getJSONArray("items").length()
+        val icons = (start until end).map { queue[it].description.iconUri }
+        fun valid() = !closed && generation == selectionGeneration && selected == pkg &&
+            currentEpoch == epoch(pkg) && player === controllers[pkg] && queueImagesEnabled(pkg)
+        if (!authorized() || !valid()) return done(null, "STALE_LIBRARY")
+        queuePreviews.request(pkg, icons, known) { tiles, visited ->
+            val fresh = runCatching {
+                if (!authorized() || !valid()) return@runCatching false
+                val current = player.queue ?: return@runCatching false
+                if (current.size != queue.size) return@runCatching false
+                val freshRevision = if (pkg == QueuePreviews.MANGO) {
+                    if (!mangoQueueEnabled()) return@runCatching false
+                    mangoQueue(current).revision
+                } else queueRevision(current)
+                freshRevision == page.getString("revision") &&
+                    (start until end).all { current[it].description.iconUri == icons[it - start] }
+            }.getOrDefault(false)
+            if (!fresh) done(null, "STALE_LIBRARY")
+            else {
+                QueuePages.decorate(page, tiles, known, visited)
+                done(page, null)
+            }
+        }
+    }
+
+    private fun queuePage(queue: List<android.media.session.MediaSession.QueueItem>, args: JSONObject,
+                          window: Int = 50): JSONObject {
         require(queue.size <= QueuePages.MAX_ITEMS) { "QUEUE_LIMIT" }
         if (selected == PACKAGES.first() && mangoQueueEnabled()) {
             val view = mangoQueue(queue)
             val entries = queue.mapIndexed { index, item ->
                 QueuePages.Entry(item.queueId.toString(), item.description.title?.toString() ?: "Untitled", view.playable(index))
             }
-            return QueuePages.render(entries, view.revision, args, view::marker)
+            return QueuePages.render(entries, view.revision, args, window, view::marker)
         }
         val revision = if (selected == PACKAGES.last()) {
             val current = epoch(selected)
@@ -1328,7 +1394,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             if (appleQueue.observe(current, queue.size) { queue[it].appleRow() } || start) changed()
             checkNotNull(appleQueue.current(current))
         } else queueRevision(queue)
-        return QueuePages.render(queue.map { QueuePages.Entry(it.queueId.toString(), it.description.title?.toString() ?: "Untitled") }, revision, args)
+        return QueuePages.render(queue.map { QueuePages.Entry(it.queueId.toString(), it.description.title?.toString() ?: "Untitled") }, revision, args, window)
     }
     fun browse(parent: String?, page: Int, expectedRevision: String? = null, done: (JSONObject?, String?) -> Unit) {
         browseAuthorized(parent, page, expectedRevision, { true }, done = done)
@@ -1352,7 +1418,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         if (songQuery != null && !usingUi(pkg)) return done(null, "UNSUPPORTED_CAPABILITY")
         if (pkg == PACKAGES.first() && (parent?.startsWith("music:") == true || (parent == null && music.available && storage.active))) {
             if (!storage.active || !music.available) return done(null, "MUSIC_FOLDER_UNAVAILABLE")
-            music.browse(revision, parent ?: MusicCatalog.ROOT, page, expectedRevision, allowed, done)
+            music.browse(revision, parent ?: MusicCatalog.ROOT, page, expectedRevision, allowed, done, knownCovers)
             return
         }
         if (usingUi(pkg)) {

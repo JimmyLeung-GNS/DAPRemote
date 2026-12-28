@@ -1,5 +1,7 @@
 # Mac build and iPhone validation
 
+**28 December 2026 · 17:01 HKT.** Start with the [Mac handoff](test-results/2026-12-28-mac-handoff.md) and [version check](mac-iphone-quickstart.md#check-the-installed-builds-first). Current targets are iPhone and LyricsLive **0.2.0 (25)** and Watch and launcher **0.2.0 (13)**. All build numbers in earlier records refer to older checkpoints.
+
 **27 December 2026.** [Start with the phone 13 and Watch 11 checks](test-results/2026-12-27-slow-lyrics.md#physical-apple-checks). Verify installed versions first. The current shared iPhone app and LyricsLive target 0.2.0 (13). Watch and launcher target 0.2.0 (11). Repeat the physical timer, dialog, sleep, restart and Watch delivery checks with the existing personal signing setup. Keep the owner’s approvals and data.
 
 **26 December 2026 · 21:54 HKT.** [Use the current physical checklist](test-results/2026-12-26-interrupted-reader.md#physical-apple-checks). Check installed versions first. Target **0.2.0 (11)** for the shared iPhone app and LyricsLive, **0.2.0 (10)** for Watch and launcher. Test leaving the app just after opening Lyrics and compare timers on long files. Keep simulator results separate.
