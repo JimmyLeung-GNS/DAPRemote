@@ -908,7 +908,7 @@ class _LyricsPageState extends State<_LyricsPage> {
           'activating' => 'Watch connection starting. Try again in a moment.',
           'notPaired' => 'This iPhone has no paired Watch.',
           'notInstalled' =>
-            'Check that DX340 Remote is installed on your paired Watch.',
+            'Check that DAP Remote is installed on your paired Watch.',
           'unreachable' =>
             'Keep Lyrics open on your awake Watch and try again.',
           'changed' =>
@@ -1026,7 +1026,7 @@ class _LyricsPageState extends State<_LyricsPage> {
     'INVALID_LYRICS' =>
       'The file didn’t arrive intact. Try again to read it from Music.',
     'PHONE_ONLY' when r.panelLyricsKey.isNotEmpty =>
-      'Read the lines on the DX340, or add a timed LRC for this recording to follow the song.',
+      'Read the lines on the player, or add a timed LRC for this recording to follow the song.',
     'PHONE_ONLY' when r.musicLyrics =>
       'Play a song from Music with a matching .lrc file beside it, or add a copy from this phone.',
     'PHONE_ONLY' =>
@@ -1047,8 +1047,8 @@ class _LyricsPageState extends State<_LyricsPage> {
       'Apple Music couldn’t open its lyrics panel. Check the player for a prompt.',
     'LYRICS_UNAVAILABLE' when _received?['fromPanel'] != true && _canAskPanel =>
       r.canChooseMusicLyrics
-          ? 'Read the visible lines on the DX340. Use Find in Music to check other recordings for timed lyrics.'
-          : 'Read the visible lines on the DX340, or add a timed LRC for this recording.',
+          ? 'Read the visible lines on the player. Use Find in Music to check other recordings for timed lyrics.'
+          : 'Read the visible lines on the player, or add a timed LRC for this recording.',
     'LYRICS_UNAVAILABLE'
         when _received?['fromPanel'] != true && r.canChooseMusicLyrics =>
       'No exact match in Music. Use Find in Music to check other recordings or add a timed .lrc file.',

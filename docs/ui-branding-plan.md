@@ -1,5 +1,9 @@
 # Pending task UX-01: app UI and logo design
 
+## 29 December 2026 · DAP Remote and DAP Companion
+
+Use **DAP Remote** on phones and Watch and **DAP Companion** on the player. Show the actual connected model where it helps identify the device. Use the installed music app names for playback and browsing. The new names preserve existing app identities, service IDs and controller approvals. For same-name players, show short identifying endings in the chooser. If the current app becomes unavailable, keep the Bluetooth connection visible and remove its old playback and library controls. See [Windows and emulator checks](test-results/2026-12-29-dap-remote.md).
+
 ## 24 December 2026 · Lyrics and artwork on the street
 
 Assume both devices are offline. Show the current song’s lyrics from Player and the mini-player in Library or Queue when space allows. Mark local file pairs without moving a row. Offer **Find in Music** before online search when exact matching fails. Show the current album above local candidates so a concert version can be chosen without starting playback. [Reader and cover checks](test-results/2026-12-24-offline-lyrics-covers.md) distinguish simulated devices from the installed builds.

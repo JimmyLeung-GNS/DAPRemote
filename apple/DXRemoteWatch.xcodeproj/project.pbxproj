@@ -307,8 +307,8 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DXRemoteWatch/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "DX340 Remote";
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connect directly to your DX340 to control music and volume from this Watch.";
+				INFOPLIST_KEY_CFBundleDisplayName = "DAP Remote";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connect directly to your music player to control music and volume from this Watch.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(DX340_APP_ID)";
@@ -333,7 +333,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DXWatchLauncher/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "DX340 Remote";
+				INFOPLIST_KEY_CFBundleDisplayName = "DAP Remote";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(DX340_APP_ID).watchkitapp.launcher";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -355,7 +355,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DXWatchLauncher/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "DX340 Remote";
+				INFOPLIST_KEY_CFBundleDisplayName = "DAP Remote";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(DX340_APP_ID).watchkitapp.launcher";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -402,7 +402,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DX340_APP_ID = org.dx340.remote.ios;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -443,8 +443,8 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DXRemoteWatch/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "DX340 Remote";
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connect directly to your DX340 to control music and volume from this Watch.";
+				INFOPLIST_KEY_CFBundleDisplayName = "DAP Remote";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connect directly to your music player to control music and volume from this Watch.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(DX340_APP_ID)";
@@ -496,7 +496,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DX340_APP_ID = org.dx340.remote.ios;
 				ENABLE_NS_ASSERTIONS = NO;

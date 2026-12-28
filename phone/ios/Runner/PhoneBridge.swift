@@ -62,7 +62,7 @@ import UniformTypeIdentifiers
             "stateSampleId": remote.stateSampleId, "stateAgeMs": remote.stateAgeMs as Any? ?? NSNull(),
             "sources": remote.sources, "library": remote.library, "queue": remote.queue,
             "queueRevision": remote.queueRevision, "queuePage": remote.queuePage, "queueLoading": remote.queueLoading,
-            "devices": remote.devices.map { ["id": $0.identifier.uuidString, "name": $0.name ?? "Player"] },
+            "devices": remote.devices.map { ["id": $0.identifier.uuidString, "name": $0.name ?? "Player", "known": remote.knownPlayer($0)] as [String: Any] },
             "artworkBase64": remote.artwork?.base64EncodedString() as Any? ?? NSNull(),
             "lastArtworkBase64": remote.lastTrackArtwork?.base64EncodedString() as Any? ?? NSNull()
         ]
@@ -314,11 +314,21 @@ import UniformTypeIdentifiers
         case "scan": remote.scan()
         case "connectPlayer": remote.connectPlayer()
         case "searchPlayers": remote.searchPlayers()
+        case "searchNearby":
+            guard let player = args["player"] as? String, remote.searchNearby(player: player) else {
+                result(FlutterError(code: "PLAYER_CHANGED", message: "Check your connection before searching again.", details: nil)); return
+            }
+        case "cancelNearby": remote.cancelNearby(ticket: args["ticket"] as? String ?? "")
+        case "switchPlayer":
+            guard let ticket = args["ticket"] as? String, let value = args["id"] as? String, let id = UUID(uuidString: value),
+                  remote.switchPlayer(ticket: ticket, id: id) else {
+                result(FlutterError(code: "DEVICE_EXPIRED", message: "Search for nearby players again before switching.", details: nil)); return
+            }
         case "bluetoothSettings", "appSettings":
             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
         case "connect":
             guard let id = args["id"] as? String, let device = remote.devices.first(where: { $0.identifier.uuidString == id }) else {
-                result(FlutterError(code: "DEVICE_EXPIRED", message: "Find DX340 again before connecting.", details: nil)); return
+                result(FlutterError(code: "DEVICE_EXPIRED", message: "Find your player again before connecting.", details: nil)); return
             }
             remote.connect(device)
         case "disconnect": remote.disconnect()

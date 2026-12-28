@@ -19,12 +19,19 @@ internal enum class AssistedSource(
 
     fun installationIssue(context: Context): String? = try {
         val info = context.packageManager.getPackageInfo(packageId, 0)
-        checkVersion(info.versionName, info.longVersionCode)
+        installationIssue(info.applicationInfo?.enabled, info.versionName, info.longVersionCode)
     } catch (_: PackageManager.NameNotFoundException) {
         "MISSING_SOURCE"
     } catch (_: SecurityException) {
         "UI_VERSION_UNVERIFIED"
     }
+
+    // A disabled application cannot accept a launch or an assisted action.
+    // Keep using the existing unavailable-source code on the wire.
+    fun installationIssue(enabled: Boolean?, name: String?, build: Long): String? =
+        if (enabled == true) checkVersion(name, build) else "MISSING_SOURCE"
+
+    fun showOption(enabled: Boolean, issue: String?) = enabled || issue != "MISSING_SOURCE"
 
     fun checkVersion(name: String?, build: Long): String? =
         if ((name == version && build == code) || (this == APPLE && name == "7.1.0" && build == 1635L)) null
@@ -58,13 +65,13 @@ internal enum class AssistedSource(
 
     fun accessHelp(enabled: Boolean, issue: String?, granted: Boolean, bound: Boolean): String? = when {
         !enabled || issue != null || bound -> null
-        granted -> "If $title browsing stays inactive, open Accessibility and turn DX340 $title browsing off and on again."
-        else -> "To use $title browsing, open Accessibility and turn on DX340 $title browsing."
+        granted -> "If $title browsing stays inactive, open Accessibility and turn DAP $title browsing off and on again."
+        else -> "To use $title browsing, open Accessibility and turn on DAP $title browsing."
     }
 
     fun summary(enabled: Boolean, issue: String?, granted: Boolean, bound: Boolean) = when {
         !enabled -> "off"
-        issue == "MISSING_SOURCE" -> "app missing"
+        issue == "MISSING_SOURCE" -> "unavailable"
         issue != null -> "version not verified"
         !granted -> "needs access"
         !bound -> "inactive"

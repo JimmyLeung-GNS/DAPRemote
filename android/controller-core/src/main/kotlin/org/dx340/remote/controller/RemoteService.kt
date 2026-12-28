@@ -90,7 +90,7 @@ class RemoteService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!model.bluetoothReady) { model.bluetoothAvailabilityChanged(); stopSelf(startId); return START_NOT_STICKY }
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("remote", "DX340 connection", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel("remote", "Player connection", NotificationManager.IMPORTANCE_LOW))
         val message = RemoteNotice.message(model.connectionSetup.getString("phase"))
         startForeground(341, notification(message), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         foregroundMessage = message
@@ -101,7 +101,7 @@ class RemoteService : Service() {
         val launch = packageManager.getLaunchIntentForPackage(packageName) ?: Intent()
         val open = PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "remote").setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("DX340 Remote").setContentText(message).setContentIntent(open)
+            .setContentTitle("DAP Remote").setContentText(message).setContentIntent(open)
             .setOnlyAlertOnce(true).setShowWhen(false).setOngoing(true).build()
     }
     override fun onDestroy() {

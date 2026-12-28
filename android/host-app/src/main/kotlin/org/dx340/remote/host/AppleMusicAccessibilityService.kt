@@ -1,6 +1,7 @@
 package org.dx340.remote.host
 
 import android.accessibilityservice.AccessibilityService
+import org.dx340.remote.sources.SupportedSources
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import android.os.Build
 import android.graphics.Rect
@@ -29,7 +30,7 @@ class AppleMusicAccessibilityService : AccessibilityService() {
     companion object {
         var instance: AppleMusicAccessibilityService? = null; private set
         private const val PREFETCH = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_DEPTH_FIRST or AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE
-        const val PACKAGE = "com.apple.android.music"
+        const val PACKAGE = SupportedSources.APPLE
     }
     private val main = Handler(Looper.getMainLooper())
     private var offlineContext = false

@@ -1,4 +1,4 @@
-# DX340 Remote shared phone app
+# DAP Remote shared phone app
 
 Flutter 3.41.4 / Dart 3.11.1. Shared Player, Library, Queue and Setup UI; native Kotlin Android Bluetooth/service and Swift CoreBluetooth/restoration underneath. No third-party BLE plugin or runtime network path.
 

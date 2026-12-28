@@ -25,8 +25,8 @@ targets:
     info:
       path: DXRemote/Info.plist
       properties:
-        CFBundleDisplayName: DX340 Remote
-        NSBluetoothAlwaysUsageDescription: Connect directly to your DX340 to browse and control its music over Bluetooth.
+        CFBundleDisplayName: DAP Remote
+        NSBluetoothAlwaysUsageDescription: Connect directly to your music player to browse and control its music over Bluetooth.
         UIBackgroundModes: [bluetooth-central]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

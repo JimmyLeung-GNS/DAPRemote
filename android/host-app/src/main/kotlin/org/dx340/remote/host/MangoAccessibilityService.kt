@@ -1,6 +1,7 @@
 package org.dx340.remote.host
 
 import android.accessibilityservice.AccessibilityService
+import org.dx340.remote.sources.SupportedSources
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
@@ -30,7 +31,7 @@ import java.util.UUID
 class MangoAccessibilityService : AccessibilityService() {
     companion object {
         var instance: MangoAccessibilityService? = null; private set
-        const val PACKAGE = "com.ibasso.music"
+        const val PACKAGE = SupportedSources.MANGO
         private const val PREFETCH = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID or AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE
     }
     private val main = Handler(Looper.getMainLooper())
@@ -221,7 +222,7 @@ class MangoAccessibilityService : AccessibilityService() {
         return JSONObject().put("uiAssisted", true).put("title", "Mango local folders").put("revision", revision).put("page", 0)
             .put("parent", SourceRegistry.MANGO_UI_ROOT).put("backId", SourceRegistry.MANGO_NATIVE_ROOT).put("nextPage", JSONObject.NULL)
             .put("items", JSONArray().apply { actions.forEach { (id, action) -> put(JSONObject().put("id", id).put("title", action.title)
-                .put("subtitle", if (action.storage == "sd" && !sdAvailable) MangoStorageAvailability.UNAVAILABLE_HINT else "DX340 must stay awake and unlocked")
+                .put("subtitle", if (action.storage == "sd" && !sdAvailable) MangoStorageAvailability.UNAVAILABLE_HINT else "The player must stay awake and unlocked")
                 .put("browsable", action.storage != "sd" || sdAvailable).put("playable", false)) } })
     }
     private fun result(current: Tree, storage: String, page: Int, end: Boolean = false,

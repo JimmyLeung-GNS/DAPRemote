@@ -8,7 +8,8 @@ internal object HostNotice {
     fun connectedTitle(count: Int) = if (count == 1) "Remote connected" else "$count remotes connected"
 
     fun message(bluetooth: Boolean, recovering: Boolean, restart: Boolean,
-                advertising: Boolean, connected: Int, pending: Boolean) = when {
+                advertising: Boolean, connected: Int, pending: Boolean, unsupported: Boolean = false) = when {
+        unsupported -> "Bluetooth advertising is unavailable on this player"
         !bluetooth -> OFF
         recovering -> "Restoring phone control"
         restart -> "Open Companion to restart phone control"

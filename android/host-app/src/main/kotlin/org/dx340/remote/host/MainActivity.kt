@@ -54,12 +54,17 @@ class MainActivity : Activity() {
     private lateinit var wakeOption: CheckBox
     private lateinit var appleMode: Button
     private lateinit var appleCovers: CheckBox
+    private lateinit var coverDetails: TextView
+    private lateinit var openApple: Button
+    private lateinit var testMango: Button
     private lateinit var mangoMode: Button
     private lateinit var appleDetails: TextView
     private lateinit var mangoDetails: TextView
     private lateinit var browsingHelp: TextView
     private lateinit var browsingAccess: Button
     private var appIssues = emptyMap<AssistedSource, String?>()
+    private var appleImagesSupported = false
+    private lateinit var testMangoHelp: TextView
     private lateinit var controllers: ControllerManagementPanel
     private var showSetup = false
     private var showBrowsing = false
@@ -79,7 +84,7 @@ class MainActivity : Activity() {
         enableAction = savedInstanceState?.getString("enableAction")
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(24)) }
         setContentView(ScrollView(this).apply { addView(content); setOnApplyWindowInsetsListener { view, insets -> val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()); view.setPadding(bars.left, bars.top, bars.right, bars.bottom); insets } })
-        label("DX340 Companion", 16f)
+        label(PlayerSetup.heading(android.os.Build.MODEL), 16f)
         title = label("", 28f, true).apply {
             setPadding(0, dp(8), 0, dp(4))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -127,7 +132,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        label("Choose Internal storage → Music for read-only browsing with the screen off. When you open Lyrics, Companion can also read a matching .lrc file here for Mango or Apple Music.", parent = browsingActions)
+        label("Choose the Music folder on this player for read-only browsing with the screen off. Companion can also read a matching .lrc file here when you open Lyrics.", parent = browsingActions)
         wakeOption = CheckBox(this).apply {
             text = "Let the phone wake this player for music"
             minHeight = dp(48)
@@ -139,10 +144,10 @@ class MainActivity : Activity() {
             }
         }
         browsingActions.addView(wakeOption)
-        label("Opening Apple Music downloads or playing a local file can light the screen and dismiss a swipe screen. Secure locks still need you to unlock.", parent = browsingActions)
+        label("Opening downloads or playing a local file can wake this player and dismiss a swipe screen. Secure locks still need you to unlock.", parent = browsingActions)
         browsingHelp = label("", parent = browsingActions)
         browsingAccess = button("Open Accessibility settings", browsingActions) { openBrowsingAccess() }
-        label("Playback controls and Mango albums work independently of these options.", parent = browsingActions)
+        label("Available playback controls work independently of these options.", parent = browsingActions)
         mangoMode = button("Enable optional Mango browsing", browsingActions) {
             toggleBrowsing(AssistedSource.MANGO)
         }
@@ -158,13 +163,16 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked ->
                 AppleCovers.set(this@MainActivity, checked)
                 HostService.instance?.sources?.externalStateChanged()
+                refresh()
             }
         }
         browsingActions.addView(appleCovers)
-        label("While you browse, Companion temporarily captures the visible Apple Music screen to crop small covers. It sends only thumbnails to your approved phone and never saves the screen image.", parent = browsingActions)
-        button("Open Apple Music", browsingActions) { packageManager.getLaunchIntentForPackage("com.apple.android.music")?.let { startActivity(it) } }
-        button("Test Mango library on this DX340", browsingActions) { startActivity(Intent(this, BrowseTestActivity::class.java)) }
-        label("This checks browsing on this player. Test Bluetooth control separately from the phone.", parent = browsingActions)
+        coverDetails = label("", parent = browsingActions)
+        openApple = button("Open Apple Music", browsingActions) {
+            packageManager.getLaunchIntentForPackage(AssistedSource.APPLE.packageId)?.let { startActivity(it) }
+        }
+        testMango = button("Test Mango library on this player", browsingActions) { startActivity(Intent(this, BrowseTestActivity::class.java)) }
+        testMangoHelp = label("This checks browsing on this player. Test Bluetooth control separately from the phone.", parent = browsingActions)
 
         section("Advanced")
         lateinit var advanced: LinearLayout
@@ -196,6 +204,7 @@ class MainActivity : Activity() {
         technical = label("", 16f, parent = advanced).apply { setTextIsSelectable(true) }
         advanced.visibility = if (showAdvanced) View.VISIBLE else View.GONE
         advancedToggle.text = if (showAdvanced) "Hide advanced controls" else "Show advanced controls"
+        checkApps()
         refresh()
         if (intent.getBooleanExtra("developmentProbe", false) && applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) start("PROBE")
     }
@@ -270,6 +279,7 @@ class MainActivity : Activity() {
     }
     private fun checkApps() {
         appIssues = AssistedSource.entries.associateWith { it.installationIssue(this) }
+        appleImagesSupported = appIssues[AssistedSource.APPLE] == null && AppleCovers.supported(this)
     }
 
     private fun toggleBrowsing(source: AssistedSource) {
@@ -346,7 +356,9 @@ class MainActivity : Activity() {
             restoring = starting || service?.recovering == true, failed = service?.transportNeedsRestart == true,
             advertising = service?.advertising == true, connected = service?.activeControllers?.size ?: 0,
             pending = service?.pending != null, joining = service?.joining == true, seconds = (remaining + 999) / 1000,
-            retrying = service?.recovering == true)
+            retrying = service?.recovering == true,
+            unsupported = service?.advertisingUnsupported == true ||
+                !packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE))
         // A countdown should not cause a live-region announcement every second.
         title.accessibilityLiveRegion = if (remaining > 0 && service?.pending == null) View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
         if (title.text != screen.title) title.text = screen.title
@@ -385,6 +397,8 @@ class MainActivity : Activity() {
             val issue = appIssues[source]
             if (granted || (enabled && issue == null)) canReviewAccess = true
             source.accessHelp(enabled, issue, granted, bound)?.let { help.add(it) }
+            button.visibility = if (source.showOption(enabled, issue)) View.VISIBLE else View.GONE
+            details.visibility = button.visibility
             button.isEnabled = source.canToggle(enabled, issue)
             button.text = if (enabled) "Disable optional $name browsing" else "Enable optional $name browsing"
             details.text = if (issue == null) hint else source.explanation(issue)
@@ -396,9 +410,20 @@ class MainActivity : Activity() {
         val apple = status(AssistedSource.APPLE,
             AppleMusicAccessibilityService.instance != null, appleMode, appleDetails, "Apple Music",
             "Apple Music manages downloads. Companion can close Now Playing or Queue to open Downloaded. Search downloads enters your text in Songs. Lyrics are read only on request.")
-        appleCovers.isEnabled = getSharedPreferences("apple-ui", MODE_PRIVATE).getBoolean("enabled", false) &&
-            appIssues[AssistedSource.APPLE] == null
-        browsingSummary.text = "Music folder · ${if (shared) "shared" else "not shared"}\nMango · $mango    Apple Music · $apple"
+        val appleIssue = appIssues[AssistedSource.APPLE]
+        val mangoIssue = appIssues[AssistedSource.MANGO]
+        openApple.visibility = if (appleIssue == "MISSING_SOURCE") View.GONE else View.VISIBLE
+        testMango.visibility = if (mangoIssue == null) View.VISIBLE else View.GONE
+        testMangoHelp.visibility = testMango.visibility
+        val appleEnabled = getSharedPreferences("apple-ui", MODE_PRIVATE).getBoolean("enabled", false)
+        appleCovers.visibility = if (appleCovers.isChecked || appleImagesSupported)
+            View.VISIBLE else View.GONE
+        coverDetails.visibility = appleCovers.visibility
+        appleCovers.isEnabled = appleCovers.isChecked || (appleEnabled && appleImagesSupported)
+        coverDetails.text = PlayerSetup.coverHelp(appleImagesSupported, appleEnabled)
+        browsingSummary.text = PlayerSetup.browsing(shared,
+            mango.takeUnless { mangoIssue == "MISSING_SOURCE" },
+            apple.takeUnless { appleIssue == "MISSING_SOURCE" })
         browsingHelp.visibility = if (help.isEmpty()) View.GONE else View.VISIBLE
         browsingHelp.text = help.joinToString("\n")
         browsingAccess.visibility = if (canReviewAccess) View.VISIBLE else View.GONE

@@ -232,6 +232,50 @@ void main() {
     },
   );
   for (final os in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      '$os a disabled app cannot leave a stale queue or reader behind',
+      (t) async {
+        debugDefaultTargetPlatformOverride = os;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final b = FakeBridge();
+        final r = Remote(b);
+        await t.pumpWidget(DapRemoteApp(remote: r));
+        await t.pumpAndSettle();
+        final data = player(m, {a});
+        data['state'].addAll({'title': 'Previous song', 'playing': true});
+        data['queue'] = {
+          'items': [
+            {'id': 'old', 'title': 'Stale queue row'},
+          ],
+        };
+        r.accept(data);
+        await t.pumpAndSettle();
+        b.calls.clear();
+        for (final name in ['Queue', 'Library']) {
+          await t.tap(find.text(name).last);
+          await t.pumpAndSettle();
+          expect(find.text('$name unavailable'), findsOneWidget);
+          expect(find.text('Previous song'), findsNothing);
+          expect(find.text('Stale queue row'), findsNothing);
+          expect(
+            find.byKey(const ValueKey('browsing-playback-bar')),
+            findsNothing,
+          );
+          expect(find.bySemanticsLabel('Refresh queue'), findsNothing);
+          expect(b.calls, isEmpty);
+        }
+        final music = find.bySemanticsLabel('Apple Music');
+        expect(music, findsOneWidget);
+        await t.tap(music);
+        await t.pumpAndSettle();
+        expect(b.calls.single.$2, {
+          'type': 'SELECT_SOURCE',
+          'args': {'source': a},
+        });
+        await t.pumpWidget(const SizedBox());
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
     for (final single in [m, a, 'none']) {
       for (final large in [false, true]) {
         testWidgets(
@@ -248,9 +292,12 @@ void main() {
             final r = Remote(b);
             await t.pumpWidget(DX340App(remote: r));
             await t.pumpAndSettle();
-            r.accept(
-              player(single == a ? a : m, single == 'none' ? {} : {single}),
+            final data = player(
+              single == a ? a : m,
+              single == 'none' ? {} : {single},
             );
+            if (single == 'none') data['state']['title'] = 'No active track';
+            r.accept(data);
             await t.pumpAndSettle();
             b.calls.clear();
             expect(find.textContaining(' · unavailable'), findsNothing);
@@ -291,6 +338,34 @@ void main() {
             } else if (single == a) {
               expect(b.calls.single.$2, {'section': 'Playlists'});
             } else {
+              expect(find.text('Library unavailable'), findsOneWidget);
+              expect(
+                find.text('Mango Player library unavailable'),
+                findsNothing,
+              );
+              await t.tap(find.text('Queue').last);
+              await t.pumpAndSettle();
+              expect(find.text('Queue unavailable'), findsOneWidget);
+              expect(find.text('No active track'), findsNothing);
+              expect(
+                find.byKey(const ValueKey('browsing-playback-bar')),
+                findsNothing,
+              );
+              await t.scrollUntilVisible(
+                find.text('Back to Player').hitTestable(),
+                160,
+                scrollable: find
+                    .descendant(
+                      of: find.byType(ListView),
+                      matching: find.byType(Scrollable),
+                    )
+                    .first,
+              );
+              await t.pumpAndSettle();
+              await t.tap(find.text('Back to Player'));
+              await t.pumpAndSettle();
+              expect(find.bySemanticsLabel('Refresh player'), findsOneWidget);
+              expect(find.text('Queue unavailable'), findsNothing);
               expect(b.calls, isEmpty);
             }
             expect(t.takeException(), isNull);

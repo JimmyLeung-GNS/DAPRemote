@@ -17,7 +17,7 @@ struct RemoteView: View {
     }
     var body: some View {
         TabView(selection: $destination) {
-            NavigationStack { PlayerView(connection: connection).navigationTitle("DX340") }.tabItem { Label("Player", systemImage: "play.circle") }.tag(Destination.player)
+            NavigationStack { PlayerView(connection: connection).navigationTitle("DAP Remote") }.tabItem { Label("Player", systemImage: "play.circle") }.tag(Destination.player)
             NavigationStack { LibraryView(connection: connection, parent: nil, openSetup: { destination = .setup }).navigationTitle("Library") }.id(connection.sourceScope).tabItem { Label("Library", systemImage: "music.note.list") }.tag(Destination.library)
             NavigationStack { QueueView(connection: connection, openSetup: { destination = .setup }).navigationTitle("Queue") }.tabItem { Label("Queue", systemImage: "list.bullet") }.tag(Destination.queue)
             NavigationStack { SetupView(connection: connection).navigationTitle("Setup") }.tabItem { Label("Setup", systemImage: "antenna.radiowaves.left.and.right") }.tag(Destination.setup)
@@ -82,11 +82,11 @@ private struct LibraryView: View {
         List {
             ConnectionStatusSection(connection: connection)
             if !connection.authorized {
-                Text("Connect to DX340 in Setup to browse its library.")
+                Text("Connect to your player in Setup to browse its library.")
                 Button("Open Setup", action: openSetup)
             }
-            else if connection.assistedBrowsing { Text((connection.state["capabilities"] as? [String: Any])?["reason"] as? String ?? "Apple Music needs DX340 awake and unlocked.").foregroundStyle(.secondary) }
-            else if !connection.can("canBrowse") { Text("This source has not exposed a usable browse connection. Open it on DX340 and refresh.").foregroundStyle(.secondary) }
+            else if connection.assistedBrowsing { Text((connection.state["capabilities"] as? [String: Any])?["reason"] as? String ?? "Apple Music needs the player awake and unlocked.").foregroundStyle(.secondary) }
+            else if !connection.can("canBrowse") { Text("This source has not exposed a usable browse connection. Open it on your player and refresh.").foregroundStyle(.secondary) }
             let expired = connection.library["invalidated"] as? Bool == true
             if expired { Text("This page expired after a song selection. Browse source library again.") }
             Button(expired ? "Browse source library" : "Refresh library") {
@@ -127,7 +127,7 @@ private struct QueueView: View {
                 Text("Queue items \(offset + 1)–\(offset + connection.queue.count) of \(total)")
             }
             if !connection.authorized {
-                Text("Connect to DX340 in Setup to view its queue.")
+                Text("Connect to your player in Setup to view its queue.")
                 Button("Open Setup", action: openSetup)
             }
             else if !connection.can("canReadQueue") { Text("This source has not exposed a readable queue.") }
@@ -151,13 +151,13 @@ private struct SetupView: View {
     var body: some View {
         List {
             ConnectionStatusSection(connection: connection)
-            Section { Text("Music stays on DX340. Open pairing on the companion, accept system pairing, then approve this controller on DX340.") }
+            Section { Text("Music stays on your player. Open pairing on the companion, accept system pairing, then approve this controller on your player.") }
             Section("Connect") {
-                Button("Find DX340") { connection.scan() }
-                ForEach(connection.devices, id: \.identifier) { device in Button(device.name ?? "DX340") { connection.connect(device) } }
+                Button("Find a player") { connection.scan() }
+                ForEach(connection.devices, id: \.identifier) { device in Button(device.name ?? "Player") { connection.connect(device) } }
                 Button("Retry authorization after approval") { connection.authorize() }
                 if connection.canRequestControl {
-                    Text("Taking control here disconnects the other approved controller. Music keeps playing on DX340.")
+                    Text("Taking control here disconnects the other approved controller. Music keeps playing on your player.")
                     Button("Take control on this phone") { connection.requestControl() }
                 }
                 Button("Disconnect") { connection.disconnect() }

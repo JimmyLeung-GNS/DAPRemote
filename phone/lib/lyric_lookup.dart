@@ -29,7 +29,7 @@ class LyricLookup {
   final LyricHttp? _request;
   final DateTime Function() _now;
   static const _userAgent =
-      'DX340 Remote v0.2.0 (https://github.com/JimmyLeung-GNS/DX340Remote)';
+      'DAP Remote v0.2.0 (https://github.com/JimmyLeung-GNS/DAPRemote)';
   static const _limit = 2 * 1024 * 1024;
   DateTime? _retryAt;
   HttpClient? _client;

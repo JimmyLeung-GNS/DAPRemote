@@ -9,8 +9,10 @@ param(
     [string]$PlatformDeveloper,
     [string]$Runtime,
     [string]$ZlibRoot,
-    [switch]$LyricsOnly
+    [switch]$LyricsOnly,
+    [switch]$ConnectionsOnly
 )
+if ($LyricsOnly -and $ConnectionsOnly) { throw 'Select just one test group.' }
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
@@ -96,12 +98,16 @@ try {
             throw "Update XCTest discovery for the current $class method signatures."
         }
         if ($LyricsOnly -and $class -eq 'WatchControlsTests') { continue }
+        if ($ConnectionsOnly -and $class -ne 'FramingTests') { continue }
         $beforeSuite = $total
         'testCase(['
         foreach ($method in $methods) {
             $name = $method.Groups[1].Value
             if ($class -eq 'WatchLyricsTests' -and $name -eq 'testWatchCorrectionIsBoundToTheRecordingAndScheduleWithoutSavingWords') {
                 # The timing preference fingerprint uses CryptoKit on Apple systems.
+                continue
+            }
+            if ($ConnectionsOnly -and $name -notmatch '^test(NearbyPlayers|RecentPlayers|DiscoveryNever|ApprovalObservation|SharedConnectionSetup|ApprovalAndControl|ConnectionSetupDeadline|SavedSearch|SavedReturn|ForegroundDoes|ForegroundStarts|RestoredLink|CancelledSetup|LatestArtworkWins|StateRefreshOnly)') {
                 continue
             }
             if ($LyricsOnly -and $class -eq 'FramingTests' -and

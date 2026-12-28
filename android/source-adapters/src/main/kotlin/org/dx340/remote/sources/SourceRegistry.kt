@@ -17,12 +17,14 @@ import java.util.UUID
 import org.dx340.remote.library.RevisionGuard
 import org.dx340.remote.protocol.AuthorizationSession
 import org.dx340.remote.library.LibraryIndex
+import org.dx340.remote.sources.SupportedSources.APPLE
+import org.dx340.remote.sources.SupportedSources.MANGO
 
-/** Uses only public Android 13 APIs and our real application identity. */
+/** Uses only public Android APIs and our real application identity. */
 class SourceRegistry(private val context: Context, private val listener: ComponentName, private val uiLibrary: UiLibraryAdapter? = null, private val mangoUiLibrary: UiLibraryAdapter? = null,
-                     initialSource: String = PACKAGES.first(), private val changed: () -> Unit) {
+                     initialSource: String = MANGO, private val changed: () -> Unit) {
     companion object {
-        val PACKAGES = listOf("com.ibasso.music", "com.apple.android.music")
+        val PACKAGES = SupportedSources.packages
         const val MANGO_UI_ROOT = "mango-ui:root"
         const val MANGO_PLAYLIST_UI_ROOT = "mango-ui:playlists"
         const val MANGO_NATIVE_ROOT = "mango-native:root"
@@ -103,7 +105,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             items.remove(pkg); proofs.remove(pkg); nativePages.invalidate(pkg)
             rootSamples.remove(pkg); browserStatus.remove(pkg)
             runCatching { old?.disconnect() }
-            if (pkg == PACKAGES.first()) {
+            if (pkg == MANGO) {
                 main.removeCallbacks(retryMango)
                 rebinds = 0
                 adjacent.clear()
@@ -129,7 +131,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     private var lastPlayCheck = JSONObject()
     private val routePass = Runnable { refresh() }
     private val retryMango = Runnable {
-        val pkg = PACKAGES.first()
+        val pkg = MANGO
         val browser = browsers[pkg]
         if (!closed && accessError == null && browser?.isConnected == false &&
             browserStatus[pkg] != "CONNECTING" && rebinds < 2) {
@@ -208,12 +210,12 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     fun storageDiagnostic(): JSONObject = storage.diagnostic().put("libraryInvalidations", storageInvalidations)
     private fun attach(pkg: String, controller: MediaController) {
         if (closed || accessError != null || !available(pkg)) return
-        if (pkg == PACKAGES.first() && controller.sessionToken == retiredMangoToken) return
+        if (pkg == MANGO && controller.sessionToken == retiredMangoToken) return
         if (tokens[pkg] == controller.sessionToken) {
             callbackGuard.refreshQueue(pkg) {
                 val rows = controller.queue
-                if (pkg == PACKAGES.last()) observeAppleQueue(rows)
-                if (pkg == PACKAGES.first() && pkg == selected) {
+                if (pkg == APPLE) observeAppleQueue(rows)
+                if (pkg == MANGO && pkg == selected) {
                     try { adjacent.refreshed { mangoWindow(rows, it) } }
                     catch (_: Exception) { adjacent.clear() }
                 }
@@ -227,11 +229,11 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         val lease = callbackGuard.replace(pkg, controller.queue != null)
         callbacks[pkg]?.let { controllers[pkg]?.unregisterCallback(it) }
         val nextEpoch = UUID.randomUUID().toString()
-        if (pkg == PACKAGES.last()) appleSessionStart.attached(epoch(pkg), nextEpoch, pkg in controllers)
+        if (pkg == APPLE) appleSessionStart.attached(epoch(pkg), nextEpoch, pkg in controllers)
         epochs[pkg] = nextEpoch; tokens[pkg] = controller.sessionToken
         items.remove(pkg); proofs.remove(pkg); nativePages.invalidate(pkg)
         controllers[pkg] = controller
-        val clock = if (pkg == PACKAGES.first()) {
+        val clock = if (pkg == MANGO) {
             mangoClock = if (runCatching { supportedMangoVersion() }.getOrDefault(false)) MangoPlaybackClock() else null
             mangoClock
         } else null
@@ -260,14 +262,14 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             }
             override fun onQueueChanged(queue: MutableList<android.media.session.MediaSession.QueueItem>?) =
                 callbackGuard.queueChanged(lease, queue != null) {
-                    if (pkg == PACKAGES.first()) adjacent.clear()
-                    if (pkg == PACKAGES.last()) observeAppleQueue(queue)
+                    if (pkg == MANGO) adjacent.clear()
+                    if (pkg == APPLE) observeAppleQueue(queue)
                     changed()
                 }
             override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = callbackGuard.dispatch(lease, changed)
             override fun onSessionDestroyed() {
                 if (!callbackGuard.retire(lease)) return
-                if (pkg == PACKAGES.first()) {
+                if (pkg == MANGO) {
                     retiredMangoToken = tokens[pkg]
                     if (browsers[pkg]?.isConnected == true && browsers[pkg]?.sessionToken == retiredMangoToken) {
                         browsers.remove(pkg)?.disconnect()
@@ -285,7 +287,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     }
     private fun detach(pkg: String) {
         val old = controllers.remove(pkg) ?: return
-        if (pkg == PACKAGES.first()) {
+        if (pkg == MANGO) {
             mangoClock = null
             localLyrics.clear()
         }
@@ -311,7 +313,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                 for (pkg in PACKAGES) {
                     if (!available(pkg)) continue
                     val active = live.firstOrNull { it.packageName == pkg &&
-                        (pkg != PACKAGES.first() || it.sessionToken != retiredMangoToken) }
+                        (pkg != MANGO || it.sessionToken != retiredMangoToken) }
                     val browser = browsers[pkg]
                     val candidate = active ?: browser?.takeIf { it.isConnected }?.let {
                         MediaController(context, it.sessionToken)
@@ -351,7 +353,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                     val b = browser
                     rootSamples.remove(pkg)
                     browserStatus[pkg] = "CONNECTED"
-                    if (pkg == PACKAGES.first()) { rebinds = 0; main.removeCallbacks(retryMango) }
+                    if (pkg == MANGO) { rebinds = 0; main.removeCallbacks(retryMango) }
                     refresh()
                     val probeEpoch = epoch(pkg)
                     val callback = object : MediaBrowser.SubscriptionCallback() {
@@ -377,14 +379,14 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                     nativePages.invalidate(pkg)
                     rootSamples.remove(pkg)
                     browserStatus[pkg] = reason
-                    if (pkg == PACKAGES.first()) scheduleRebind()
+                    if (pkg == MANGO) scheduleRebind()
                     refresh()
                 }
                 override fun onConnectionFailed() = unavailable("CLIENT_DENIED_OR_FAILED")
                 override fun onConnectionSuspended() = unavailable("SUSPENDED")
             }, null)
             browsers[pkg] = browser
-            try { browser.connect() } catch (e: Exception) { browserStatus[pkg] = "FAILED:${e.javaClass.simpleName}"; if (pkg == PACKAGES.first()) scheduleRebind() }
+            try { browser.connect() } catch (e: Exception) { browserStatus[pkg] = "FAILED:${e.javaClass.simpleName}"; if (pkg == MANGO) scheduleRebind() }
         }
         changed()
     }
@@ -396,10 +398,10 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     // Apple Music 7.1 can accept the browser but deny its root subscription.
     // Require actual source rows before offering direct browsing or native item selection.
     private fun nativeLibrary(pkg: String): Boolean = browsers[pkg]?.isConnected == true &&
-        (pkg != PACKAGES[1] || (rootSamples[pkg]?.optInt("count", 0) ?: 0) > 0)
-    private fun usingUi(pkg: String) = pkg == PACKAGES[1] && uiLibrary?.enabled == true && !nativeLibrary(pkg)
+        (pkg != APPLE || (rootSamples[pkg]?.optInt("count", 0) ?: 0) > 0)
+    private fun usingUi(pkg: String) = pkg == APPLE && uiLibrary?.enabled == true && !nativeLibrary(pkg)
     private fun supports(pkg: String, flag: Long) = ((controllers[pkg]?.playbackState?.actions ?: 0L) and flag) != 0L
-    private fun sourceName(pkg: String) = if (pkg == PACKAGES.first()) "Mango Player" else "Apple Music"
+    private fun sourceName(pkg: String) = SupportedSources.displayName(pkg)
     fun capabilities(pkg: String, volume: JSONObject? = null): JSONObject = if (!available(pkg)) {
         apps[pkg].unavailableCapabilities(sourceName(pkg))
     } else JSONObject().apply {
@@ -408,13 +410,13 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         val player = controllers[pkg]
         val playback = player?.playbackState
         val normal = playback?.state == PlaybackState.STATE_PAUSED || playback?.state == PlaybackState.STATE_PLAYING
-        val recoverable = pkg == PACKAGES.first() && player != null && MangoResume.stalled(playback?.state) &&
+        val recoverable = pkg == MANGO && player != null && MangoResume.stalled(playback?.state) &&
             nativeSelectionSupported(pkg) && callbackGuard.canReadQueue(pkg) && mangoTrack(player, playback) != null
         put("canPlay", recoverable || (normal && (supports(pkg, PlaybackState.ACTION_PLAY) ||
-            (pkg == PACKAGES[0] && verification.getString("mangoObservedPlayVersion", null) == version(pkg)))))
+            (pkg == MANGO && verification.getString("mangoObservedPlayVersion", null) == version(pkg)))))
         if (recoverable) put("restartCurrent", true)
         put("canPause", player != null && (supports(pkg, PlaybackState.ACTION_PAUSE) ||
-            (pkg == PACKAGES[0] && verification.getString("mangoPauseVersion", null) == version(pkg))))
+            (pkg == MANGO && verification.getString("mangoPauseVersion", null) == version(pkg))))
         put("canNext", supports(pkg, PlaybackState.ACTION_SKIP_TO_NEXT)); put("canPrevious", supports(pkg, PlaybackState.ACTION_SKIP_TO_PREVIOUS))
         put("canSeek", supports(pkg, PlaybackState.ACTION_SEEK_TO)); put("canReadQueue", callbackGuard.canReadQueue(pkg))
         put("continuousQueue", true)
@@ -423,19 +425,19 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             if (usingUi(pkg) || nativeCoverAccess(pkg)) put("canReadLibraryQueueCovers", true)
         }
         put("canPlayQueueItem", supports(pkg, PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM))
-        val musicAvailable = pkg == PACKAGES.first() && music.available && storage.active
+        val musicAvailable = pkg == MANGO && music.available && storage.active
         if (sessionReady && music.available && storage.active) {
             put("canReadMusicLyrics", true)
             put("canChooseMusicLyrics", true)
         }
-        if (pkg == PACKAGES.first()) {
+        if (pkg == MANGO) {
             put("canBrowseMusicFolder", musicAvailable)
             put("canReadMusicCovers", musicAvailable)
             put("canBrowseMangoCategories", nativeLibrary(pkg))
             if (nativeCoverAccess(pkg)) put("canReadMangoCovers", true)
             put("canPlayMusicFile", musicAvailable && mangoUiLibrary?.ready == true && player != null)
         }
-        val assisted = if (pkg == PACKAGES.first()) mangoUiLibrary else uiLibrary
+        val assisted = SupportedSources.adapter(pkg, mangoUiLibrary, uiLibrary)
         if (assisted?.wakeEnabled == true) put("canWakeForLibrary", true)
         if (usingUi(pkg) && assisted?.supportsAppleSections == true) {
             put("appleSections", true)
@@ -451,12 +453,12 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         put("canPlayNativeItem", nativeSelectionSupported(pkg))
         // Older controllers keep Mango's read-only queue. Never fetch the
         // queue from a routine capability report to infer support.
-        if (pkg == PACKAGES.first() && sessionReady && player != null &&
+        if (pkg == MANGO && sessionReady && player != null &&
             mangoQueueEnabled(optBoolean("canPlayNativeItem"), playback)) put("canPlayMangoQueue", true)
-        put("canPlayItem", nativeSelectionSupported(pkg) || (usingUi(pkg) && uiLibrary?.ready == true) || (pkg == PACKAGES[0] && mangoUiLibrary?.ready == true))
+        put("canPlayItem", nativeSelectionSupported(pkg) || (usingUi(pkg) && uiLibrary?.ready == true) || (pkg == MANGO && mangoUiLibrary?.ready == true))
         put("browseMode", if (usingUi(pkg)) "ui-assisted" else "direct")
-        put("canBrowseFolders", pkg == PACKAGES[0] && mangoUiLibrary?.ready == true)
-        if (pkg == PACKAGES[0] && mangoUiLibrary?.enabled == true) put("uiBrowseReason", mangoUiLibrary.explanation)
+        put("canBrowseFolders", pkg == MANGO && mangoUiLibrary?.ready == true)
+        if (pkg == MANGO && mangoUiLibrary?.enabled == true) put("uiBrowseReason", mangoUiLibrary.explanation)
         put("canSearch", false)
         put("canAdjustVolume", pkg == selected && (volume ?: outputVolume.state()).let {
             it.optBoolean("verified") || it.has("levelToken")
@@ -472,7 +474,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             // A connected browser or saved Mango verification must not keep controls enabled.
             keys().asSequence().filter { it.startsWith("can") }.toList().forEach { put(it, false) }
             remove("uiBrowseReason")
-            put("reason", "On DX340, enable playback session access in Notification access settings, then refresh.")
+            put("reason", "On the player, enable playback session access in Notification access settings, then refresh.")
         }
     }
     fun sources(includeProbe: Boolean = true): JSONArray = JSONArray().apply { PACKAGES.forEach { pkg ->
@@ -486,7 +488,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     } }
     /** Bind one visible time observation to a complete, still-playing Mango recording. */
     fun mangoTimeTarget(): MangoTime? {
-        if (closed || selected != PACKAGES.first() || mangoClock == null || accessError != null || !available(selected)) return null
+        if (closed || selected != MANGO || mangoClock == null || accessError != null || !available(selected)) return null
         val controller = controllers[selected] ?: return null
         val p = controller.playbackState ?: return null
         if (p.state != PlaybackState.STATE_PLAYING) return null
@@ -498,7 +500,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
 
     /** Reuse a validated visible Mango timer. This never queries or wakes a source. */
     fun observeMangoTime(key: String, elapsed: Long, observedAt: Long) {
-        if (!closed && selected == PACKAGES.first() && accessError == null) {
+        if (!closed && selected == MANGO && accessError == null) {
             mangoClock?.visibleTime(key, elapsed, observedAt)
         }
     }
@@ -517,7 +519,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             MangoPlaybackClock.Tick(activeQueueItemId, position, lastPositionUpdateTime) else null
 
     private fun mangoEstimate(m: android.media.MediaMetadata?, p: PlaybackState?, now: Long): PlaybackPosition? {
-        if (selected != PACKAGES.first() || m == null || p == null) return null
+        if (selected != MANGO || m == null || p == null) return null
         val tick = p.mangoTick() ?: return null
         return mangoClock?.estimate(song(selected, m, p), tick, now)
     }
@@ -534,7 +536,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         val title = m.getString("android.media.metadata.TITLE").orEmpty()
         if (duration !in 1..86_400_000L || title.isBlank() || title.length > 511) return null
         val playing = p.state == PlaybackState.STATE_PLAYING
-        if (selected == PACKAGES.first() && mangoClock?.changing(song(selected, m, p),
+        if (selected == MANGO && mangoClock?.changing(song(selected, m, p),
                 android.os.SystemClock.elapsedRealtime()) == true) return null
         val now = android.os.SystemClock.elapsedRealtime()
         val position = mangoEstimate(m, p, now) ?: progress(p, duration, now)
@@ -553,7 +555,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         // A wake triggers several state checks. Re-sending a full phone and
         // Watch state for every projected millisecond stalls the visible timer.
         // Keep the fresh payload for direct reads and every actual change.
-        val observation = if (selected == PACKAGES.first() && metadata != null && sample != null) {
+        val observation = if (selected == MANGO && metadata != null && sample != null) {
             sample.mangoTick()?.let { tick ->
                 mangoClock?.observation(song(selected, metadata, sample), tick, android.os.SystemClock.elapsedRealtime())
             }
@@ -587,7 +589,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             else { applePicture.clear(); direct }
         val volume = outputVolume.state()
         val caps = capabilities(selected, volume)
-        val steps = if (selected == PACKAGES.first() && c != null && p != null && MangoAdjacent.eligible(p.state)) {
+        val steps = if (selected == MANGO && c != null && p != null && MangoAdjacent.eligible(p.state)) {
             adjacentSteps(c, p, m, caps)
         } else {
             adjacent.clear()
@@ -606,7 +608,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                         put("mangoPositionEstimate", true)
                 }
                 if (steps != null) put("mangoAdjacent", steps)
-                if (selected == PACKAGES.last() && watchedAppleEpoch == epoch(selected)) {
+                if (selected == APPLE && watchedAppleEpoch == epoch(selected)) {
                     val revision = appleQueue.current(epoch(selected))?.takeIf { caps.optBoolean("canReadQueue") }
                     put("appleQueueRevision", revision ?: JSONObject.NULL)
                     if (revision != null && p != null && p.activeQueueItemId >= 0 &&
@@ -614,7 +616,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                         put("appleQueueItem", p.activeQueueItemId.toString())
                     }
                 }
-                if (selected == PACKAGES.first() && caps.optBoolean("canPlayMangoQueue") &&
+                if (selected == MANGO && caps.optBoolean("canPlayMangoQueue") &&
                     (p?.state == PlaybackState.STATE_PLAYING || p?.state == PlaybackState.STATE_PAUSED)) {
                     mangoTrack(m, p)?.let { current ->
                         MangoQueueSelection.marker(epoch(selected), current)?.let { key ->
@@ -679,7 +681,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             m.getLong("android.media.metadata.TRACK_NUMBER"))
     }
     private fun mangoSong(): MusicLyrics.Song? {
-        val pkg = PACKAGES.first()
+        val pkg = MANGO
         val controller = controllers[pkg] ?: return null
         return song(pkg, controller.metadata ?: return null, controller.playbackState ?: return null)
     }
@@ -690,7 +692,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         if (closed || accessError != null || !storage.active || !music.available || !available(selected) ||
             (p.state != PlaybackState.STATE_PLAYING && p.state != PlaybackState.STATE_PAUSED)) return null
         val current = song(selected, m, p)
-        if (selected == PACKAGES.first()) {
+        if (selected == MANGO) {
             val now = android.os.SystemClock.elapsedRealtime()
             if (mangoClock?.changing(current, now) == true) return null
             return localLyrics.request(selected, current, p.state == PlaybackState.STATE_PLAYING, now)
@@ -713,7 +715,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             val current = { authorized() && generation == selectionGeneration && currentMusicLyrics() == binding }
             if (version == "list") {
                 lyricVersions.clear(checkNotNull(owner))
-                return music.versions(binding.song, selected == PACKAGES.first(), current) { matches, issue ->
+                return music.versions(binding.song, selected == MANGO, current) { matches, issue ->
                     if (!current()) done(null, "EXPIRED_ITEM")
                     else if (matches == null || issue != null) done(null, issue ?: "LYRICS_UNAVAILABLE")
                     else done(lyricVersions.offer(checkNotNull(owner), binding,
@@ -740,7 +742,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             }
             // Only the automatic Music lookup is identical across controllers.
             // A chosen version is private to the lease that received its list.
-            val standalone = selected == PACKAGES.last() && version == null
+            val standalone = selected == APPLE && version == null
             if (version == null && owner != null) {
                 lyricReads.read(binding, standalone, owner, current, ::reply)
             } else {
@@ -775,7 +777,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     } }
     /** Public browser metadata only, for local developer diagnostics; never reads a file. */
     fun nativeItemEvidence(id: String): JSONObject {
-        require(selected == PACKAGES[0]) { "WRONG_SOURCE" }
+        require(selected == MANGO) { "WRONG_SOURCE" }
         val item = items[selected]?.get(id) ?: error("EXPIRED_ITEM")
         val description = item.description
         return JSONObject().put("id", item.mediaId).put("title", description.title?.toString())
@@ -801,7 +803,8 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         }
         // Recheck the exact URI before an attempted read. The provider
         // guard also checks the installed app, authority, path and query.
-        queuePreviews.request(pkg, listOf(uri), emptySet()) { tiles, _ ->
+        queuePreviews.request(pkg, listOf(uri), emptySet()) { batch, _ ->
+            val tiles = batch.verified { null }
             if (applePicture.complete(ticket, valid()) {
                     tiles[0]?.let(artwork::rememberPreview)
                 }) changed()
@@ -839,12 +842,12 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         if (!storage.active) { done("SOURCE_NOT_READY"); return }
         val pkg = selected
         val deadline = android.os.SystemClock.elapsedRealtime() + 10000
-        if (pkg == PACKAGES.first() && args.optString("item").startsWith(MusicCatalog.FILE)) {
+        if (pkg == MANGO && args.optString("item").startsWith(MusicCatalog.FILE)) {
             playMusicFile(args, stillAuthorized, done)
             return
         }
-        if (usingUi(pkg) || (pkg == PACKAGES[0] && args.optString("item").startsWith("mango-ui:"))) {
-            val ui = (if (pkg == PACKAGES[0]) mangoUiLibrary else uiLibrary) ?: return done("UI_PERMISSION_REQUIRED")
+        if (usingUi(pkg) || (pkg == MANGO && args.optString("item").startsWith("mango-ui:"))) {
+            val ui = SupportedSources.adapter(pkg, mangoUiLibrary, uiLibrary) ?: return done("UI_PERMISSION_REQUIRED")
             val id = args.optString("item"); val revision = args.optString("revision")
             val expected = epoch(pkg)
             val generation = selectionGeneration
@@ -900,7 +903,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     }
     private fun playMusicFile(args: JSONObject, stillAuthorized: () -> Boolean, done: (String?) -> Unit) {
         val ui = mangoUiLibrary ?: return done("UI_PERMISSION_REQUIRED")
-        val pkg = PACKAGES.first()
+        val pkg = MANGO
         val expected = epoch(pkg)
         val generation = selectionGeneration
         val deadline = android.os.SystemClock.elapsedRealtime() + 26500
@@ -1019,12 +1022,12 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             current, queue.getOrNull(i + 1)?.mangoRow())
     }
     private fun supportedMangoVersion(): Boolean {
-        val app = context.packageManager.getPackageInfo(PACKAGES.first(), 0)
+        val app = context.packageManager.getPackageInfo(MANGO, 0)
         return MangoNativePlaybackId.supports(app.versionName, app.longVersionCode)
     }
-    private fun mangoQueueEnabled(native: Boolean = nativeSelectionSupported(PACKAGES.first()),
-                                  playback: PlaybackState? = controllers[PACKAGES.first()]?.playbackState): Boolean {
-        val pkg = PACKAGES.first()
+    private fun mangoQueueEnabled(native: Boolean = nativeSelectionSupported(MANGO),
+                                  playback: PlaybackState? = controllers[MANGO]?.playbackState): Boolean {
+        val pkg = MANGO
         return native && playback != null && callbackGuard.canReadQueue(pkg) &&
             playback.actions and PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM == 0L &&
             (playback.state == PlaybackState.STATE_PLAYING || MangoAdjacent.eligible(playback.state)) &&
@@ -1032,7 +1035,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     }
     private fun mangoQueue(queue: List<android.media.session.MediaSession.QueueItem>): MangoQueueSelection {
         require(queue.size <= QueuePages.MAX_ITEMS) { "QUEUE_LIMIT" }
-        return MangoQueueSelection(epoch(PACKAGES.first()), queue.map { it.mangoRow() }) {
+        return MangoQueueSelection(epoch(MANGO), queue.map { it.mangoRow() }) {
             queue[it].description.mediaUri?.toString()
         }
     }
@@ -1062,7 +1065,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     }
     private fun playMangoQueue(args: JSONObject, adjacentSong: Boolean, stillAuthorized: () -> Boolean, done: (String?) -> Unit) {
         output.protect(stillAuthorized, done) { valid, finish ->
-            val pkg = PACKAGES.first()
+            val pkg = MANGO
             val expected = epoch(pkg)
             val generation = selectionGeneration
             val deadline = android.os.SystemClock.elapsedRealtime() + 9000
@@ -1132,7 +1135,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
 
     /** Only for local DUMP diagnostics, including inactive browser sessions. */
     fun mangoResumeDiagnostic(): JSONObject {
-        val c = controllers[PACKAGES.first()] ?: error("SOURCE_NOT_READY")
+        val c = controllers[MANGO] ?: error("SOURCE_NOT_READY")
         val track = mangoTrack(c, c.playbackState) ?: error("SOURCE_NOT_READY")
         val queue = c.queue ?: error("UNSUPPORTED_CAPABILITY")
         val row = queue.getOrNull(track.ordinal.toInt() - 1) ?: error("SOURCE_NOT_READY")
@@ -1144,11 +1147,11 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             .put("playbackDispatched", false)
     }
     private fun currentMangoTarget(c: MediaController, track: MangoResume.Track): MangoNativePlaybackId.Target? {
-        if (!nativeSelectionSupported(PACKAGES.first())) return null
+        if (!nativeSelectionSupported(MANGO)) return null
         val queue = c.queue ?: return null
         if (queue.size > QueuePages.MAX_ITEMS) return null
         val row = queue.getOrNull(track.ordinal.toInt() - 1) ?: return null
-        val installed = context.packageManager.getPackageInfo(PACKAGES.first(), 0)
+        val installed = context.packageManager.getPackageInfo(MANGO, 0)
         return MangoResume.resolve(installed.versionName, installed.longVersionCode, track, row.mangoRow())
     }
 
@@ -1235,7 +1238,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                     if (issue != null) finish(issue) else dispatch(restart, target)
                 } else dispatch(null, null)
             }
-            if (playing && pkg == PACKAGES.first() && MangoResume.stalled(initial?.state)) {
+            if (playing && pkg == MANGO && MangoResume.stalled(initial?.state)) {
                 PlayReadiness({ android.os.SystemClock.elapsedRealtime() }, { delay, task -> main.postDelayed(task, delay) })
                     .await(::guard, ::sample, ::ready)
             } else ready(null, null)
@@ -1247,7 +1250,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     private fun nativeSelectionSupported(pkg: String) = storage.active && nativeLibrary(pkg) &&
         (supports(pkg, PlaybackState.ACTION_PLAY_FROM_MEDIA_ID) || verifiedPlayItem(pkg))
     private fun verifiedPlayItem(pkg: String): Boolean {
-        if (pkg != PACKAGES[0]) return false
+        if (pkg != MANGO) return false
         val prefs = context.getSharedPreferences("source-verification", Context.MODE_PRIVATE)
         // Older confirmation used raw source IDs. It cannot prove the corrected
         // zero-based dispatch scheme; require a new explicit local listening check.
@@ -1267,7 +1270,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         }.getOrDefault(false)
     }
     fun confirmMangoPlayItem(success: Boolean) {
-        require(selected == PACKAGES[0]) { "WRONG_SOURCE" }
+        require(selected == MANGO) { "WRONG_SOURCE" }
         val previous = nativeSelectionSupported(selected)
         check(context.getSharedPreferences("source-verification", Context.MODE_PRIVATE).edit().apply {
             if (success) {
@@ -1284,17 +1287,17 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     }
     /** Local diagnostic experiment only. Does not imply playback or enable capability by itself. */
     fun experimentMangoPlayItem(itemId: String, revision: String) {
-        require(selected == PACKAGES[0]) { "WRONG_SOURCE" }
+        require(selected == MANGO) { "WRONG_SOURCE" }
         require(revision == epoch(selected)) { "STALE_LIBRARY" }
         val item = items[selected]?.get(itemId) ?: error("EXPIRED_ITEM")
         require(item.isPlayable) { "UNSUPPORTED_CAPABILITY" }
         val controller = controllers[selected] ?: error("SOURCE_NOT_READY")
         val other = try { manager.getActiveSessions(listener).firstOrNull { it.packageName != selected && it.playbackState?.state == PlaybackState.STATE_PLAYING } } catch (_: SecurityException) { error("PERMISSION_REVOKED") }
-        check(other == null) { "Pause ${other?.packageName} on DX340 before the test." }
+        check(other == null) { "Pause ${other?.packageName} on the player before the test." }
         controller.transportControls.playFromMediaId(mangoTarget(item).mediaId, null)
     }
     private fun mangoTarget(item: MediaBrowser.MediaItem): MangoNativePlaybackId.Target {
-        val pkg = PACKAGES[0]
+        val pkg = MANGO
         val id = item.mediaId ?: error("EXPIRED_ITEM")
         val proof = proofs[pkg]?.get(id) ?: error("EXPIRED_ITEM")
         val installed = context.packageManager.getPackageInfo(pkg, 0)
@@ -1315,7 +1318,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             } -> "OTHER_SOURCE_PLAYING"
             else -> null
         }
-        if (pkg != PACKAGES[0]) {
+        if (pkg != MANGO) {
             guard()?.let { done(it); return }
             c.transportControls.playFromMediaId(item.mediaId, null)
             done(null)
@@ -1373,7 +1376,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
 
     private fun observeAppleQueue(rows: List<android.media.session.MediaSession.QueueItem>?) {
         val watched = watchedAppleEpoch ?: return
-        if (watched != epoch(PACKAGES.last())) return
+        if (watched != epoch(APPLE)) return
         // Use the existing callback/refresh payload. A state push must never
         // fetch the queue or hold on to parcelled descriptions or artwork.
         val items = rows.orEmpty()
@@ -1382,7 +1385,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     }
 
     private fun queueRevision(queue: List<android.media.session.MediaSession.QueueItem>): String {
-        if (selected == PACKAGES.last()) {
+        if (selected == APPLE) {
             return AppleQueue.revision(epoch(selected), queue.size) { queue[it].appleRow() }
         }
         val content = epoch(selected) + "\u0000" + queue.joinToString("\u0000") { "${it.queueId}:${it.description.mediaId}:${it.description.mediaUri}:${it.description.title}" }
@@ -1395,7 +1398,11 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     private fun queueImagesEnabled(pkg: String): Boolean {
         if (closed || accessError != null || !storage.active || !callbackGuard.canReadQueue(pkg) ||
             !QueuePreviews.supported(pkg, apps[pkg])) return false
-        return if (pkg == QueuePreviews.APPLE) uiLibrary?.coverPreviews == true else music.available
+        return when (pkg) {
+            APPLE -> uiLibrary?.coverPreviews == true
+            MANGO -> music.available
+            else -> false
+        }
     }
 
     fun queueState(args: JSONObject = JSONObject()) =
@@ -1412,7 +1419,9 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         fun permitted() = allowed() && player === controllers[pkg] && queueImagesEnabled(pkg) &&
             (if (mango) nativeCoverAccess(pkg) && mangoQueueEnabled() && mangoUiLibrary?.ready == true
             else usingUi(pkg) && uiLibrary?.ready == true)
-        fun snapshot(): Pair<String, List<android.net.Uri?>>? = runCatching {
+        data class Snapshot(val revision: String, val icons: List<android.net.Uri?>,
+                            val images: List<android.graphics.Bitmap?>)
+        fun snapshot(): Snapshot? = runCatching {
             if (!permitted()) return null
             val queue = player.queue ?: return null
             val start = LibraryArtwork.align(window, queue.size) { index ->
@@ -1422,18 +1431,24 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             val icons = window.credits.indices.map { i ->
                 if (i in window.missing) queue[start + i].description.iconUri else null
             }
-            if (icons.all { it == null }) return null
+            val images = window.credits.indices.map { i ->
+                if (i in window.missing) queue[start + i].description.iconBitmap else null
+            }
+            if (icons.all { it == null } && images.all { it == null }) return null
             val revision = if (mango) {
                 val selection = mangoQueue(queue)
                 if (!window.credits.indices.all { selection.playable(start + it) }) return null
                 selection.revision
             } else queueRevision(queue)
-            revision to icons
+            Snapshot(revision, icons, images)
         }.getOrNull()
         val before = snapshot() ?: return done()
-        queuePreviews.request(pkg, before.second, known) { tiles, _ ->
-            if (tiles.isNotEmpty() && before == snapshot()) {
-                MusicPreviews.attach(data, tiles, known, maxBytes = 24000, budget = 10500, queueHint = true)
+        queuePreviews.request(pkg, before.icons, known, before.images) { batch, _ ->
+            val after = snapshot()
+            if (before.revision == after?.revision && before.icons == after.icons) {
+                val tiles = batch.verified { i -> after.images[i]?.takeUnless { it.isRecycled }?.generationId }
+                if (tiles.isNotEmpty()) MusicPreviews.attach(data, tiles, known, maxBytes = 24000,
+                    budget = 10500, queueHint = true)
             }
             done()
         }
@@ -1454,23 +1469,20 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         val start = page.getInt("offset")
         val end = start + page.getJSONArray("items").length()
         val icons = (start until end).map { queue[it].description.iconUri }
-        // Some sessions supply only a public embedded picture. The URI
-        // remains the preferred source when it exists.
-        fun bitmap(item: android.media.session.MediaSession.QueueItem) =
-            if (item.description.iconUri == null) item.description.iconBitmap?.takeUnless { it.isRecycled } else null
-        val bitmaps = (start until end).map { bitmap(queue[it]) }
-        val generations = bitmaps.map { it?.generationId }
+        // A public URI can be present but expired or unavailable offline.
+        // Keep each row's own embedded fallback within this request only.
+        val bitmaps = (start until end).map { queue[it].description.iconBitmap }
         fun valid() = !closed && generation == selectionGeneration && selected == pkg &&
             currentEpoch == epoch(pkg) && player === controllers[pkg] && queueImagesEnabled(pkg)
         if (!authorized() || !valid()) return done(null, "STALE_LIBRARY")
-        queuePreviews.request(pkg, icons, known, bitmaps.takeIf { rows -> rows.any { it != null } }) { tiles, visited ->
-            var verified = tiles
+        queuePreviews.request(pkg, icons, known, bitmaps) { batch, visited ->
+            var verified = emptyMap<Int, MusicPreviews.Tile>()
             val fresh = runCatching {
                 if (!authorized() || !valid()) return@runCatching false
                 val current = player.queue ?: return@runCatching false
                 if (current.size != queue.size) return@runCatching false
-                if (generations.any { it != null }) verified = tiles.filterKeys { i ->
-                    generations[i] == null || bitmap(current[start + i])?.generationId == generations[i]
+                verified = batch.verified { i ->
+                    current[start + i].description.iconBitmap?.takeUnless { it.isRecycled }?.generationId
                 }
                 val freshRevision = if (pkg == QueuePreviews.MANGO) {
                     if (!mangoQueueEnabled()) return@runCatching false
@@ -1490,14 +1502,14 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     private fun queuePage(queue: List<android.media.session.MediaSession.QueueItem>, args: JSONObject,
                           window: Int = 50): JSONObject {
         require(queue.size <= QueuePages.MAX_ITEMS) { "QUEUE_LIMIT" }
-        if (selected == PACKAGES.first() && mangoQueueEnabled()) {
+        if (selected == MANGO && mangoQueueEnabled()) {
             val view = mangoQueue(queue)
             val entries = queue.mapIndexed { index, item ->
                 QueuePages.Entry(item.queueId.toString(), item.description.title?.toString() ?: "Untitled", view.playable(index))
             }
             return QueuePages.render(entries, view.revision, args, window, view::marker)
         }
-        val revision = if (selected == PACKAGES.last()) {
+        val revision = if (selected == APPLE) {
             val current = epoch(selected)
             val start = watchedAppleEpoch != current
             watchedAppleEpoch = current
@@ -1537,7 +1549,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             }
         }
         if (songQuery != null && !usingUi(pkg)) return done(null, "UNSUPPORTED_CAPABILITY")
-        if (pkg == PACKAGES.first() && (parent?.startsWith("music:") == true || (parent == null && music.available && storage.active))) {
+        if (pkg == MANGO && (parent?.startsWith("music:") == true || (parent == null && music.available && storage.active))) {
             if (!storage.active || !music.available) return done(null, "MUSIC_FOLDER_UNAVAILABLE")
             music.browse(revision, parent ?: MusicCatalog.ROOT, page, expectedRevision, allowed, done, knownCovers)
             return
@@ -1572,11 +1584,11 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                 onFirstReturn, gridReturn && ui.wakeEnabled && ui.supportsAppleSections, songQuery, ::completed)
             return
         }
-        if (pkg == PACKAGES[0] && parent?.startsWith("mango-ui:") == true) {
+        if (pkg == MANGO && parent?.startsWith("mango-ui:") == true) {
             val ui = mangoUiLibrary ?: return done(null, "UI_PERMISSION_REQUIRED")
             ui.browse(if (parent == MANGO_UI_ROOT) null else parent, page, expectedRevision, allowed, ::assistedPage); return
         }
-        val nativeRoot = pkg == PACKAGES[0] && parent == MANGO_NATIVE_ROOT
+        val nativeRoot = pkg == MANGO && parent == MANGO_NATIVE_ROOT
         require(nativeRoot || expectedRevision == null || expectedRevision == revision) { "STALE_LIBRARY" }
         val browser = browsers[pkg]?.takeIf { it.isConnected } ?: return done(null, "BROWSE_UNAVAILABLE")
         val target = if (nativeRoot) browser.root else parent ?: browser.root
@@ -1588,11 +1600,11 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         fun render(rows: List<NativeBrowsePageCache.Row>, nextPage: Int?, cached: Boolean, ageMs: Long = 0): JSONObject {
             val result = JSONArray()
             val nativeSelection = nativeSelectionSupported(pkg)
-            if (pkg == PACKAGES.first() && target == browser.root && page == 0 && music.available && storage.active) {
+            if (pkg == MANGO && target == browser.root && page == 0 && music.available && storage.active) {
                 result.put(JSONObject().put("id", MusicCatalog.ROOT).put("title", "Music")
                     .put("subtitle", "Internal storage").put("browsable", true).put("playable", false))
             }
-            if (pkg == PACKAGES[0] && target == browser.root && page == 0 && mangoUiLibrary?.enabled == true) {
+            if (pkg == MANGO && target == browser.root && page == 0 && mangoUiLibrary?.enabled == true) {
                 result.put(JSONObject().put("id", MANGO_UI_ROOT).put("title", "Local folders · assisted")
                     .put("subtitle", mangoUiLibrary.explanation).put("browsable", mangoUiLibrary.ready).put("playable", false).put("uiAssisted", true))
                 result.put(JSONObject().put("id", MANGO_PLAYLIST_UI_ROOT).put("title", "Playlists · assisted")
@@ -1601,7 +1613,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             rows.forEach { row ->
                 result.put(JSONObject().put("id", row.id).put("title", row.title).put("subtitle", row.subtitle)
                     .put("browsable", row.browsable).put("playable", row.playable && nativeSelection)
-                    .put("nativeTestable", pkg == PACKAGES[0] && row.playable))
+                    .put("nativeTestable", pkg == MANGO && row.playable))
             }
             return JSONObject().put("continuous", true).put("parent", target).put("revision", revision).put("page", page)
                 .put("nextPage", nextPage ?: JSONObject.NULL).put("items", result)
@@ -1617,7 +1629,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             val shift = value.getJSONArray("items").length() - live.size
             val icons = live.map { it.description.iconUri }
             val bitmaps = live.map { it.description.iconBitmap }
-            queuePreviews.request(pkg, icons, knownCovers, bitmaps) { tiles, _ ->
+            queuePreviews.request(pkg, icons, knownCovers, bitmaps, browser = true) { batch, _ ->
                 invalid()?.let { complete(null, it); return@request }
                 if (!nativeCoverAccess(pkg) || browsers[pkg] !== browser || !browser.isConnected ||
                     rows.indices.any { index ->
@@ -1629,6 +1641,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                     complete(null, "STALE_LIBRARY")
                     return@request
                 }
+                val tiles = batch.verified { i -> bitmaps[i]?.takeUnless { it.isRecycled }?.generationId }
                 MusicPreviews.attach(value, tiles.mapKeys { it.key + shift }, knownCovers, budget = 35000)
                 complete(value, null)
             }

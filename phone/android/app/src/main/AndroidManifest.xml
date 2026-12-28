@@ -2,7 +2,7 @@
     <!-- Only the explicit LRCLIB search in Lyrics uses a network connection. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application
-        android:label="DX340 Remote"
+        android:label="DAP Remote"
         android:name="${applicationName}"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"

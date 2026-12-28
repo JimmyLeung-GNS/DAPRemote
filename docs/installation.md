@@ -2,6 +2,8 @@
 
 See the [current connection guide](connection-guide.md) and [personal iPhone installation](iphone-without-app-store.md). The shared phone target is `phone/lib/main.dart`. Use the original Android signing identity for in-place upgrades. Check [status](status.md) for current versions before following an older procedure.
 
+For current Android and Apple build numbers, see [the dated installation record](test-results/2026-12-29-dap-remote.md#device-builds-and-preservation). Keep the existing application IDs and verify the installed and proposed signing identities before replacing an app in place. A player with a different model name still needs the [hardware and source checks](distribution-and-player-compatibility.md#player-compatibility).
+
 ## Earlier checkpoints
 
 Current 31 October 2026, 09:37 HKT: full goal ACTIVE/incomplete. Codefb26152 changes one Android timeout string to check Companion phone control rather than ask an approved phone to open pairing. Original-signer Pixel0cf86c9c… was installed/re-pulled byte-identical; Companion491dbbff… unchanged. Shared Android analyze/release/lint and native-reference build/lint pass; no new tests mirror the wording change and no Apple source/job changed. Actual stopped-host retry reached the new message at observed128.656seconds, cleared foreground/started state with unchanged PID. Normal and200% text/actions fit; original font1.0 restored. Prescribed host re-enable/phone Connect restored saved authorization, state-request UI stayed authorized beyond reply budget without timeout, then normal Disconnect cleared foreground. Final09:33 observations preserved all4 preferences, observed bonds, flags/settings, modesON/both bindings and paused37/headset(4)/prooffalse. No playback/volume/audio test. Both devices subsequently disappeared from ADB; inventory empty09:36, final source-version refresh unavailable. No active test/observer/emulator/build, last verified phone disconnected and host enabled. Read docs/test-results/2026-10-31-timeout-guidance.md/.json. Prior6b background/recovery matrix and source532 Apple archives retain their scopes. Owner Apple-listening availability is unanswered; no audio from silence. Continue independent bounded phone operation receipt/timing diagnostics and browse preparation when devices return, keeping full T01–T18/iPhone/signing/source/format/SD/output/handoff/Watch open. Older notes below historical.
@@ -82,7 +84,7 @@ These signing commands still need the JDK/SDK/pinned Flutter environment describ
 
 29 October2026: original key transfer is resolved on this PC. C:\Users\user\.android\dx340-original-debug.keystore was verified against installed certificate24f48aa3... and used for successful in-place companion/shared-phone upgrades. Keep selecting it with the process-local override; the PC's different default debug.keystore remains unchanged. The requested C:\Users\user.android directory was not writable. Current build environment uses Android Studio JBR21.0.7, SDK at C:\Users\user\AppData\Local\Android\Sdk and pinned Flutter in work/flutter; the earlier Windows toolchain paragraph is historical. See test-results/2026-10-29-original-key-upgrade.md for installed hashes and preserved-data checks.
 
-## DX340 companion
+## DAP Companion on the DX340
 
 ```powershell
 $adb = "$env:LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe"
@@ -96,7 +98,7 @@ Use `d` only when `adb devices -l` still identifies it as this DX340. No firmwar
 1. Tap **Grant Bluetooth permissions** and accept Nearby Devices. Allow notifications for the ongoing remote-service notification.
 2. Tap **Enable playback session access** and enable the companion in the device's notification-listener settings. Read the Android prompt. Initial development setup used ADB to grant these permissions; that is not evidence of a passed first-install wizard. If this firmware blocks sideloaded restricted settings, record its actual screen before choosing its recovery path rather than assuming a universal menu sequence.
 3. Tap **Start Bluetooth remote**. **Show / hide technical diagnostics** exposes GATT/advertiser errors and source probes. If Bluetooth is off or an advertiser fails, stop the remote, correct the condition, and start again.
-4. With no controller phone, use **Test Mango library on this DX340**. Browse All Music/Album/Artist/Genre, choose a playable track, and confirm **Test selected track**. This deliberately tests public playFromMediaId even though Mango's current action flags omit it.
+4. With no controller phone, use **Test Mango library on this player**. Browse All Music/Album/Artist/Genre, choose a playable track, and confirm **Test selected track**. This deliberately tests public playFromMediaId even though Mango's current action flags omit it.
 5. Open Mango with **Open Mango Player**, inspect which song is selected and listen using the reported AMP15 phone output at your usual low level. Return with system Back/Recents and record **Correct selected track is audible** or **Wrong track, silent or failed**. If another app is playing, pause it first. The companion never raises volume for this test.
 6. A successful recorded test enables play-by-ID for this exact Mango app version/code and firmware fingerprint. An update or a recorded failure invalidates that verification. This is one local integration result, not T08's 20-track acceptance or a BLE-phone pass.
 
@@ -120,8 +122,8 @@ Use a separate physical phone, API 31 or newer. Do not install on DX340 and coun
 & $adb -s <phone-serial> install -r artifacts/dx340-remote-0.1.0-debug.apk
 ```
 
-1. Open DX340 Remote → **Setup**, grant Nearby Devices/notification access, then **Find DX340**.
-2. On current DX340 Companion choose **Set up a new phone** (older builds label it Open pairing for60 seconds). On the reference phone select the discovered DX340 and accept the OS authenticated pairing prompts on both devices.
+1. Open DAP Remote → **Setup**, grant Nearby Devices and notification access, then tap **Find a player**.
+2. In DAP Companion choose **Set up a new phone** (older builds label it Open pairing for60 seconds). On the reference phone select the discovered DX340 and accept the OS authenticated pairing prompts on both devices.
 3. On DX340 review the requesting identity under **Controller access**, then tap **Approve** for that named controller. Updated native connection code observes approval automatically; older installed clients may need **Retry authorization after approval**. If the pairing window expired, reopen it first. A changed request must be reviewed again.
 4. Player shows individually supported controls. Library browses the selected source; Queue displays only a source-provided queue. Disabled controls are not implemented by pretending a BLE write succeeded. Actual volume remains disabled pending output verification.
 5. The connection foreground service survives Activity recreation. Range recovery makes bounded retries and discards unsent commands; reconnection observes state without changing playback. Actual background/radio behavior remains untested on a separate phone.
@@ -150,7 +152,7 @@ Inspect artifacts/apple-simulator-launch.png and apple-simulator-launch.txt. The
 
 Open `apple/DXRemote.xcodeproj` in Xcode. Select the DXRemote scheme, choose your signing team and connected iPhone, and run. Record the iPhone model and exact Settings → General → About OS/build. Complete development trust/Developer Mode only as required by that device/Xcode. No TestFlight/App Store upload is performed by these scripts.
 
-In the iPhone app, use Setup → Find DX340, then the same pairing/local-approval flow above. The app declares bluetooth-central background mode and implements restoration. Force-quit, radio-off and OS suspension recovery require physical tests. No silent audio or network fallback is used to keep it alive.
+In the native iPhone reference app, use Setup → Find a player, then the same pairing/local-approval flow above. The app declares bluetooth-central background mode and implements restoration. Force-quit, radio-off and OS suspension recovery require physical tests. No silent audio or network fallback is used to keep it alive.
 
 ## Repeat source probes
 
@@ -194,7 +196,7 @@ If Apple Music finishes loading rows or changes its visible list, the remote may
 
 The user accepted this screen-on/unlocked mode. Apple Music must be6.5.3/code1599; an update disables the unverified adapter. Its direct browser is denied in the tested interfaces. This mode navigates the installed app's visible Downloaded library; it does not extract downloads.
 
-1. In DX340 Companion, tap **Enable optional Apple Music browsing**. In the opened Accessibility settings, choose the companion's Apple Music browsing service and review/allow Android's prompt. This service is already enabled on the currently connected development DX340.
+1. In DAP Companion, tap **Enable optional Apple Music browsing**. In the opened Accessibility settings, choose the companion's Apple Music browsing service and review/allow Android's prompt. This service is already enabled on the currently connected development DX340.
 2. Start Bluetooth remote, leave DX340 screen on/unlocked and open Apple Music. The phone Library screen can request the Downloaded root and navigate albums, playlists and songs. Only source-labelled downloaded songs are enabled for selection. Artists is currently disabled pending verification.
 3. Back/More navigate the source's actual UI. Screen/layout changes can invalidate IDs; use root refresh when told the page changed. A locked/asleep device disables browsing and reports that it must be unlocked. Ordinary session controls are reported separately.
 4. Tap **Disable optional Apple Music browsing** to turn off product access. You can also disable the service in Android Accessibility settings. Keep Mango as the local-file player.
@@ -207,9 +209,9 @@ For development only, `am start -W --activity-clear-top -n org.dx340.remote.host
 
 This is the separately accepted screen-on/unlocked mode for Mango4.1.37/code240. Native All Music/Album/Artist/Genre remain available. The own companion service has browsed nested folders and selected a WAV track that the user confirmed audible; the full format/SD/phone Bluetooth matrix remains open.
 
-1. In DX340 Companion, tap **Enable optional Mango browsing**. In Accessibility settings, enable **DX340 Mango browsing** and review Android's permission prompt. On the current development DX340, the optional mode and this service are already enabled. Older builds called these “Mango folders” / “DX340 Mango folder browsing”; the service component is unchanged.
+1. In DAP Companion, tap **Enable optional Mango browsing**. In Accessibility settings, enable **DAP Mango browsing** and review Android's permission prompt. On the current development DX340, the optional mode and this service are already enabled. Older builds called these “Mango folders” / “DX340 Mango folder browsing”; the service component is unchanged.
 2. Keep DX340 awake and unlocked. In the connected phone's Library, choose **Local folders · assisted**, then **Internal Storage** or **SD Card**. Navigate folders and choose a playable FLAC/WAV row. Back/More follow the source's visible folder view. No Local Network option is exposed.
-3. To try the local test without a phone, choose **Test Mango library on this DX340** → **Local folders · assisted**. The test briefly opens Mango for each assisted operation and returns to the test screen. Select a file, confirm **Test selected file**, listen, then record the audible result. Local results do not verify phone Bluetooth or native play-by-ID.
+3. To try the local test without a phone, choose **Test Mango library on this player** → **Local folders · assisted**. The test briefly opens Mango for each assisted operation and returns to the test screen. Select a file, confirm **Test selected file**, listen, then record the audible result. Local results do not verify phone Bluetooth or native play-by-ID.
 4. For an existing playlist, choose **Playlists · assisted**, then the named playlist and a track. The remote cannot create, edit or delete playlists. Two local playlist selections were audibly verified on d2c24a52.... Newer068c39ec... verifies all30 positions across six pages and one audible last-page selection after a retained metadata delay. Multiple/duplicate playlists, responsiveness and phone Bluetooth remain pending; see `test-results/2026-10-30-mango-playlist-pagination.md` and the preceding two-track report.
 5. If the screen changes or an item expires, dismiss any Mango popup, then use **Retry library** / root refresh. If the device sleeps, wake/unlock it first. Turn the mode off with **Disable optional Mango browsing**; the separate Android Accessibility permission can also be revoked. An app update requires adapter revalidation.
 

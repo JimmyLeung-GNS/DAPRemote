@@ -111,7 +111,7 @@ def vector(role, background=False):
 
 def main():
     for role, geometry in FAMILY['roles'].items():
-        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108"><title>DX340 {role.title()}</title><rect width="108" height="108" fill="{FAMILY["background"]}"/><path fill="#fff" fill-rule="evenodd" d="{geometry["fillPath"]}"/>'
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108"><title>DAP {role.title()}</title><rect width="108" height="108" fill="{FAMILY["background"]}"/><path fill="#fff" fill-rule="evenodd" d="{geometry["fillPath"]}"/>'
         svg += ''.join(f'<path fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" d="{p}"/>' for p in FAMILY['signals']) + '</svg>\n'
         save(ROOT / f'assets/icons/{role}.svg', svg)
     for module, role in [('android/host-app', 'companion'), ('android/remote-app', 'remote'), ('phone/android/app', 'remote')]:

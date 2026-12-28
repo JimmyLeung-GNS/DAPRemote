@@ -4728,6 +4728,10 @@ class Remote extends ChangeNotifier {
             previousScope == scope &&
             previousPlayer == _coverScope,
       );
+      // A scan can be delivered just after the owner leaves Setup.
+      if ((_tab != 3 || !_foreground) && nearbyTicket.isNotEmpty) {
+        unawaited(cancelNearby(nearbyTicket));
+      }
       _directTimer = data['mangoTimeDirect'] == true;
       _timerSample = textValue(data['stateSampleId']);
       if (!_canReadTimer ||
@@ -4882,6 +4886,7 @@ class Remote extends ChangeNotifier {
       _finishVolumeReceipt();
     }
     if (_foreground && !value) {
+      if (nearbyTicket.isNotEmpty) unawaited(cancelNearby(nearbyTicket));
       _readerLifetime = Object();
       _endCoverRead();
       _coverSearch = null;
@@ -4926,7 +4931,7 @@ class Remote extends ChangeNotifier {
         error = granted == true
             ? null
             : apple
-            ? 'Allow Bluetooth access for DX340 Remote in iPhone Settings, then return to Setup.'
+            ? 'Allow Bluetooth access for DAP Remote in iPhone Settings, then return to Setup.'
             : 'Allow Nearby Devices access in Android Settings, then return to Setup.';
         notifyListeners();
       }
@@ -4939,20 +4944,94 @@ class Remote extends ChangeNotifier {
     }
   }
 
+  String get nearbyTicket =>
+      authorized ? textValue(connectionSetup['nearbyTicket']) : '';
+  String get nearbyPhase =>
+      nearbyTicket.isNotEmpty ? textValue(connectionSetup['nearbyPhase']) : '';
+  bool get canSearchNearby =>
+      !_disposed &&
+      _foreground &&
+      _tab == 3 &&
+      authorized &&
+      !busy &&
+      !_dispatchingConnection &&
+      RegExp(r'^[0-9a-f]{32}$').hasMatch(_coverScope);
+
+  // Only search beside the current connection. The ordinary onboarding
+  // search explicitly disconnects and must never be used as a fallback.
+  Future<void> searchNearby(Object grant) async {
+    if (!canSearchNearby ||
+        !identical(grant, connectionGesture) ||
+        nearbyPhase == 'searching') {
+      return;
+    }
+    await _nearbyAction('searchNearby', {'player': _coverScope});
+  }
+
+  Future<void> switchPlayer(String ticket, String id) async {
+    if (!canSearchNearby ||
+        ticket.isEmpty ||
+        ticket != nearbyTicket ||
+        !{'searching', 'ready'}.contains(nearbyPhase) ||
+        id.isEmpty ||
+        !devices.any((entry) => entry['id'] == id)) {
+      return;
+    }
+    _interruptedSection = null;
+    _interruptedFolder = null;
+    await _nearbyAction('switchPlayer', {'ticket': ticket, 'id': id});
+  }
+
+  Future<void> _nearbyAction(String method, Json args) async {
+    final ticket = ++_connectionGeneration;
+    _dispatchingConnection = true;
+    error = null;
+    notifyListeners();
+    try {
+      await bridge.call(method, args);
+    } catch (issue) {
+      if (!_disposed && ticket == _connectionGeneration) {
+        error = issue is PlatformException && issue.message != null
+            ? issue.message
+            : 'Couldn’t reach that player. Search again in Setup.';
+      }
+    } finally {
+      if (!_disposed && ticket == _connectionGeneration) {
+        _dispatchingConnection = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> cancelNearby(String ticket) async {
+    if (_disposed || ticket.isEmpty || ticket != nearbyTicket) return;
+    // Invalidate a held tap locally before the native scan stops.
+    connectionSetup = {
+      ...connectionSetup,
+      'nearbyTicket': '',
+      'nearbyPhase': '',
+    };
+    devices = [];
+    await invoke('cancelNearby', {'ticket': ticket});
+  }
+
   Future<void> connectPlayer({required bool apple, bool choose = false}) async {
+    if (authorized && choose) {
+      await searchNearby(connectionGesture);
+      return;
+    }
     if (_disposed ||
         _cancelling ||
         _dispatchingConnection ||
         connectionInProgress ||
         controlRequestAvailable ||
         busy ||
-        (authorized && !choose)) {
+        authorized) {
       return;
     }
     _interruptedSection = null;
     _interruptedFolder = null;
     final ticket = ++_connectionGeneration;
-    final wasAuthorized = authorized;
     final initialPhase = connectionSetup['phase'];
     _dispatchingConnection = true;
     error = null;
@@ -4960,7 +5039,7 @@ class Remote extends ChangeNotifier {
     try {
       final granted = await bridge.call('permissions');
       if (_disposed || ticket != _connectionGeneration) return;
-      if (authorized != wasAuthorized ||
+      if (authorized ||
           controlRequestAvailable ||
           busy ||
           (connectionSetup['phase'] != initialPhase &&
@@ -5169,6 +5248,9 @@ class Remote extends ChangeNotifier {
   /// Sync navigation after restoration without replaying an action.
   void restoreTab(int index) {
     if (_tab == index || index < 0 || index > 3) return;
+    if (index != 3 && nearbyTicket.isNotEmpty) {
+      unawaited(cancelNearby(nearbyTicket));
+    }
     _endCoverRead();
     _coverSearch = null;
     _emptyLocation = Object();
@@ -5191,6 +5273,9 @@ class Remote extends ChangeNotifier {
   /// requires the player's explicit wake option and section support.
   Future<void> enterTab(int index) async {
     if (_tab != index) {
+      if (index != 3 && nearbyTicket.isNotEmpty) {
+        unawaited(cancelNearby(nearbyTicket));
+      }
       _playerPictureGrant = Object();
       _endCoverRead();
       _coverSearch = null;
@@ -5725,6 +5810,7 @@ class Remote extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (nearbyTicket.isNotEmpty) unawaited(cancelNearby(nearbyTicket));
     _endCoverRead();
     _browsingVolume = null;
     _interruptedFolder = null;

@@ -2,6 +2,10 @@
 
 **Open Remote on an approved phone.** Leave Bluetooth on and phone control enabled on your player. Remote reconnects to the saved player on launch and when you return to it. Music stays in the existing player app. Everyday control uses Bluetooth with no Wi-Fi, hotspot or internet dependency.
 
+**Use more than one player.** In DAP Remote, open **Setup → Choose another player**. Leave Bluetooth on and run DAP Companion on the other player. Your current player stays connected while the phone searches. Select a result to move the controls, or tap **Stay with** to cancel. A new player still needs pairing and local approval. The phone remembers the last approved player for automatic reconnection. Switching controls does not move the music or stop playback on the first player.
+
+**If two players have the same name**, compare the short codes beside **Stay with** and **Switch to**. If two results also share an ending, the number distinguishes them for that search. **Used before** means the phone remembers a previous connection. The player still decides whether to grant access. If you are unsure which player to choose, cancel with **Stay with**.
+
 **Use more than one remote.** With the shared-control Companion, open Remote on each approved phone or Watch. Leave the first one connected. Check the connection count in Companion and wait for the current track and level on each remote. If two actions overlap, the player may be busy. Wait for a fresh reading before acting again. Disconnecting one remote leaves others connected. New approvals still require a separate setup window with all active remotes disconnected.
 
 Once phone control is ready, press **Home** or **Back**, or choose **Keep running in background** to close the Companion window. Home keeps an open settings panel or phone request available for your return. The Bluetooth service has its own notification. You can turn the display off. Avoid swiping Companion away in Recents on DX340. Its firmware has stopped the service and removed optional browsing access after a swipe.
@@ -236,7 +240,7 @@ If the output changes mid-tap, Remote can cancel the selection. A source may alr
 
 ### Control the player volume
 
-Open **Player** in DX340 Remote. The number beside **Volume** is the level reported by your player. The scale depends on the player and its current output. The number alone cannot tell you how loud the headphones will sound. With both apps updated, no setup is needed.
+Open **Player** in DAP Remote. The number beside **Volume** is the level reported by your player. The scale depends on the player and its current output. The number alone cannot tell you how loud the headphones will sound. With both apps updated, no setup is needed.
 
 * **Drag the slider thumb** to preview a level. Release to change the player once. Tapping elsewhere on the track leaves it alone.
 * **Tap − or +** for one step. Wait for the player to return the new level. For an increase of more than five steps, check the output, current level and number of steps before confirming. Tap **Cancel** to leave the level alone.
@@ -258,7 +262,7 @@ If a song request was interrupted, check Player before trying again. Remote can 
 
 If Mango shows a title but stops, its music index may point to an old file. When offered, use **Open local folders** and select the actual file once. If a page expires, browse again. A second track with the same title can be a different queue entry. Check Player first if you see a selection warning.
 
-If Mango folders say **browsing isn’t running**, open **Companion → Manage browsing → Open Accessibility settings** on the player. If **DX340 Mango browsing** is already on but stays inactive, turn just that service off and on again. Tap **Browse source library** once on the phone. You can keep using the supported playback controls and native albums without this step.
+If Mango folders say **browsing isn’t running**, open **Companion → Manage browsing → Open Accessibility settings** on the player. If **DAP Mango browsing** (**DX340 Mango browsing** on earlier builds) is already on but stays inactive, turn just that service off and on again. Tap **Browse source library** once on the phone. You can keep using the supported playback controls and native albums without this step.
 
 **Find a song without waking the player.** On Remote 78, open **Queue** and tap the magnifying glass. Search by title. A result keeps its original number, which helps if two recordings have the same name. Your search text stays on the phone. If there are more titles to check, scroll toward the end or tap **Search further in queue**. Tap the song once to play it. To leave search, tap **Cancel** on iPhone or the top-right × on Android.
 

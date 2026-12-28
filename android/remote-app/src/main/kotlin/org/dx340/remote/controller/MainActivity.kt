@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 20, 20, 20) }
         root.setOnApplyWindowInsetsListener { view, insets -> val b = insets.getInsets(WindowInsets.Type.systemBars()); view.setPadding(b.left + 20, b.top + 12, b.right + 20, b.bottom + 12); insets }
         setContentView(root)
-        root.addView(TextView(this).apply { text = "DX340 Remote"; textSize = 28f; setAccessibilityHeading(true) })
+        root.addView(TextView(this).apply { text = "DAP Remote"; textSize = 28f; setAccessibilityHeading(true) })
         connection = TextView(this).apply { textSize = 16f; accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }; root.addView(connection)
         val nav = LinearLayout(this)
         listOf("Player", "Library", "Queue", "Setup").forEach { name -> nav.addView(Button(this).apply { text = name; setOnClickListener { tab = name; render() } }, LinearLayout.LayoutParams(0, 56.dp(), 1f)) }
@@ -53,13 +53,13 @@ class MainActivity : Activity() {
         connection.text = model.status; body.removeAllViews()
         when (tab) {
             "Setup" -> {
-                label("Music plays on DX340. Open pairing on the companion before connecting.")
+                label("Music plays on your player. Open pairing on the companion before connecting.")
                 button("Grant Nearby Devices access") { requestPermissions(if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN), 340) }
-                button("Find DX340") { model.scan() }
-                model.found.forEach { device -> button("Connect to DX340 ${device.address.takeLast(5)}") { if (model.bluetoothReady) { startForegroundService(Intent(this, RemoteService::class.java)); model.connect(device) } else model.refreshOnForeground() } }
+                button("Find a player") { model.scan() }
+                model.found.forEach { device -> button("Connect to player ${device.address.takeLast(5)}") { if (model.bluetoothReady) { startForegroundService(Intent(this, RemoteService::class.java)); model.connect(device) } else model.refreshOnForeground() } }
                 button("Retry authorization after approval") { model.authorize() }
                 if (model.canRequestControl) {
-                    label("Taking control here disconnects the other approved controller. Music keeps playing on DX340.")
+                    label("Taking control here disconnects the other approved controller. Music keeps playing on your player.")
                     button("Take control on this phone") { model.requestControl() }
                 }
                 button("Disconnect") { connectionService?.stopConnection() ?: model.disconnect() }
@@ -86,8 +86,8 @@ class MainActivity : Activity() {
                 val assisted = model.assistedBrowsing
                 val expired = model.library.optBoolean("invalidated")
                 if (expired) label("This page expired after a song selection. Browse source library again.")
-                if (assisted) label(model.state.optJSONObject("capabilities")?.optString("reason") ?: "Apple Music needs DX340 awake and unlocked.")
-                if (!cap("canBrowse") && !assisted) label("This source has not exposed a usable browse connection. Open the source on DX340 and refresh.")
+                if (assisted) label(model.state.optJSONObject("capabilities")?.optString("reason") ?: "Apple Music needs the player awake and unlocked.")
+                if (!cap("canBrowse") && !assisted) label("This source has not exposed a usable browse connection. Open the source on your player and refresh.")
                 button("Browse source library", cap("canBrowse")) { parents.clear(); model.browse() }
                 if (assisted && !model.library.isNull("backId")) button("Back", cap("canBrowse") && model.assistedReady && !expired) { model.browse(model.library.getString("backId")) }
                 if (!assisted && parents.isNotEmpty()) button("Back to parent") { parents.removeAt(parents.lastIndex); model.browse(parents.lastOrNull()) }

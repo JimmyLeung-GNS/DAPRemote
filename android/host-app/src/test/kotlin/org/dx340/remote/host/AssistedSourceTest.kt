@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssistedSourceTest {
+    @Test fun missingAndDisabledAppsCannotEnableScreenAccessButCanStillBeTurnedOff() {
+        for (source in AssistedSource.entries) {
+            for (enabled in listOf(null, false)) {
+                val issue = source.installationIssue(enabled, "7.1.0", 1635)
+                assertEquals("MISSING_SOURCE", issue)
+                assertFalse(source.showOption(false, issue))
+                assertFalse(source.canToggle(false, issue))
+                assertTrue(source.showOption(true, issue))
+                assertTrue(source.canToggle(true, issue))
+            }
+            val unverified = source.installationIssue(true, "unknown", 1)
+            assertTrue(source.showOption(false, unverified))
+            assertFalse(source.canToggle(false, unverified))
+        }
+        assertNull(AssistedSource.APPLE.installationIssue(true, "7.1.0", 1635))
+        assertNull(AssistedSource.MANGO.installationIssue(true, "4.1.37", 240))
+    }
+
     @Test fun bothTheReleaseAndTheBuildMustMatchForScreenActions() {
         val apple = AssistedSource.APPLE
         val mango = AssistedSource.MANGO
@@ -22,7 +40,7 @@ class AssistedSourceTest {
 
     @Test fun unverifiedOrMissingAppsNeverSuggestGrantingAccessAndStillAllowOptOut() {
         for (source in AssistedSource.entries) {
-            for ((issue, summary) in listOf("UI_VERSION_UNVERIFIED" to "version not verified", "MISSING_SOURCE" to "app missing")) {
+            for ((issue, summary) in listOf("UI_VERSION_UNVERIFIED" to "version not verified", "MISSING_SOURCE" to "unavailable")) {
                 assertTrue(source.canToggle(true, issue))
                 assertFalse(source.canToggle(false, issue))
                 assertFalse(source.explanation(issue).contains("access", ignoreCase = true))
@@ -51,10 +69,10 @@ class AssistedSourceTest {
 
     @Test fun recoveryMessageNamesOnlyTheAffectedAccessibilityService() {
         val mango = AssistedSource.MANGO.accessHelp(true, null, true, false)!!
-        assertTrue(mango.contains("DX340 Mango browsing"))
+        assertTrue(mango.contains("DAP Mango browsing"))
         assertFalse(mango.contains("Apple Music"))
         val apple = AssistedSource.APPLE.accessHelp(true, null, true, false)!!
-        assertTrue(apple.contains("DX340 Apple Music browsing"))
+        assertTrue(apple.contains("DAP Apple Music browsing"))
         assertFalse(apple.contains("Mango"))
         for (issue in listOf(null, "UI_MODE_DISABLED", "UI_SCREEN_UNLOCK_REQUIRED", "UI_VERSION_UNVERIFIED", "MISSING_SOURCE")) {
             assertEquals(AssistedSource.MANGO.explanation(issue), AssistedSource.MANGO.phoneHint(issue, true))

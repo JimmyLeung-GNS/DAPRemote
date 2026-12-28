@@ -997,7 +997,17 @@ void main() {
         await t.tap(find.text('Setup').last);
         await t.pumpAndSettle();
         expect(find.text('Connection help'), findsOneWidget);
-        expect(find.text('No previews saved yet'), findsOneWidget);
+        // Setup also has a player picker. Check the preview summary where
+        // a user can actually read it, including on a short screen.
+        await t.scrollUntilVisible(
+          find.text('No previews saved yet').hitTestable(),
+          100,
+        );
+        await t.pumpAndSettle();
+        expect(
+          find.text('No previews saved yet').hitTestable(),
+          findsOneWidget,
+        );
         expect(find.text('Clear saved covers'), findsNothing);
         await t.scrollUntilVisible(find.text('Cover options'), 140);
         await t.pumpAndSettle();

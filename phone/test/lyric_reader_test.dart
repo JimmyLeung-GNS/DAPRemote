@@ -3343,7 +3343,7 @@ void main() {
       expect(send.hitTestable(), findsOneWidget);
       for (final reply in {
         'unreachable': 'Keep Lyrics open',
-        'notInstalled': 'Check that DX340 Remote',
+        'notInstalled': 'Check that DAP Remote',
         'notPaired': 'no paired Watch',
         'activating': 'Watch connection starting',
         'changed': 'Open Lyrics for the same song',

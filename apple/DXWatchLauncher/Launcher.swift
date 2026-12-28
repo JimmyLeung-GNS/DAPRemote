@@ -23,9 +23,9 @@ private struct LauncherView: View {
         Group {
             switch family {
             case .accessoryInline:
-                Label("DX340", systemImage: "headphones")
+                Label("DAP", systemImage: "headphones")
             case .accessoryRectangular:
-                Label("DX340 Remote", systemImage: "playpause.fill").font(.headline)
+                Label("DAP Remote", systemImage: "playpause.fill").font(.headline)
             default:
                 ZStack {
                     AccessoryWidgetBackground()
@@ -34,7 +34,7 @@ private struct LauncherView: View {
             }
         }
         .containerBackground(for: .widget) { Color.clear }
-        .accessibilityLabel("Open DX340 Remote")
+        .accessibilityLabel("Open DAP Remote")
     }
 }
 
@@ -44,7 +44,7 @@ struct DXWatchLauncher: Widget {
         StaticConfiguration(kind: "DXWatchLauncher", provider: LauncherProvider()) { _ in
             LauncherView()
         }
-        .configurationDisplayName("DX340 Remote")
+        .configurationDisplayName("DAP Remote")
         .description("Open your player controls.")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
     }

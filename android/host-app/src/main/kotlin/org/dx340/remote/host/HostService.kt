@@ -113,6 +113,7 @@ class HostService : Service() {
     val recovering get() = transportRecoveryTask != null
     val transportNeedsRestart get() = started && !ble.isRunning && !recovering
     val advertising get() = ble.isAdvertising
+    val advertisingUnsupported get() = ble.advertisingUnsupported
     val joining get() = ble.hasPeers && activeControllers.isEmpty()
     private val bonds = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -298,14 +299,14 @@ class HostService : Service() {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, HostService::class.java).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "ble").setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("DX340 Companion").setContentText(message).setContentIntent(open)
+            .setContentTitle("DAP Companion").setContentText(message).setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Stop phone control", stop).build())
             .setOnlyAlertOnce(true).setShowWhen(false).setOngoing(true).build()
     }
     private val updateNotice = Runnable {
         if (!started || instance !== this) return@Runnable
         val message = HostNotice.message(radioOn(), recovering, transportNeedsRestart,
-            advertising, activeControllers.size, pending != null)
+            advertising, activeControllers.size, pending != null, advertisingUnsupported)
         if (message == foregroundMessage) return@Runnable
         val manager = getSystemService(NotificationManager::class.java)
         if (manager.areNotificationsEnabled()) manager.notify(340, notification(message))
@@ -520,7 +521,7 @@ class HostService : Service() {
             if (op == "HELLO") { respond("HELLO", JSONObject().put("maxMessage", 65536).put("pairingSecurity", "OS authenticated bond; physical verification pending")); return }
             if (op == "AUTHORIZE") {
                 if (!approved.contains(device.address)) {
-                    if (now <= ble.pairingUntil) { pending = device; record("NEW_CONTROLLER: approve on DX340") }
+                    if (now <= ble.pairingUntil) { pending = device; record("NEW_CONTROLLER: approve on the player") }
                     error("LOCAL_APPROVAL_REQUIRED")
                 }
                 requestLease = authorization.authorize(device.address)

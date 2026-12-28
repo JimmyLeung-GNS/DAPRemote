@@ -42,6 +42,31 @@ class PeripheralStartupTest {
         assertTrue(failures.isEmpty())
     }
 
+    @Test fun onlyAnActiveAdvertiserCanProveAnUnsupportedRadio() {
+        val a = startup()
+        a.unsupportedAdvertiser("EARLY")
+        assertFalse(a.advertisingUnsupported)
+        assertTrue(a.registered())
+        a.unsupportedAdvertiser("UNSUPPORTED")
+        timeout()
+        assertTrue(a.advertisingUnsupported)
+        assertFalse(a.advertised())
+        assertEquals(listOf("UNSUPPORTED" to false), failures)
+
+        val b = startup()
+        assertTrue(b.registered())
+        assertTrue(b.advertised())
+        b.unsupportedAdvertiser("LATE")
+        assertTrue(b.ready)
+        assertFalse(b.advertisingUnsupported)
+        b.close()
+        val c = startup()
+        c.fail("ADVERTISER_UNAVAILABLE")
+        c.unsupportedAdvertiser("OLD")
+        assertFalse(c.advertisingUnsupported)
+        assertEquals("ADVERTISER_UNAVAILABLE" to true, failures.last())
+    }
+
     @Test fun unsupportedHardwareDoesNotRetryAndStopCancelsPendingStart() {
         val a = startup()
         a.registered()

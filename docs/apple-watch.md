@@ -1,4 +1,6 @@
-# DX340 Remote on Apple Watch
+# DAP Remote on Apple Watch
+
+Build 15 uses the DAP Remote name. On build 14 or earlier, look for DX340 Remote.
 
 You can keep wearing the Watch. The Mac installs a development build wirelessly. Once the app is installed, it talks to the DX340 over Bluetooth. The Watch and iPhone are separate controllers, and music stays in the selected app on the player.
 
@@ -6,13 +8,13 @@ You can keep wearing the Watch. The Mac installs a development build wirelessly.
 
 **Song pictures in build 14.** With the matching Companion, the Watch can show a small cover beside the song title. Open the Watch app and let the song information refresh. The Watch asks the player for a small image while awake. This works independently of the iPhone. A missing picture leaves room for the title and artist. It does not mean you need to pair again. The launcher stays a shortcut and the Watch has no playlist browser.
 
-Open **DX340 Remote** on your Watch. Leave Bluetooth and Companion running on the DX340. With the shared-control Companion, leave your approved phone connected. The Watch joins it directly. Companion shows the number of connected remotes. Use **Reconnect** on the Watch after a deliberate **Disconnect**.
+Open **DAP Remote** on your Watch. Leave Bluetooth and Companion running on the DX340. With the shared-control Companion, leave your approved phone connected. The Watch joins it directly. Companion shows the number of connected remotes. Use **Reconnect** on the Watch after a deliberate **Disconnect**.
 
 For the Series 8 tested on 24 December, first approval is complete. A later **Connecting…** message means the app is opening a Bluetooth connection. You do not need **Set up a new phone** each time you raise your wrist.
 
 ## First connection
 
-1. Open **DX340 Remote** on the Watch and allow Bluetooth if prompted. Leave the Watch on this screen.
+1. Open **DAP Remote** on the Watch and allow Bluetooth if prompted. Leave the Watch on this screen.
 2. For first approval only, disconnect all active remotes. On a phone use **Setup → Disconnect**. On a Watch use **Disconnect**. This keeps their approvals. Do not forget the device or revoke access.
 3. In **Companion** on the DX340, choose **Set up a new phone**. Companion uses the same button for a Watch. The pairing window lasts 60 seconds. On a player with no previous approvals, use **Set up first phone**.
 4. On the Watch, tap **Connect** and choose your DX340 if a list appears. Confirm only matching Bluetooth codes. If necessary, open the pairing notification on the player.
@@ -36,7 +38,7 @@ Keep existing pairings and approvals. The [physical trial](test-results/2026-12-
 * **Playback** — Use the middle button to play or pause. Previous and next depend on the selected music app. A paused Mango neighbor can start playing. Mango may ask you to restart a stopped track. Use the phone to change music apps and browse the library. Build 4 also needs the phone to read lyrics.
 * **Return to the app** — Starting with build 3, the Watch asks watchOS to keep the approved Bluetooth link while the screen sleeps. Build 4 also asks the updated Companion to pause Watch updates until you return. The Watch then checks the current track and level. When only progress has advanced, a short reply is enough. The controls stay dimmed until the player replies. If necessary, tap **Refresh**. If the link dropped or the app was closed, reconnecting can still take a few seconds. Build 2 released its link every time it entered the background.
 * **Share control** — Connect your approved phone and Watch in either order. They share one track, output and level. Wait for a change to appear before sending the next one. If you see **Use This Watch**, the older Companion requires a handoff. You can keep both saved approvals.
-* **Watch face** — Edit a compatible Watch face, choose a circular, rectangular or inline complication slot and select **DX340 Remote**. It opens the app. It does not show a cached track or issue a command.
+* **Watch face** — Edit a compatible Watch face, choose a circular, rectangular or inline complication slot and select **DAP Remote**. It opens the app. It does not show a cached track or issue a command.
 
 ## Read lyrics on Watch build 5 and later
 

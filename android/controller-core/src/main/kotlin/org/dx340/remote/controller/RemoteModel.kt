@@ -48,7 +48,7 @@ class RemoteModel(private val context: Context) {
     private val artworkRead = DeferredArtwork()
     private val playbackArt = PlaybackArtwork(java.io.File(context.cacheDir, "dx340"))
     private val snapshotFile = java.io.File(context.cacheDir, "dx340-metadata.json")
-    var status = "Enable Bluetooth, then find your DX340."; private set
+    var status = "Enable Bluetooth, then find your player."; private set
     var mangoStopped = false; private set
     private val session = ControllerSession()
     private val journal = RequestJournal { android.os.SystemClock.elapsedRealtime() }
@@ -84,6 +84,7 @@ class RemoteModel(private val context: Context) {
     private val queueLocations = mutableMapOf<String, QueueLocation>()
     private var activeQueueId: String? = null
     private val devices = linkedMapOf<String, BluetoothDevice>()
+    private val nearby = NearbyPlayers()
     private val connectionPreferences = context.getSharedPreferences("approved-player", Context.MODE_PRIVATE)
     private var connectionPhase = "idle"
         set(value) { field = value; journal.phase(value) }
@@ -97,6 +98,7 @@ class RemoteModel(private val context: Context) {
     private var automaticSearch = false
     private val ble: BleCentral = BleCentral(context, { status = it; update() }, ::discovered, { beginSetupDeadline(); send("HELLO", bootstrap = true) }, ::receive,
         phase = ::centralPhaseChanged, interruptedSetup = { ConnectionSetupDeadline.interrupted(connectionPhase) }) {
+        endNearby()
         cancelSetupDeadline(); cancelApprovalCheck(); stateCheck.clear(); actionCheck.clear()
         requestSequence.clear(); stateSampleId = ""; mangoTimer.reset()
         if (library.optBoolean("loading")) library = JSONObject()
@@ -116,7 +118,7 @@ class RemoteModel(private val context: Context) {
                 state = cached.optJSONObject("state") ?: JSONObject(); library = cached.optJSONObject("library") ?: JSONObject(); sources = cached.optJSONArray("sources") ?: JSONArray()
                 if (library.optBoolean("loading")) library = JSONObject()
                 if (library.optBoolean("uiAssisted")) library.put("invalidated", true)
-                status = "Cached metadata is stale. Connect to DX340 before controlling playback."
+                status = "Cached metadata is stale. Connect to your player before controlling playback."
             }
         }
     }
@@ -128,12 +130,15 @@ class RemoteModel(private val context: Context) {
     internal val needsConnectionService get() = bluetoothReady && (authorized ||
         connectionPhase in setOf("searching", "connecting", "retrying", "waiting", "approval", "busy", "switching"))
     // Local cache partition only. Never include this identifier in BLE requests or reports.
-    private val coverScope: String? get() = if (!authorized) null else ble.connectedDevice?.address?.let {
-        java.security.MessageDigest.getInstance("SHA-256").digest("cover:$it".toByteArray())
-            .take(16).joinToString("") { b -> "%02x".format(b.toInt() and 255) }
-    }
+    private val coverScope: String? get() = if (!authorized) null else ble.connectedDevice?.address?.let(RecentPlayers::scope)
+    private val savedId get() = connectionPreferences.getString("id", null)
+    private val recent get() = connectionPreferences.getString("recentPlayers", null)
+    fun knownPlayer(device: BluetoothDevice) = device.address == savedId ||
+        RecentPlayers.scope(device.address) in recent.orEmpty().take(8 * 33).split(',')
     val connectionSetup: JSONObject get() = JSONObject()
         .put("coverScope", coverScope)
+        .put("activeSuffix", nearby.activeSuffix)
+        .put("nearbyPhase", nearby.phase).put("nearbyTicket", nearby.ticket)
         .put("phase", when { !supportsBle -> "unsupported"; !bluetoothAccess() -> "permission"; !bluetoothOn() -> "bluetoothOff"; authorized -> "connected"; canRequestControl -> "busy"; else -> connectionPhase })
         .put("savedName", connectionPreferences.getString("name", "Player"))
         .put("hasSavedPlayer", !connectionPreferences.getString("id", null).isNullOrEmpty())
@@ -151,7 +156,10 @@ class RemoteModel(private val context: Context) {
         mangoTimer.visible = visible
         ble.remoteVisibilityChanged(visible)
         // Foreground already requests GET_STATE. Stop only this reader when leaving.
-        if (!visible) syncMangoTimer()
+        if (!visible) {
+            if (nearby.ticket != null) { endNearby(); update() }
+            syncMangoTimer()
+        }
     }
     private fun syncMangoTimer() {
         if (!mangoTimer.needsSync || !authorized || pending.size >= 8) return
@@ -183,6 +191,47 @@ class RemoteModel(private val context: Context) {
             CentralPhase.IDLE -> "idle"
         }
         update()
+    }
+    private fun endNearby() {
+        if (nearby.ticket == null) return
+        nearby.clear()
+        ble.stopScan()
+        devices.clear()
+    }
+    fun cancelNearby(ticket: String) {
+        if (nearby.ticket == ticket) { endNearby(); update() }
+    }
+    fun searchNearby(player: String) {
+        check(authorized && !mutationPending && player == coverScope && nearby.phase != "searching") {
+            "Check your connection before searching again."
+        }
+        val active = ble.connectedDevice ?: error("Reconnect to your player first.")
+        endNearby()
+        devices.clear()
+        val ticket = nearby.begin(active.address)
+        fun finish(success: Boolean) {
+            if (!nearby.finish(ticket, success)) return
+            if (!success) devices.clear()
+            update()
+        }
+        try {
+            ble.scan(nearby = { device ->
+                if (authorized && nearby.offer(ticket, device.address)) {
+                    devices[device.address] = device
+                    update()
+                }
+            }, completed = ::finish)
+        } catch (_: RuntimeException) { finish(false) }
+        update()
+    }
+    fun switchPlayer(ticket: String, id: String) {
+        val device = devices[id]
+        check(authorized && !mutationPending && device != null &&
+            nearby.permits(ticket, ble.connectedDevice?.address, id)) {
+            "Search for nearby players again before switching."
+        }
+        endNearby()
+        open(device)
     }
     fun scan() = discoverPlayers(automatic = false)
     fun searchPlayers() { disconnect(); discoverPlayers(automatic = false) }
@@ -234,7 +283,15 @@ class RemoteModel(private val context: Context) {
     private fun rememberApprovedPlayer() {
         val device = ble.connectedDevice ?: return
         val name = runCatching { device.name }.getOrNull()?.replace(Regex("[\\p{Cntrl}\u202A-\u202E\u2066-\u2069]"), "")?.trim()?.take(60)?.takeIf { it.isNotEmpty() } ?: "Player"
-        connectionPreferences.edit().putString("id", device.address).putString("name", name).putBoolean("resume", true).apply()
+        val previous = savedId
+        if (previous != device.address) {
+            // The other player may use the same source, epoch or track title.
+            state = JSONObject(); stateReceivedAt = null; stateSampleId = ""
+            sources = JSONArray(); library = JSONObject(); retireQueue()
+        }
+        val approved = RecentPlayers.afterGrant(recent, previous?.let(RecentPlayers::scope), RecentPlayers.scope(device.address))
+        connectionPreferences.edit().putString("id", device.address).putString("name", name)
+            .putString("recentPlayers", approved.joinToString(",")).putBoolean("resume", true).apply()
     }
     private fun cancelApprovalCheck() {
         approvalCheck?.let(main::removeCallbacks); approvalCheck = null; approvalRetry.clear()
@@ -751,13 +808,13 @@ class RemoteModel(private val context: Context) {
         "STALE_REQUEST_SERIES" -> "This connection changed. Connect again to check the current player."
         "STALE_CONTROL", "CONTROL_REQUEST_USED" -> "Control changed. Connect again to check who has control."
         "STALE_VOLUME" -> "Volume changed on the player. Check the new level before adjusting."
-        "VOLUME_AT_BOUNDARY" -> "This is the edge of the locally confirmed range. Recheck volume on DX340 to use another range."
+        "VOLUME_AT_BOUNDARY" -> "This is the edge of the locally confirmed range. Recheck volume on your player to use another range."
         "VOLUME_PROFILE_CHANGED" -> "The audio output changed. Check the new level before adjusting."
         "VOLUME_VERIFICATION_REQUIRED", "VOLUME_SOURCE_NOT_READY" -> "Check the selected output and volume limits in Companion."
-        "UI_PERMISSION_REQUIRED" -> "On DX340, enable the selected player's optional browsing service in Accessibility settings."
+        "UI_PERMISSION_REQUIRED" -> "On your player, enable the selected app’s optional browsing service in Accessibility settings."
         "UI_SCREEN_UNLOCK_REQUIRED" ->
             if (operation == "BROWSE" && canReopenAppleLibrary) "Try Library again. If it stays closed, unlock the player."
-            else "Wake and unlock DX340 for assisted browsing."
+            else "Wake and unlock the player for assisted browsing."
         "APPLE_REGION_NOTICE" -> "Apple Music has a region notice. Dismiss it on the player, then reload."
         "APPLE_SESSION_STARTED" -> "Apple Music reopened. Tap Library to load your music."
         "APPLE_SELECTION_UNCONFIRMED" -> "The song may already be playing. Check Player before choosing again."
@@ -768,7 +825,7 @@ class RemoteModel(private val context: Context) {
             else "Open the music app’s library on the player, then refresh."
         "UI_VERSION_UNVERIFIED" -> "The selected player changed. Assisted browsing needs revalidation."
         "UI_ACTIVE_PAGE_UNVERIFIED", "UI_TREE_CHANGED", "UI_ACTION_TIMEOUT", "UI_ACTION_INTERRUPTED" -> "The player's screen changed or did not settle. Refresh the library before retrying."
-        "UI_MODE_DISABLED" -> "On DX340, enable the selected player's optional browsing mode."
+        "UI_MODE_DISABLED" -> "On your player, enable the selected app’s optional browsing mode."
         "MANGO_PLAYBACK_STOPPED" -> MANGO_STOPPED_STATUS
         "MISSING_SOURCE" -> "This music app is unavailable. Check the player or choose another app."
         "SOURCE_NOT_READY" -> "Choose a song in Library to start playback on the player."

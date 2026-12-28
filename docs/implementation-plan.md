@@ -1,5 +1,7 @@
 # DAP Remote implementation plan
 
+**29 December 2026.** [Multi-player selection and preview recovery](test-results/2026-12-29-dap-remote.md) separate the selected Bluetooth player from the supported apps on it. The shared phone can look for another DAP during a live session. The DX340 remains the only physical DAP qualified so far. Run the [per-model checklist](distribution-and-player-compatibility.md#player-compatibility) before extending the compatibility list.
+
 **28 December 2026 · 16:06 HKT.** The [600-file transfer](test-results/2026-12-28-lyric-transfer.md) is verified. Retain the 2,081 files. Finish checking 554 more Pixel rows and verify actual newly added timed lyrics on both sources when matching recordings are available. Keep the Windows lookup replay separate.
 
 **28 December 2026 · 14:03 HKT.** [Remote 25 on the Pixel and DX340](test-results/2026-12-27-offline-media.md#remote-25-28-december-hkt) verified queue artwork, automatic Mango lyric changes and private test imports on Android. Next, confirm where personal files should go before any transfer. Test approved versions after restart on both sources. Leave unmatched recordings unfilled and verify actual album art before reuse. Check iPhone 25 and Watch 13 timing, stale state, Send to Apple Watch and offline reuse separately. Field and accessory checks remain open.

@@ -27,7 +27,7 @@ class BrowseTestActivity : Activity() {
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
         setContentView(ScrollView(this).apply { addView(body); setOnApplyWindowInsetsListener { v, i -> val b = i.getInsets(android.view.WindowInsets.Type.systemBars()); v.setPadding(b.left, b.top, b.right, b.bottom); i } })
         body.addView(TextView(this).apply { text = "Test Mango library"; textSize = 26f; setAccessibilityHeading(true) })
-        body.addView(TextView(this).apply { text = "This tests the Mango interface on DX340. Phone Bluetooth control is a separate test. Keep your usual low listening volume; this test does not change it."; textSize = 18f })
+        body.addView(TextView(this).apply { text = "This tests the Mango interface on this player. Phone Bluetooth control is a separate test. Keep your usual low listening volume; this test does not change it."; textSize = 18f })
         status = TextView(this).apply { textSize = 18f }; body.addView(status)
         testActions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; body.addView(testActions)
         addButton(body, "Back") { if (page.optBoolean("uiAssisted") && !page.isNull("backId")) load(page.getString("backId")) else if (parents.isEmpty()) finish() else { parents.removeAt(parents.lastIndex); load(parents.lastOrNull()) } }
@@ -77,7 +77,7 @@ class BrowseTestActivity : Activity() {
             if (isFinishing || isDestroyed) return@browse
             if (error != null || data == null) { status.text = "Mango returned ${error ?: "no library"}. Open Mango once, return here and retry."; return@browse }
             page = data
-            status.text = if (data.optBoolean("uiAssisted")) "${data.optString("title", "Mango library")}\nOptional browsing needs DX340 awake/unlocked. Choose a folder, playlist or track to test." else "Choose a folder or a track to test."
+            status.text = if (data.optBoolean("uiAssisted")) "${data.optString("title", "Mango library")}\nOptional browsing needs the player awake and unlocked. Choose a folder, playlist or track to test." else "Choose a folder or a track to test."
             val items = data.getJSONArray("items")
             if (data.optBoolean("uiAssisted") && items.length() == 0) status.append("\nNo items are shown here. Use Back to choose another location.")
             for (i in 0 until items.length()) {
@@ -94,7 +94,7 @@ class BrowseTestActivity : Activity() {
     private fun confirmTest(item: JSONObject) {
         if (page.optBoolean("uiAssisted")) {
             AlertDialog.Builder(this).setTitle("Test this file in Mango?")
-                .setMessage("${item.optString("title")}\n\nThis optional mode clicks the current local file in Mango. DX340 must stay awake/unlocked. Listen and confirm the correct track; this does not verify phone Bluetooth or native play-by-ID.")
+                .setMessage("${item.optString("title")}\n\nThis optional mode clicks the current local file in Mango. The player must stay awake and unlocked. Listen and confirm the correct track; this does not verify phone Bluetooth or native play-by-ID.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Test selected file") { _, _ ->
                     val source = sources ?: return@setPositiveButton
                     val epoch = source.epoch("com.ibasso.music")
@@ -110,7 +110,7 @@ class BrowseTestActivity : Activity() {
             return
         }
         AlertDialog.Builder(this).setTitle("Test this track in Mango?")
-            .setMessage("${item.optString("title")}\n\nMango exposes this playable item but does not advertise play-by-ID in its action flags. This experiment calls the public API. Check the DX340 display and listen before confirming success.")
+            .setMessage("${item.optString("title")}\n\nMango exposes this playable item but does not advertise play-by-ID in its action flags. This experiment calls the public API. Check the player display and listen before confirming success.")
             .setNegativeButton("Cancel", null).setPositiveButton("Test selected track") { _, _ ->
                 try {
                     val revision = page.getString("revision")

@@ -31,6 +31,10 @@ internal fun debugGridReturn(source: String, parent: String?, page: Int, revisio
 /** Debug APK only; sender must hold signature/privileged DUMP permission (ADB shell). No network. */
 class DebugUiProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getStringExtra("operation") == "QUEUE_IMAGE_STATUS") {
+            if (isOrderedBroadcast) resultData = runCatching { debugQueueImages(context) }.getOrDefault("unavailable")
+            return
+        }
         if (intent.getStringExtra("operation") == "MANGO_TIMER_STATUS") {
             if (isOrderedBroadcast) resultData = HostService.instance?.mangoTimerDiagnostic() ?: "inactive"
             return

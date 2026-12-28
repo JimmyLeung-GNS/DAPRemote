@@ -19,15 +19,18 @@ export 'elapsed_time.dart' show ElapsedTime, time;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(DX340App(remote: Remote(NativeBridge())));
+  runApp(DapRemoteApp(remote: Remote(NativeBridge())));
 }
 
-class DX340App extends StatelessWidget {
-  const DX340App({super.key, required this.remote});
+// Keep the original public entry point for existing integrations.
+typedef DX340App = DapRemoteApp;
+
+class DapRemoteApp extends StatelessWidget {
+  const DapRemoteApp({super.key, required this.remote});
   final Remote remote;
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'DX340 Remote',
+    title: 'DAP Remote',
     debugShowCheckedModeBanner: false,
     restorationScopeId: 'dx340',
     themeMode: ThemeMode.system,
@@ -122,8 +125,13 @@ class _PhoneShellState extends State<PhoneShell>
   }
 
   void setup() => selectTab(3);
-  bool get hasNowPlaying =>
-      remote.authorized && textValue(remote.state['title']).isNotEmpty;
+  bool get hasNowPlaying {
+    final title = textValue(remote.state['title']).trim();
+    return remote.authorized &&
+        !remote.currentAppUnavailable &&
+        title.isNotEmpty &&
+        title != 'No active track';
+  }
 
   Widget playbackShortcut() => PlaybackShortcut(remote: remote, ios: apple);
 
@@ -2274,18 +2282,37 @@ class _PhoneShellState extends State<PhoneShell>
             ),
           ),
   );
-  String deviceLabel(Json device) {
+  String _deviceName(Json device) {
+    final label = textValue(device['name'])
+        .replaceAll(
+          RegExp(r'[\x00-\x1F\x7F-\x9F\u2028-\u202E\u2066-\u2069]'),
+          '',
+        )
+        .trim();
+    return label.isEmpty ? 'Player' : label.characters.take(60).toString();
+  }
+
+  String deviceLabel(Json device, {bool switching = false}) {
     final id = textValue(device['id']).replaceAll(RegExp(r'[:-]'), '');
-    final name = textValue(device['name']).trim();
+    final name = _deviceName(device);
     final suffix = id.length <= 6 ? id : id.substring(id.length - 6);
-    final duplicates = remote.devices.where(
-      (entry) =>
-          textValue(entry['name']).trim() == name &&
-          textValue(
-            entry['id'],
-          ).replaceAll(RegExp(r'[:-]'), '').endsWith(suffix),
-    );
-    return 'Connect to ${name.isEmpty ? 'Player' : name} · ${duplicates.length > 1 ? id : suffix}';
+    final duplicates = remote.devices
+        .where(
+          (entry) =>
+              _deviceName(entry) == name &&
+              textValue(
+                entry['id'],
+              ).replaceAll(RegExp(r'[:-]'), '').endsWith(suffix),
+        )
+        .toList();
+    // A suffix collision should not disclose the full Bluetooth address or UUID.
+    // Results are appended for this scan. Taps still use the exact native ID.
+    final ordinal = duplicates.length > 1
+        ? ' · #${duplicates.indexOf(device) + 1}'
+        : '';
+    final verb = switching ? 'Switch to' : 'Connect to';
+    final known = device['known'] == true ? ' · Used before' : '';
+    return '$verb $name · $suffix$ordinal$known';
   }
 
   String get bluetoothHelp => apple
@@ -2393,6 +2420,65 @@ class _PhoneShellState extends State<PhoneShell>
       },
     );
     if (clear == true && mounted) await remote.clearCovers();
+  }
+
+  List<Widget> _nearbyPlayers() {
+    final grant = remote.connectionGesture;
+    final ticket = remote.nearbyTicket;
+    final phase = remote.nearbyPhase;
+    final search = perform(
+      remote.canSearchNearby,
+      () => remote.searchNearby(grant),
+    );
+    final icon = apple ? CupertinoIcons.search : Icons.search;
+    if (ticket.isEmpty) {
+      return [action('Choose another player', search, icon: icon)];
+    }
+    final active = phase == 'searching';
+    final name = _deviceName({'name': remote.savedPlayerName});
+    final suffix = textValue(remote.connectionSetup['activeSuffix']);
+    final sameName = remote.devices.any(
+      (device) => _deviceName(device).toLowerCase() == name.toLowerCase(),
+    );
+    final current = sameName && RegExp(r'^[a-fA-F0-9]{6}$').hasMatch(suffix)
+        ? '$name · $suffix'
+        : name;
+    return [
+      label('Nearby players', heading: true),
+      Semantics(
+        liveRegion: true,
+        child: label(switch (phase) {
+          'empty' =>
+            'No other players found. Open DAP Companion on the other player and check Bluetooth.',
+          'failed' => 'Search interrupted. Check Bluetooth and try again.',
+          'searching' when remote.devices.isEmpty =>
+            'Looking for other players. You’re still connected to ${remote.savedPlayerName}.',
+          _ =>
+            'Switching moves phone control. Music stays on the original player.',
+        }),
+      ),
+      action(
+        'Stay with $current',
+        () => unawaited(remote.cancelNearby(ticket)),
+        icon: apple ? CupertinoIcons.check_mark : Icons.check,
+      ),
+      if (active)
+        const LinearProgressIndicator()
+      else
+        action('Search again', search, icon: icon),
+      if (active || phase == 'ready')
+        for (final device in remote.devices)
+          KeyedSubtree(
+            key: ValueKey((ticket, device['id'])),
+            child: action(
+              deviceLabel(device, switching: true),
+              perform(
+                remote.canSearchNearby,
+                () => remote.switchPlayer(ticket, textValue(device['id'])),
+              ),
+            ),
+          ),
+    ];
   }
 
   List<Widget> setupView() {
@@ -2538,6 +2624,7 @@ class _PhoneShellState extends State<PhoneShell>
         if (apple) const SizedBox(height: 8),
         _endConnectionButton(),
         label('Disconnect stops automatic reconnection. Music keeps playing.'),
+        if (_tab.value == 3) ..._nearbyPlayers(),
       ],
       if (!waiting && phase != 'busy') ...[
         if (remote.hasSavedPlayer &&
@@ -2560,7 +2647,7 @@ class _PhoneShellState extends State<PhoneShell>
           label(
             'For an approved phone, reopen Companion once if the player stopped it. Leave Bluetooth on. Only new phones need setup and approval.',
           ),
-          if (phase == 'connected' || !remote.hasSavedPlayer && phase == 'idle')
+          if (!remote.hasSavedPlayer && phase == 'idle')
             action(
               'Choose another player',
               perform(
@@ -3681,6 +3768,33 @@ class _PhoneShellState extends State<PhoneShell>
     ),
   );
 
+  Widget unavailableSource() {
+    final library = _tab.value == 1;
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        label(
+          library ? 'Library unavailable' : 'Queue unavailable',
+          heading: true,
+        ),
+        const SizedBox(height: 12),
+        if (remote.availableSources.isEmpty)
+          sourceControls()
+        else if (library && remote.hasLibraryChoices) ...[
+          label('Choose a music app to browse its library.'),
+          const SizedBox(height: 12),
+          libraryChoices(
+            compact: false,
+            shortLabel: MediaQuery.textScalerOf(context).scale(16) > 28,
+          ),
+        ] else
+          label('Choose a music app in Player.'),
+        const SizedBox(height: 16),
+        primaryAction('Back to Player', () => selectTab(0)),
+      ],
+    );
+  }
+
   Widget stableBrowsingContent(Widget content) => LayoutBuilder(
     builder: (context, bounds) {
       final libraryTab = _tab.value == 1;
@@ -3819,12 +3933,18 @@ class _PhoneShellState extends State<PhoneShell>
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: remote,
     builder: (context, child) {
-      final browsing = {1, 2}.contains(_tab.value);
-      final collection = _tab.value == 1 && remote.showingRun;
+      // A supported app may have been disabled since the last snapshot.
+      // Clear its rows, toolbar and transport together, even while cached.
+      final unavailable =
+          remote.authorized &&
+          remote.currentAppUnavailable &&
+          (_tab.value == 2 || (_tab.value == 1 && !remote.waitingForFolder));
+      final browsing = !unavailable && {1, 2}.contains(_tab.value);
+      final collection = browsing && _tab.value == 1 && remote.showingRun;
       final destination = remote.openingDestination;
       final heading = textValue(remote.library['title']);
       final title = _tab.value == 0
-          ? (remote.hasSavedPlayer ? remote.savedPlayerName : 'DX340')
+          ? (remote.hasSavedPlayer ? remote.savedPlayerName : 'DAP Remote')
           : collection && destination != null
           ? 'Opening $destination…'
           : collection && heading.isNotEmpty
@@ -3832,7 +3952,7 @@ class _PhoneShellState extends State<PhoneShell>
           : _tabs[_tab.value];
       final leading = collection && remote.canGoBack;
       final folder = collection ? remote.musicFolderLocation : null;
-      final queue = _tab.value == 2 ? remote.queueLocation : null;
+      final queue = browsing && _tab.value == 2 ? remote.queueLocation : null;
       final location = folder ?? queue;
       final search =
           location != null &&
@@ -3843,7 +3963,10 @@ class _PhoneShellState extends State<PhoneShell>
           ? searchActions(location, queue: queue != null)
           : collection && remote.appleLibrary && remote.appleSection.isEmpty
           ? _libraryCoverAction()
-          : _tab.value == 2 && remote.authorized && remote.queue.isNotEmpty
+          : browsing &&
+                _tab.value == 2 &&
+                remote.authorized &&
+                remote.queue.isNotEmpty
           ? queueRefresh()
           : collection &&
                 remote.appleSection.isNotEmpty &&
@@ -3912,7 +4035,9 @@ class _PhoneShellState extends State<PhoneShell>
           remote.authorized || remote.waitingForFolder || _tab.value == 3
           ? scrollContext
           : ('connection', _tab.value, _connectionScreen);
-      final content = browsing
+      final content = unavailable
+          ? unavailableSource()
+          : browsing
           ? musicList(position)
           : ListView(
               key: PageStorageKey(position),

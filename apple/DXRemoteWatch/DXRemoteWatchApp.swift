@@ -25,7 +25,7 @@ private struct WatchRemoteRoot: View {
     var body: some View {
         NavigationStack {
             WatchRemoteView(connection: connection)
-                .navigationTitle("DX340")
+                .navigationTitle("DAP Remote")
         }
         .tint(Color.watchAccent)
         .onChange(of: phase, initial: true) { _, next in

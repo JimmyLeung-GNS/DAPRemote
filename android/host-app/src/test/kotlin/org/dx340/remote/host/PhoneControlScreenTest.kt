@@ -11,6 +11,19 @@ class PhoneControlScreenTest {
         PhoneControlScreen.resolve(permission, on, approved, running, restoring, failed, advertising,
             connected, pending, joining, seconds, retrying)
 
+    @Test fun noPairOrRestartLoopOnAPlayerWithoutBleAdvertising() {
+        for (on in listOf(false, true)) {
+            val screen = PhoneControlScreen.resolve(on, on, true, true, false, true, false, 0, false,
+                false, 0, unsupported = true)
+            assertTrue(screen.hint.contains("Bluetooth LE advertising"))
+            assertFalse(screen.canLeaveRunning)
+            assertEquals(PhoneControlScreen.Actions(false, null, false), screen.actions(true, on))
+            assertNull(screen.action)
+            assertTrue(HostNotice.message(on, false, true, false, 0, false, true).contains("unavailable"))
+        }
+        assertEquals("Bluetooth needs a restart", view(failed = true).title)
+    }
+
     @Test fun countsOnlyConnectedRemotesAndKeepsNewPairingClosed() {
         assertEquals("Remote connected", view(connected = 1).title)
         for (count in 2..8) {

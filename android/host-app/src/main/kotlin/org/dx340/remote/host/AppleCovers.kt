@@ -26,7 +26,7 @@ internal object AppleCovers {
     fun set(c: Context, enabled: Boolean) = options(c).edit().putBoolean(OPTION, enabled).apply()
     fun supported(c: Context) = runCatching {
         c.packageManager.getPackageInfo(AppleMusicAccessibilityService.PACKAGE, 0).let {
-            it.versionName == "7.1.0" && it.longVersionCode == 1635L
+            it.applicationInfo?.enabled == true && it.versionName == "7.1.0" && it.longVersionCode == 1635L
         }
     }.getOrDefault(false)
 

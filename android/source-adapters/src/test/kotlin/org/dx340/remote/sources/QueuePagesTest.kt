@@ -19,6 +19,21 @@ class QueuePagesTest {
         assertFalse(QueuePreviews.appleQuery(wide + ("url" to listOf("url"))))
     }
 
+    @Test fun exactSessionQueryCanUseJustANumericTrackIdWithoutReconstructingTheUri() {
+        fun id(value: String) = mapOf("trackPid" to listOf(value))
+        for (value in listOf("8962", "-47", Long.MAX_VALUE.toString(), Long.MIN_VALUE.toString())) {
+            assertTrue(QueuePreviews.appleQuery(id(value), "trackPid=$value"))
+        }
+        for (bad in listOf("0", "", "01", " 7", "+7", "18446744073709551617", "1.0", "7/", "7#x", "٠٧"))
+            assertFalse(QueuePreviews.appleQuery(id(bad), "trackPid=$bad"))
+        for (query in listOf(null, "", "trackPid=8", "trackPid=%37", "trackPid=7&", "trackPid=7&trackPid=7",
+            "trackPid=7&url=x", "other=7")) assertFalse(QueuePreviews.appleQuery(id("7"), query))
+        for (other in listOf("token", "id", "url", "pid", ""))
+            assertFalse(QueuePreviews.appleQuery(id("7") + (other to listOf("")), "trackPid=7"))
+        assertFalse(QueuePreviews.appleQuery(mapOf("trackPid" to listOf("7", "7")), "trackPid=7"))
+        assertFalse(QueuePreviews.appleQuery(emptyMap(), "trackPid=7"))
+    }
+
     @Test fun previewsSplitAtTheSixthNewImageWithoutLosingAnyQueueId() {
         val tiles = (0..11).associateWith { MusicPreviews.Tile("%016x".format(it) + "a".repeat(48), "x".repeat(2490)) }
         val entries = List(30) { QueuePages.Entry((it + 1).toString(), "Same name", true) }

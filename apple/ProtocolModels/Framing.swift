@@ -409,6 +409,58 @@ public enum PlayerDiscovery {
         return PlayerChoice(target: nil, choose: !ids.isEmpty)
     }
 }
+/// Foreground-only Companion discovery beside a live connection. Only an
+/// explicit choice from this scan may replace the active peripheral.
+struct NearbyPlayers {
+    private(set) var ticket: String?
+    private(set) var phase: String?
+    private var current: UUID?
+    var activeSuffix: String? { current.map { String($0.uuidString.suffix(6)) } }
+    private var choices = Set<UUID>()
+
+    mutating func begin(active: UUID) -> String {
+        clear()
+        current = active
+        phase = "searching"
+        let id = UUID().uuidString
+        ticket = id
+        return id
+    }
+
+    mutating func offer(search: String, id: UUID) -> Bool {
+        guard ticket == search, phase == "searching", id != current else { return false }
+        return choices.insert(id).inserted
+    }
+
+    mutating func finish(search: String) -> Bool {
+        guard ticket == search, phase == "searching" else { return false }
+        phase = choices.isEmpty ? "empty" : "ready"
+        return true
+    }
+
+    func permits(search: String, active: UUID?, id: UUID) -> Bool {
+        ticket == search && current == active && choices.contains(id)
+    }
+
+    mutating func clear() { self = NearbyPlayers() }
+}
+
+/// Recognize a previously used player without storing more peripheral IDs.
+/// These local cover scopes confer no permission or automatic reconnection.
+enum RecentPlayers {
+    static let limit = 8
+    static func afterGrant(history: [String], previous: String?, current: String) -> [String] {
+        var approved = [String]()
+        for key in [current, previous].compactMap({ $0 }) + history.prefix(limit) {
+            guard key.utf8.count == 32, key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                  !approved.contains(key) else { continue }
+            approved.append(key)
+            if approved.count == limit { break }
+        }
+        return approved
+    }
+}
+
 /// This gate never extends the host/client setup deadline or replays a source command.
 public struct ApprovalRetry {
     private var generation: UInt64 = 0

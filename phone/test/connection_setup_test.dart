@@ -174,6 +174,10 @@ void main() {
       final remote = Remote(bridge)..accept(setupSnapshot('connected'));
       await remote.connectPlayer(apple: false);
       expect(bridge.calls, isEmpty);
+      // An old or incomplete bridge cannot drop the live link to search.
+      await remote.connectPlayer(apple: false, choose: true);
+      expect(bridge.calls, isEmpty);
+      remote.accept(setupSnapshot('idle'));
       await remote.connectPlayer(apple: false, choose: true);
       expect(bridge.calls, ['permissions', 'searchPlayers']);
       remote.dispose();

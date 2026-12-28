@@ -16,6 +16,18 @@ The DX340's installed Play Store package was observed; device certification, acc
 
 ## Player compatibility
 
+**29 December 2026.** The iBasso DX340 is the only physical DAP tested. See [physical results and the separate two-player simulation](test-results/2026-12-29-dap-remote.md#choosing-another-player). A Bluetooth audio connection by itself cannot run Companion.
+
+| What to check | What the result enables |
+| --- | --- |
+| Android 12 or later, BLE peripheral advertising and a working GATT server | Discovery, pairing and a locally approved link. Verify on the actual firmware. |
+| Mango Player and the granted shared Music folder | Native Mango controls and local file selection when the adapter advertises them. |
+| Apple Music | Available session controls and downloaded queue actions. Assisted browsing and covers depend on the app version and separate opt-ins. |
+| Only one supported app enabled | Remote offers that app. The owner chooses any change of app. |
+| Neither app available | Companion can still report the connection. Player, Library and Queue explain what is missing. |
+
+On a second player, enable phone control and choose **Setup → Choose another player** on the phone. Search leaves the first player connected. **Stay with** closes the chooser. An explicit choice opens the new link. Pair locally and approve the phone on that player if required. **Used before** reflects recent connections and grants no access. Automatic reconnect targets only the last approved identity. Check both physical players after a return trip and after a phone restart.
+
 ### Inventory a second Android DAP without installing anything
 
 Connect the intended DAP by USB with debugging already authorized. From the project root, use Python 3.10 or newer with Android SDK platform-tools on PATH.
@@ -53,13 +65,13 @@ Before adding a source to Companion, verify the public interface with the actual
 
 ### Physical verification for each player
 
-The new setup path discovers the project's Companion service rather than matching the DX340 product name. The last approved player's native OS identity is remembered; a different player requires an explicit choice. Source capabilities remain reported separately from connection readiness. These changes are a foundation for wider support, not proof that other DAPs work.
+Discovery uses the Companion service UUID. The phone remembers the last approved player's native OS identity. Check source capabilities separately from connection readiness.
 
 The current Android companion and remote require Android12/API31 or newer. DX340 Android13 is the physically tested DAP; no other make/model has been verified. Older Android DAPs need a scoped compatibility investigation, and closed/non-Android operating systems need their own supported integration. Do not promise "most DAPs" or lower minSdk without testing permission, BLE hosting and lifecycle differences.
 
 For each future player profile record model/OS/firmware, installability, BLE peripheral support, background/sleep, output routing/volume, storage and each installed source app's transport/browse/play-selected-item evidence. Keep vendor/source adapters separate from transport and shared phone UI. Preserve existing engines and report unsupported capabilities; no firmware/root/private download extraction or identity spoofing.
 
-The current `SourceRegistry.PACKAGES` allowlist contains Mango (`com.ibasso.music`) and Apple Music (`com.apple.android.music`). A connected DAP can have neither app. Remote then explains how to enable an app without presenting a default source as active. Local playback evidence remains scoped to the source version, OS build and device model. The [player volume](connection-guide.md#control-the-player-volume) slider needs a supported local session, current adjustable output and fresh level. Optional listening limits remain separate. Verify the scale and readback on each DAP. A vendor player needs its own adapter and selection tests before claiming full local-library support.
+The `SupportedSources` allowlist exposed through `SourceRegistry.PACKAGES` contains Mango (`com.ibasso.music`) and Apple Music (`com.apple.android.music`). A connected DAP can have neither app. Remote then explains how to enable an app without presenting a default source as active. Local playback evidence remains scoped to the source version, OS build and device model. The [player volume](connection-guide.md#control-the-player-volume) slider needs a supported local session, current adjustable output and fresh level. Optional listening limits remain separate. Verify the scale and readback on each DAP. A vendor player needs its own adapter and selection tests before claiming full local-library support.
 
 Illustrative research,31 October2026; no market-share claim, purchase recommendation or additional hardware pass:
 

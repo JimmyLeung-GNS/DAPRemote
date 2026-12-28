@@ -113,7 +113,7 @@ struct WatchRemoteView: View {
     }
 
     private var playerMessage: String? {
-        if connection.mutationPending { return "Waiting for DX340…" }
+        if connection.mutationPending { return "Waiting for player…" }
         if connection.stateReadPending { return "Refreshing…" }
         if !connection.watchStateVerified { return "Tap Refresh to check the player." }
         switch connection.status {
@@ -135,21 +135,21 @@ private struct ConnectionView: View {
                 .font(.headline)
             Button("Use This Watch") { connection.requestControl() }
                 .buttonStyle(.borderedProminent)
-            Text("Music stays on the DX340.").font(.caption).foregroundStyle(.secondary)
+            Text("Music stays on your player.").font(.caption).foregroundStyle(.secondary)
             cancel
         } else {
             switch phase {
             case "searching", "choosing":
-                if connection.devices.isEmpty { ProgressView("Finding DX340…") }
+                if connection.devices.isEmpty { ProgressView("Finding players…") }
                 else {
                     Text("Choose player").font(.headline)
                     ForEach(connection.devices, id: \.identifier) { device in
-                        Button(device.name ?? "DX340") { connection.connect(device) }
+                        Button(device.name ?? "Player") { connection.connect(device) }
                     }
                 }
                 cancel
             case "approval":
-                Text("Approve on DX340").font(.headline)
+                Text("Approve on player").font(.headline)
                 Text("In Companion, check the Watch request and tap Approve.").font(.caption)
                 cancel
             case "connecting", "waiting", "retrying", "switching", "preparing", "busy":
@@ -158,7 +158,7 @@ private struct ConnectionView: View {
                     .font(.caption)
                 cancel
             case "permission":
-                Text("Allow Bluetooth access for DX340 Remote in Watch settings.")
+                Text("Allow Bluetooth access for DAP Remote in Watch settings.")
             case "bluetoothOff":
                 Text("Turn on Bluetooth on your Watch.")
             case "unsupported":
@@ -167,7 +167,7 @@ private struct ConnectionView: View {
                 if phase == "moved" { Text("Control moved to another device.").font(.caption) }
                 Button(saved ? "Reconnect" : "Connect") { connection.connectPlayer() }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityLabel(saved ? "Reconnect to DX340" : "Connect to DX340")
+                    .accessibilityLabel(saved ? "Reconnect to your player" : "Connect to your player")
                 if phase == "failed" { Text(connection.status).font(.caption) }
                 if saved {
                     if !connection.title.isEmpty {
@@ -178,7 +178,7 @@ private struct ConnectionView: View {
                     }
                     Button("Find a player") { connection.searchPlayers() }
                 } else {
-                    Text("For first setup, disconnect other remotes. On DX340, tap Set up a new phone. Tap Connect here within 60 seconds.")
+                    Text("For first setup, disconnect other remotes. On your player, tap Set up a new phone. Tap Connect here within 60 seconds.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

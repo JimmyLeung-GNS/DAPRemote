@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <queries><package android:name="com.ibasso.music"/><package android:name="com.apple.android.music"/><intent><action android:name="android.media.browse.MediaBrowserService"/></intent></queries>
-    <application android:label="DX340 Companion" android:enableOnBackInvokedCallback="true" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme" android:dataExtractionRules="@xml/no_backups" android:allowBackup="false" android:supportsRtl="true" tools:targetApi="33">
+    <application android:label="DAP Companion" android:enableOnBackInvokedCallback="true" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme" android:dataExtractionRules="@xml/no_backups" android:allowBackup="false" android:supportsRtl="true" tools:targetApi="33">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -28,14 +28,14 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
-        <service android:name=".AppleMusicAccessibilityService" android:exported="true" android:label="DX340 Apple Music browsing" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+        <service android:name=".AppleMusicAccessibilityService" android:exported="true" android:label="DAP Apple Music browsing" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/apple_music_accessibility" />
         </service>
-        <service android:name=".MangoAccessibilityService" android:exported="true" android:label="DX340 Mango browsing" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+        <service android:name=".MangoAccessibilityService" android:exported="true" android:label="DAP Mango browsing" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/mango_accessibility" />
         </service>
-        <service android:name=".SessionListener" android:exported="true" android:label="DX340 playback session access" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
+        <service android:name=".SessionListener" android:exported="true" android:label="DAP playback session access" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
     </application>
 </manifest>

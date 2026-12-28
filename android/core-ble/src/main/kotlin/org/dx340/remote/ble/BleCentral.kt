@@ -207,12 +207,17 @@ class BleCentral(private val context: Context, private val status: (String) -> U
         }.getOrDefault(-1)
         if (result != 0) fail("Cannot start secure subscription ($result)")
     }
-    fun scan(target: BluetoothDevice? = null, completed: ((Boolean) -> Unit)? = null) {
+    // A picker scan can run alongside an established link. It must never
+    // publish a connection phase, change the recovery target or replace a retry.
+    fun scan(target: BluetoothDevice? = null, nearby: ((BluetoothDevice) -> Unit)? = null,
+             completed: ((Boolean) -> Unit)? = null) {
+        if (nearby != null) check(target == null && approvedLink && established && activeScan == null)
         stopScan(); check(adapter?.isEnabled == true) { "Enable Bluetooth first" }
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) { main.post {
                 if (activeScan !== this) return@post
-                if (target == null) discovered(result.device)
+                if (nearby != null) nearby(result.device)
+                else if (target == null) discovered(result.device)
                 else if (target == result.device && desired == target) {
                     stopScan()
                     connectAttempt(target)
@@ -221,7 +226,7 @@ class BleCentral(private val context: Context, private val status: (String) -> U
             override fun onScanFailed(errorCode: Int) { main.post {
                 if (activeScan !== this) return@post
                 stopScan()
-                if (target == null) {
+                if (target == null && nearby == null) {
                     phase(CentralPhase.FAILED); status("Search failed ($errorCode). Try connecting again.")
                 }
                 completed?.invoke(false)
@@ -234,8 +239,10 @@ class BleCentral(private val context: Context, private val status: (String) -> U
             val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
             adapter.bluetoothLeScanner.startScan(listOf(filter.build()), settings, callback)
         } catch (error: Exception) { stopScan(); throw error }
-        if (target == null) { phase(CentralPhase.SEARCHING); status("Searching for compatible players…") }
-        else status("Looking for your saved player nearby…")
+        if (nearby == null) {
+            if (target == null) { phase(CentralPhase.SEARCHING); status("Searching for compatible players…") }
+            else status("Looking for your saved player nearby…")
+        }
         scanExpiry = Runnable {
             if (activeScan === callback) { stopScan(); completed?.invoke(true) }
         }.also { main.postDelayed(it, 10_000L) }

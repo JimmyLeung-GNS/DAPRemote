@@ -15,7 +15,7 @@ func readiness(_ rawLines: [String], heading rawHeading: String) -> (ready: Bool
         if playlist { return $0 == "evening mix" }
         return allowed.contains($0)
     }.count
-    let requiredCount = songs || playlist || ["dx340", "volume up", "playlists"].contains(heading) ? 1 : 2
+    let requiredCount = songs || playlist || ["dap remote", "volume up", "playlists"].contains(heading) ? 1 : 2
     let tabs = ["player", "library", "queue", "setup"].allSatisfy { lines.contains($0) }
     if ["music-partial", "music-waiting", "music-return"].contains(heading) {
         // Ignore punctuation in extensions, the storage separator and the
@@ -288,7 +288,7 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--self-test"
         ("speaker without artist", ["Glass Harbor", "<)) Volume"] + tabs, "player-detail", false),
         ("speaker without tabs", ["Glass Harbor", "Studio Sample", "<)) Volume"], "player-detail", false),
         ("player without volume", ["Glass Harbor", "Studio Sample"] + tabs, "player-detail", false),
-        ("observed icon prefix", ["DX340", "Synthetic volume UI", "• volume up"] + tabs, "volume up", true),
+        ("observed icon prefix", ["DAP Remote", "Synthetic volume UI", "• volume up"] + tabs, "volume up", true),
         ("plain control", ["Volume up"] + tabs, "volume up", true),
         ("middle dot control", ["· Volume up"] + tabs, "volume up", true),
         ("observed large disabled icon", ["» Volume up"] + tabs, "volume up", true),
@@ -313,7 +313,9 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--self-test"
         ("miss is not a match", ["Songs", "No downloaded songs found."] + tabs, "songs-result", false),
         ("match is not a miss", ["Songs", "Silver Moon", "Silver Lake"] + tabs, "songs-empty", false),
         ("navigation prefix stays exact", ["• Library"] + tabs, "library", false),
-        ("splash is not ready", ["DX340"], "dx340", false)
+        ("player title and tabs", ["DAP Remote"] + tabs, "DAP Remote", true),
+        ("old player title", ["DX340"] + tabs, "DAP Remote", false),
+        ("splash is not ready", ["DAP Remote"], "DAP Remote", false)
     ]
     for (name, lines, heading, expected) in cases {
         guard readiness(lines, heading: heading).ready == expected else {

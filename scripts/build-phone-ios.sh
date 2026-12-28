@@ -100,7 +100,7 @@ launch_ordinary_tab() {
 capture_ordinary_tab() {
     launch_ordinary_tab "$1" || return 1
     if [ "$1" = player ]; then
-        capture DX340 artifacts/flutter-player-light.png "$launched_pid"
+        capture "DAP Remote" artifacts/flutter-player-light.png "$launched_pid"
     else
         capture "$1" "artifacts/flutter-$1-light.png"
     fi
@@ -132,11 +132,11 @@ done
 xcrun simctl terminate "$simulator" org.dx340.remote.ios
 xcrun simctl ui "$simulator" appearance dark
 xcrun simctl launch "$simulator" org.dx340.remote.ios --capture-tab=player >> artifacts/flutter-simulator-launch.txt 2>&1
-capture DX340 artifacts/flutter-player-dark.png
+capture "DAP Remote" artifacts/flutter-player-dark.png
 xcrun simctl terminate "$simulator" org.dx340.remote.ios
 xcrun simctl ui "$simulator" content_size accessibility-extra-extra-extra-large
 xcrun simctl launch "$simulator" org.dx340.remote.ios --capture-tab=player >> artifacts/flutter-simulator-launch.txt 2>&1
-capture DX340 artifacts/flutter-player-large-dark.png
+capture "DAP Remote" artifacts/flutter-player-large-dark.png
 xcrun simctl ui "$simulator" content_size large
 xcrun simctl ui "$simulator" appearance light
 
@@ -155,7 +155,7 @@ restore_ordinary_phone() {
     xcrun simctl ui "$simulator" appearance light
     if ! xcrun simctl launch "$simulator" org.dx340.remote.ios --capture-tab=player >> artifacts/flutter-restored-launch.txt 2>&1; then exit 1; fi
     if [ "$fixture_status" -eq 0 ]; then
-        if ! capture DX340 artifacts/flutter-restored-player-light.png; then exit 1; fi
+        if ! capture "DAP Remote" artifacts/flutter-restored-player-light.png; then exit 1; fi
     fi
     exit "$fixture_status"
 }

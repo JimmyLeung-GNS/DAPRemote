@@ -13,6 +13,8 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal typealias QueuePictures = PreviewBatch<Uri, MusicPreviews.Tile>
+
 /**
  * Reads public MediaDescription artwork on an explicit queue or library browse.
  * The caller never supplies a URI. No path or provider token is reconstructed,
@@ -59,7 +61,7 @@ internal class QueuePreviews(private val context: Context, private val main: Han
             uri.pathSegments.any { it == "." || it == ".." || ':' in it || '/' in it || it.any(Char::isISOControl) }) return null
         if (pkg == APPLE) {
             if (uri.pathSegments.size != 4 || uri.lastPathSegment?.toLongOrNull() == null ||
-                !appleQuery(uri.queryParameterNames.associateWith { uri.getQueryParameters(it) })) return null
+                !appleQuery(uri.queryParameterNames.associateWith { uri.getQueryParameters(it) }, uri.encodedQuery)) return null
         } else if (uri.query != null || uri.pathSegments.size != 6) return null
 
         // loadThumbnail is unsupported by both tested providers. Their own
@@ -80,16 +82,19 @@ internal class QueuePreviews(private val context: Context, private val main: Han
     /** Count a timed-out provider call until its worker really returns. An
      * unavailable image must never delay playback or accumulate work. */
     fun request(pkg: String, icons: List<Uri?>, known: Set<String>, nativeIcons: List<Bitmap?>? = null,
-                done: (Map<Int, MusicPreviews.Tile>, Int) -> Unit) {
-        require(nativeIcons == null || nativeIcons.size == icons.size &&
-            (pkg == MANGO && icons.size <= 25 || pkg == APPLE && icons.size <= WINDOW))
+                browser: Boolean = false, done: (QueuePictures, Int) -> Unit) {
+        require(pkg == MANGO || pkg == APPLE)
+        require(!browser || pkg == MANGO)
+        require(icons.size <= (if (browser) 25 else WINDOW) &&
+            (nativeIcons == null || nativeIcons.size == icons.size))
         if (outstanding >= 2 || worker.isShutdown ||
-            icons.none { it != null } && nativeIcons.orEmpty().none { it != null }) return done(emptyMap(), icons.size)
+            icons.none { it != null } && nativeIcons.orEmpty().none { it != null }) return done(QueuePictures(), icons.size)
+        val generations = nativeIcons?.map { it?.takeUnless { image -> image.isRecycled }?.generationId }
         val signal = CancellationSignal()
         val expired = AtomicBoolean()
         val deadline = SystemClock.elapsedRealtime() + 2600
         lateinit var timeout: Runnable
-        fun finish(tiles: Map<Int, MusicPreviews.Tile>, visited: Int = icons.size) {
+        fun finish(tiles: QueuePictures, visited: Int = icons.size) {
             if (pending.remove(signal) == null) return
             main.removeCallbacks(timeout)
             done(tiles, visited)
@@ -97,15 +102,14 @@ internal class QueuePreviews(private val context: Context, private val main: Han
         val cancel = {
             expired.set(true)
             canceller.execute { signal.cancel() }
-            finish(emptyMap())
+            finish(QueuePictures())
         }
         outstanding++
         pending[signal] = cancel
         timeout = Runnable(cancel)
         main.postDelayed(timeout, 3350)
         worker.execute {
-            val tiles = mutableMapOf<Int, MusicPreviews.Tile>()
-            val local = mutableMapOf<Uri, MusicPreviews.Tile>()
+            val tiles = QueuePictures(preferEmbedded = browser)
             val seen = mutableSetOf<String>()
             var visited = icons.size
             val owner = runCatching { if (expired.get()) null else provider(pkg) }.getOrNull()
@@ -115,21 +119,14 @@ internal class QueuePreviews(private val context: Context, private val main: Han
                         visited = index
                         break
                     }
-                    val direct = nativeIcons?.get(index)
-                    if (direct != null) {
-                        val picture = runCatching { pictures.picture(direct) }.getOrNull()
-                        if (picture != null) {
-                            tiles[index] = picture
-                            continue
-                        }
-                    }
-                    if (uri == null || owner == null) continue
-                    val tile = local[uri] ?: try {
-                        read(pkg, owner, uri, signal)
-                    } catch (_: Exception) { null } ?: continue
-                    local[uri] = tile
-                    tiles[index] = tile
-                    if (nativeIcons == null && tile.key.take(16) !in known &&
+                    val generation = generations?.get(index)
+                    val tile = tiles.resolve(index, uri, generation, read = { key ->
+                        if (owner == null || expired.get()) null else read(pkg, owner, key, signal)
+                    }, picture = {
+                        nativeIcons?.get(index)?.takeIf { !expired.get() && !it.isRecycled &&
+                            it.generationId == generation }?.let(pictures::picture)
+                    }) ?: continue
+                    if (!browser && tile.key.take(16) !in known &&
                         seen.add(tile.key) && seen.size > MusicCatalog.PREVIEW_PAGE_SIZE) break
                 }
             }
@@ -141,15 +138,20 @@ internal class QueuePreviews(private val context: Context, private val main: Han
     }
 
     companion object {
-        const val APPLE = "com.apple.android.music"
-        const val MANGO = "com.ibasso.music"
+        const val APPLE = SupportedSources.APPLE
+        const val MANGO = SupportedSources.MANGO
         const val WINDOW = 12
 
-        // The public queue has both album covers (with a track ID) and
-        // individual widescreen thumbnails (token alone) on Apple Music 7.1.
-        fun appleQuery(fields: Map<String, List<String>>): Boolean {
+        // Apple Music 7.1 supplies token-only, token + trackPid, and occasionally
+        // a single decimal trackPid. Accept the latter only as an exact query on
+        // the original session URI. Never build a request from an ID or drop a
+        // malformed token to try another variant.
+        fun appleQuery(fields: Map<String, List<String>>, encoded: String? = null): Boolean {
             if (fields.keys.any { it != "token" && it != "trackPid" }) return false
-            if ("trackPid" in fields && fields["trackPid"]?.singleOrNull()?.toLongOrNull() == null) return false
+            if ("trackPid" in fields) {
+                val id = fields["trackPid"]?.singleOrNull()?.toLongOrNull() ?: return false
+                if ("token" !in fields) return id != 0L && encoded == "trackPid=$id"
+            }
             val token = fields["token"]?.singleOrNull() ?: return false
             return token.length in 1..250 && token.isNotBlank() && ':' !in token &&
                 !token.startsWith('/') && ".." !in token && !token.contains("http", true) &&

@@ -15,8 +15,15 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     private static let lostReplyStatus = "No reply. Checking the player without repeating the action…"
     private static let mangoStoppedStatus = "Mango stopped. Try Local folders or refresh Mango’s music index."
     private(set) var mangoStopped = false
-    var status = "Find your DX340 to connect directly over Bluetooth."
+    var status = "Find your player to connect directly over Bluetooth."
     var devices: [CBPeripheral] = []
+    private var nearby = NearbyPlayers()
+    private var recentPlayers: [String] { UserDefaults.standard.stringArray(forKey: "recentPlayers") ?? [] }
+    func knownPlayer(_ device: CBPeripheral) -> Bool {
+        if approvedID == device.identifier { return true }
+        guard let scope = PlaybackArtwork.scope(device.identifier) else { return false }
+        return recentPlayers.prefix(RecentPlayers.limit).contains(scope)
+    }
     var authorized = false
     private var controlProposal = ControlProposal()
     private let journal = RequestJournal()
@@ -174,7 +181,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             if library["loading"] as? Bool == true { library = [:] }
             if library["uiAssisted"] as? Bool == true { library["invalidated"] = true }
             playbackArt.restoreOffline(state["artworkKey"] as? String, scope: saved["playbackCoverScope"] as? String, approved: approvedID)
-            status = "Cached metadata is stale. Connect to DX340 before controlling playback."
+            status = "Cached metadata is stale. Connect to your player before controlling playback."
         }
         #if os(watchOS)
         manager = CBCentralManager(delegate: self, queue: .main)
@@ -265,7 +272,9 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         else if authorized { phase = "connected" }
         else if canRequestControl { phase = "busy" }
         else { phase = connectionPhase }
-        return ["phase": phase, "coverScope": coverScope, "savedName": UserDefaults.standard.string(forKey: "approvedPlayerName") ?? "Player",
+        return ["phase": phase, "coverScope": coverScope, "nearbyPhase": nearby.phase ?? "", "nearbyTicket": nearby.ticket ?? "",
+                "activeSuffix": nearby.activeSuffix ?? "",
+                "savedName": UserDefaults.standard.string(forKey: "approvedPlayerName") ?? "Player",
                 "hasSavedPlayer": approvedID != nil, "resumeOnOpen": resumeOnOpen]
     }
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -276,7 +285,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             // A saved link may resume on the next open, never in the background.
             guard visible else { return }
             #endif
-            if connectionPhase != "searching" && savedScan == nil && central.isScanning { central.stopScan() }
+            if connectionPhase != "searching" && savedScan == nil && nearby.ticket == nil && central.isScanning { central.stopScan() }
             for device in discardedRestorations { central.cancelPeripheralConnection(device) }
             discardedRestorations = []
             if pendingQuickConnect {
@@ -304,8 +313,34 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     }
     private func stopDiscovery() {
         discoveryGeneration += 1; discoveryTimeout?.cancel(); discoveryTimeout = nil
+        if nearby.ticket != nil { nearby.clear(); devices = [] }
         savedScan = nil; quickSearch = false
         if manager?.state == .poweredOn { manager.stopScan() }
+    }
+    func searchNearby(player: String) -> Bool {
+        guard visible, authorized, !mutationPending, player == coverScope, let active = peripheral,
+              manager.state == .poweredOn, active.state == .connected, nearby.phase != "searching" else { return false }
+        stopDiscovery()
+        devices = []
+        let ticket = nearby.begin(active: active.identifier)
+        manager.scanForPeripherals(withServices: [CBUUID(string: Wire.service)], options: nil)
+        discoveryTimeout = Task {
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, nearby.finish(search: ticket) else { return }
+            manager.stopScan()
+            discoveryTimeout = nil
+        }
+        return true
+    }
+    func cancelNearby(ticket: String) {
+        if nearby.ticket == ticket { stopDiscovery() }
+    }
+    func switchPlayer(ticket: String, id: UUID) -> Bool {
+        guard visible, authorized, !mutationPending, manager.state == .poweredOn,
+              peripheral?.state == .connected, nearby.permits(search: ticket, active: peripheral?.identifier, id: id),
+              let device = devices.first(where: { $0.identifier == id }) else { return false }
+        startLink(device)
+        return true
     }
     func scan() { searchPlayers() }
     func searchPlayers() { disconnect(); discoverPlayers(automatic: false) }
@@ -355,6 +390,16 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     private func rememberApprovedPlayer() {
         guard let peripheral else { return }
         let name = (peripheral.name ?? "Player").unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && !(0x202A...0x202E).contains($0.value) && !(0x2066...0x2069).contains($0.value) }
+        let previous = approvedID
+        if previous != peripheral.identifier {
+            // Clear the old DAP even if both sources report an identical epoch.
+            state = [:]; stateReceivedAt = nil; stateSampleId = ""
+            sources = []; library = [:]; retireQueue()
+        }
+        if let scope = PlaybackArtwork.scope(peripheral.identifier) {
+            let history = RecentPlayers.afterGrant(history: recentPlayers, previous: PlaybackArtwork.scope(previous), current: scope)
+            UserDefaults.standard.set(history, forKey: "recentPlayers")
+        }
         UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: "approvedPlayerId")
         let label = String(String.UnicodeScalarView(name)).trimmingCharacters(in: .whitespacesAndNewlines)
         UserDefaults.standard.set(label.isEmpty ? "Player" : String(label.prefix(60)), forKey: "approvedPlayerName")
@@ -478,6 +523,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     #endif
 
     @objc private func leavingRemote(_ notification: Notification) {
+        if nearby.ticket != nil { stopDiscovery() }
         #if os(iOS)
         timerSubscription.suspended = true
         clearMangoTime()
@@ -584,6 +630,10 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             stopDiscovery()
             self.peripheral = peripheral; peripheral.delegate = self
             beginConnection(peripheral)
+            return
+        }
+        if let ticket = nearby.ticket {
+            if authorized && nearby.offer(search: ticket, id: peripheral.identifier) { devices.append(peripheral) }
             return
         }
         guard connectionPhase == "searching" else { return }
@@ -1338,14 +1388,14 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         case "STALE_REQUEST_SERIES": return "This connection changed. Connect again to check the current player."
         case "STALE_CONTROL", "CONTROL_REQUEST_USED": return "Control changed. Connect again to check who has control."
         case "STALE_VOLUME": return "Volume changed on the player. Check the new level before adjusting."
-        case "VOLUME_AT_BOUNDARY": return "This is the edge of the locally confirmed range. Recheck volume on DX340 to use another range."
+        case "VOLUME_AT_BOUNDARY": return "This is the edge of the locally confirmed range. Recheck volume on your player to use another range."
         case "VOLUME_PROFILE_CHANGED": return "The audio output changed. Check the new level before adjusting."
         case "VOLUME_VERIFICATION_REQUIRED", "VOLUME_SOURCE_NOT_READY": return "Check the selected output and volume limits in Companion."
-        case "UI_PERMISSION_REQUIRED": return "On DX340, enable the selected player's optional browsing service in Accessibility settings."
+        case "UI_PERMISSION_REQUIRED": return "On your player, enable the selected app’s optional browsing service in Accessibility settings."
         case "UI_SCREEN_UNLOCK_REQUIRED":
             return operation == "BROWSE" && canReopenAppleLibrary
                 ? "Try Library again. If it stays closed, unlock the player."
-                : "Wake and unlock DX340 for assisted browsing."
+                : "Wake and unlock the player for assisted browsing."
         case "APPLE_REGION_NOTICE": return "Apple Music has a region notice. Dismiss it on the player, then reload."
         case "APPLE_SESSION_STARTED": return "Apple Music reopened. Tap Library to load your music."
         case "APPLE_SELECTION_UNCONFIRMED": return "The song may already be playing. Check Player before choosing again."
@@ -1357,7 +1407,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
                 : "Open the music app’s library on the player, then refresh."
         case "UI_VERSION_UNVERIFIED": return "The selected player changed. Assisted browsing needs revalidation."
         case "UI_ACTIVE_PAGE_UNVERIFIED", "UI_TREE_CHANGED", "UI_ACTION_TIMEOUT", "UI_ACTION_INTERRUPTED": return "The player's screen changed or did not settle. Refresh the library before retrying."
-        case "UI_MODE_DISABLED": return "On DX340, enable the selected player's optional browsing mode."
+        case "UI_MODE_DISABLED": return "On your player, enable the selected app’s optional browsing mode."
         case "MANGO_PLAYBACK_STOPPED": return Self.mangoStoppedStatus
         case "MISSING_SOURCE": return "This music app is unavailable. Check the player or choose another app."
         case "SOURCE_NOT_READY": return "Choose a song in Library to start playback on the player."

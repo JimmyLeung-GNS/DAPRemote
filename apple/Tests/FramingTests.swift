@@ -784,6 +784,50 @@ final class FramingTests: XCTestCase {
             XCTAssertEqual(result.rawValue, item["result"] as! String, item["name"] as! String)
         }
     }
+    func testNearbyPlayersNeedTheCurrentScanAndOriginalConnection() {
+        var picker = NearbyPlayers()
+        let active = UUID(), other = UUID(), replacement = UUID()
+        XCTAssertNil(picker.activeSuffix)
+        let first = picker.begin(active: active)
+        XCTAssertEqual(picker.activeSuffix, String(active.uuidString.suffix(6)))
+        XCTAssertEqual(picker.phase, "searching")
+        XCTAssertFalse(picker.offer(search: first, id: active))
+        XCTAssertFalse(picker.permits(search: first, active: active, id: other))
+        XCTAssertTrue(picker.offer(search: first, id: other))
+        XCTAssertFalse(picker.offer(search: first, id: other))
+        XCTAssertTrue(picker.permits(search: first, active: active, id: other))
+        XCTAssertFalse(picker.permits(search: first, active: replacement, id: other))
+        XCTAssertFalse(picker.permits(search: first, active: nil, id: other))
+        XCTAssertTrue(picker.finish(search: first))
+        XCTAssertEqual(picker.phase, "ready")
+        XCTAssertFalse(picker.offer(search: first, id: replacement))
+        XCTAssertTrue(picker.permits(search: first, active: active, id: other))
+        let next = picker.begin(active: active)
+        XCTAssertNotEqual(next, first)
+        XCTAssertFalse(picker.finish(search: first))
+        XCTAssertFalse(picker.permits(search: next, active: active, id: other))
+        XCTAssertTrue(picker.offer(search: next, id: other))
+        XCTAssertFalse(picker.permits(search: first, active: active, id: other))
+        picker.clear()
+        XCTAssertNil(picker.phase)
+        XCTAssertNil(picker.ticket)
+        XCTAssertFalse(picker.finish(search: next))
+        XCTAssertFalse(picker.permits(search: next, active: active, id: other))
+        let empty = picker.begin(active: active)
+        XCTAssertTrue(picker.finish(search: empty))
+        XCTAssertEqual(picker.phase, "empty")
+    }
+
+    func testRecentPlayersMigrateOnlyDistinctBoundedLocalScopes() {
+        let keys = (0...11).map { String(format: "%032x", $0) }
+        let history = RecentPlayers.afterGrant(history: [], previous: keys[1], current: keys[0])
+        XCTAssertEqual(history, [keys[0], keys[1]])
+        XCTAssertEqual(RecentPlayers.afterGrant(history: history, previous: keys[0], current: keys[1]), history.reversed())
+        XCTAssertEqual(RecentPlayers.afterGrant(history: ["bad", String(repeating: "x", count: 32)],
+                                                previous: keys[0], current: keys[0]), [keys[0]])
+        XCTAssertEqual(RecentPlayers.afterGrant(history: Array(keys.dropFirst(2)), previous: keys[1], current: keys[0]), Array(keys.prefix(8)))
+    }
+
     func testDiscoveryNeverSubstitutesAnotherPlayerForTheRememberedIdentity() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let cases = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("protocol/fixtures/player-discovery.json"))) as! [[String: Any]]

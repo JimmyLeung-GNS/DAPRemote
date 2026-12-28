@@ -7,6 +7,16 @@ class PeripheralStartup(private val schedule: (Long, () -> Unit) -> (() -> Unit)
     private var phase = Phase.NEW
     private var cancel: (() -> Unit)? = null
     val ready get() = phase == Phase.READY
+    var advertisingUnsupported = false
+        private set
+
+    /** Only an explicit response to this generation's advertising request is
+     * conclusive. A missing advertiser during radio startup can be transient. */
+    fun unsupportedAdvertiser(reason: String) {
+        if (phase != Phase.ADVERTISING) return
+        advertisingUnsupported = true
+        fail(reason, retryable = false)
+    }
 
     fun start() {
         check(phase == Phase.NEW)

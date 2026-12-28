@@ -67,9 +67,9 @@ exit 3
             check = root / 'work/check-flutter-capture'
             check.write_bytes(matcher.encode())
             check.chmod(0o755)
-            head = 'DX340' if tab == 'player' else tab
+            head = 'DAP Remote' if tab == 'player' else tab
             if conditional:
-                driver = 'if ! capture DX340 artifacts/flutter-restored-player-light.png; then exit 1; fi'
+                driver = 'if ! capture "DAP Remote" artifacts/flutter-restored-player-light.png; then exit 1; fi'
             else:
                 driver = 'capture_ordinary_tab "$tab"'
             run = subprocess.run(

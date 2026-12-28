@@ -70,7 +70,7 @@ if [ -n "$simulator" ]; then
     xcrun simctl ui "$simulator" content_size large
     xcrun simctl install "$simulator" artifacts/apple-simulator/Build/Products/Debug-iphonesimulator/DXRemote.app
     : > artifacts/apple-simulator-launch.txt
-    capture artifacts/apple-simulator-launch.png DX340
+    capture artifacts/apple-simulator-launch.png "DAP Remote"
     xcrun simctl spawn "$simulator" launchctl list |
         grep -F 'org.dx340.remote.ios' > artifacts/apple-simulator-processes.txt
     for tab in library queue setup; do
@@ -79,10 +79,10 @@ if [ -n "$simulator" ]; then
     done
     xcrun simctl terminate "$simulator" org.dx340.remote.ios
     xcrun simctl ui "$simulator" appearance dark
-    capture artifacts/apple-player-dark.png DX340 --capture-tab=player
+    capture artifacts/apple-player-dark.png "DAP Remote" --capture-tab=player
     xcrun simctl terminate "$simulator" org.dx340.remote.ios
     xcrun simctl ui "$simulator" content_size accessibility-extra-extra-extra-large
-    capture artifacts/apple-player-large-dark.png DX340 --capture-tab=player
+    capture artifacts/apple-player-large-dark.png "DAP Remote" --capture-tab=player
     xcrun simctl ui "$simulator" content_size large
     xcrun simctl ui "$simulator" appearance light
     printf '%s\n' 'Simulator launch command succeeded; inspect the screenshot and app. Physical iPhone and Bluetooth acceptance remain untested.'

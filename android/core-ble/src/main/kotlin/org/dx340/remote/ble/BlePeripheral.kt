@@ -47,6 +47,7 @@ class BlePeripheral(
     private var server: BluetoothGattServer? = null
     val isRunning get() = server != null
     val isAdvertising get() = startup.ready
+    val advertisingUnsupported get() = startup.advertisingUnsupported
     val hasPeers get() = peers.isNotEmpty()
     private val startup = PeripheralStartup({ delay, action ->
         val task = Runnable { action() }
@@ -87,8 +88,9 @@ class BlePeripheral(
             if (startup.advertised()) status("ADVERTISING: GATT service active, txLevel=${settingsInEffect.txPowerLevel}")
         } }
         override fun onStartFailure(errorCode: Int) { main.post {
-            startup.fail("ADVERTISING_FAILED:$errorCode", errorCode != ADVERTISE_FAILED_FEATURE_UNSUPPORTED &&
-                errorCode != ADVERTISE_FAILED_DATA_TOO_LARGE)
+            val reason = "ADVERTISING_FAILED:$errorCode"
+            if (errorCode == ADVERTISE_FAILED_FEATURE_UNSUPPORTED) startup.unsupportedAdvertiser(reason)
+            else startup.fail(reason, errorCode != ADVERTISE_FAILED_DATA_TOO_LARGE)
         } }
     }
     private val callback = object : BluetoothGattServerCallback() {
