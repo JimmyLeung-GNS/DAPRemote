@@ -31,8 +31,8 @@
 For a new checkout, use the published handoff branch and compare HEAD with the outgoing prompt:
 
 ```sh
-git clone --branch codex/source-recovery-checkpoint https://github.com/JimmyLeung-GNS/DX340Remote.git DX340Remote
-cd DX340Remote
+git clone --branch codex/source-recovery-checkpoint https://github.com/JimmyLeung-GNS/DAPRemote.git DAPRemote
+cd DAPRemote
 git rev-parse HEAD
 git status --short
 ```

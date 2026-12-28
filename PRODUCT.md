@@ -5,13 +5,13 @@
 adaptive
 
 ## Stack
-User selected a shared phone interface: Flutter/Dart screens for Android and iPhone, Kotlin Android Bluetooth/foreground service and Swift CoreBluetooth/restoration bridges. DX340 host/source adapters stay Kotlin. Watch stays native SwiftUI. Native phone apps remain parity references.
+User selected a shared phone interface: Flutter/Dart screens for Android and iPhone, Kotlin Android Bluetooth/foreground service and Swift CoreBluetooth/restoration bridges. The player Companion and source adapters stay in Kotlin. Watch stays native SwiftUI. Native phone apps remain parity references.
 
 ## Users
-The owner controls a DX340 kept in a bag from an iPhone or Android phone.
+The owner controls a digital audio player kept in a bag from an iPhone or Android phone. The iBasso DX340 is the first tested player.
 
 ## Product Purpose
-Bluetooth-only control and full browsing while installed Apple Music and Mango remain the playback engines on DX340. Watch controls follow stable phone operation.
+DAP Remote provides Bluetooth-only control and browsing on supported Android players. Music stays in the installed source app. The first integrations are Mango Player and Apple Music. Watch controls follow stable phone operation.
 
 ## Operating Context
 On 16 December 2026 the Windows checkout has a DX340 on Android 13 and a Pixel 9a on Android 17. The Mac build and simulator checks run on hosted macOS. Physical iPhone, local Xcode and Watch are unavailable here. Recheck devices at each handoff.

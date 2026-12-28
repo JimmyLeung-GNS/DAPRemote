@@ -1,4 +1,4 @@
-# DX340 Bluetooth Remote Implementation Plan
+# DAP Remote implementation plan
 
 **28 December 2026 · 16:06 HKT.** The [600-file transfer](test-results/2026-12-28-lyric-transfer.md) is verified. Retain the 2,081 files. Finish checking 554 more Pixel rows and verify actual newly added timed lyrics on both sources when matching recordings are available. Keep the Windows lookup replay separate.
 

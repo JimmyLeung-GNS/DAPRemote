@@ -1,6 +1,6 @@
 # Automatic handoff when switching devices or AI assistants
 
-The owner’s standing request applies when they stop development to move to another device or AI assistant. It covers Windows, Mac, iPhone and Android. Finish the handoff automatically on `codex/source-recovery-checkpoint` in `JimmyLeung-GNS/DX340Remote`. An explicit pause stays in effect until the owner resumes. Keep active development and handoff separate.
+The owner’s standing request applies when they stop development to move to another device or AI assistant. It covers Windows, Mac, iPhone and Android. Finish the handoff automatically on `codex/source-recovery-checkpoint` in `JimmyLeung-GNS/DAPRemote`. An explicit pause stays in effect until the owner resumes. Keep active development and handoff separate.
 
 ## Before ending the session
 
@@ -25,8 +25,8 @@ Do not assume `main` is current. On an existing checkout, inspect uncommitted ch
 Replace the checkpoint placeholder with the verified pushed commit in the outgoing reply:
 
 ```text
-Continue development of DX340 Bluetooth Remote from repository
-https://github.com/JimmyLeung-GNS/DX340Remote
+Continue development of DAP Remote from repository
+https://github.com/JimmyLeung-GNS/DAPRemote
 Branch: codex/source-recovery-checkpoint
 Checkpoint: <verified pushed commit>
 

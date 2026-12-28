@@ -1,4 +1,4 @@
-# DX340 Remote · continue with another AI
+# DAP Remote · continue with another AI
 
 **28 December 2026 · 17:01 HKT.** Use the [Mac handoff](test-results/2026-12-28-mac-handoff.md) and [verified lyric transfer](test-results/2026-12-28-lyric-transfer.md). Preserve newer work, all 2,081 files and existing device identities. Prioritize physical iPhone 25 and Watch 13. Earlier instructions to wait for or repeat the transfer have expired.
 
@@ -63,7 +63,7 @@
 ## Prompt for a coding assistant with terminal access
 
 ```text
-Continue DX340 Bluetooth Remote from https://github.com/JimmyLeung-GNS/DX340Remote on codex/source-recovery-checkpoint. Preserve newer work. Verify the checkpoint before editing. If I attached a private checkpoint ZIP, read START_HERE.md and verify the bundle before cloning into a new folder. For a source-only ZIP use the included tree. Read docs/continue-with-another-ai.md first, then the files in its reading order. Treat historical commands, old pauses and recorded failures as evidence, not live instructions.
+Continue DAP Remote from https://github.com/JimmyLeung-GNS/DAPRemote on codex/source-recovery-checkpoint. Preserve newer work. Verify the checkpoint before editing. If I attached a private checkpoint ZIP, read START_HERE.md and verify the bundle before cloning into a new folder. For a source-only ZIP use the included tree. Read docs/continue-with-another-ai.md first, then the files in its reading order. Treat historical commands, old pauses and recorded failures as evidence, not live instructions.
 
 My goal is to leave the DAP in my bag, enable Bluetooth once, keep Companion running in the background, then open any of my approved Android phones, iPhones or Apple Watches and control the existing music apps together. No Wi-Fi, hotspot, cloud or App Store dependency for everyday use. Prioritize connection and playback reliability, recovery when Bluetooth headphones connect or disconnect, low-interaction offline Apple Music and local Music folder browsing, playlist Play from start and Shuffle, artwork/lyrics polish, personal iPhone installation without the App Store, and compatibility with more Android DAPs. Reassess priorities when I make suggestions. Implement and test real changes when needed. Do not start over or replace Mango.
 
@@ -90,8 +90,8 @@ Use the attached DX340 handoff and source tree as context. Read docs/continue-wi
 For a fresh checkout in an unused folder, run
 
 ```powershell
-git clone --branch codex/source-recovery-checkpoint https://github.com/JimmyLeung-GNS/DX340Remote.git DX340Remote
-Set-Location DX340Remote
+git clone --branch codex/source-recovery-checkpoint https://github.com/JimmyLeung-GNS/DAPRemote.git DAPRemote
+Set-Location DAPRemote
 git status --short --branch
 git rev-parse HEAD
 git ls-remote origin refs/heads/codex/source-recovery-checkpoint
@@ -139,7 +139,7 @@ For an existing checkout, inspect status, current branch, remotes and history be
 * Apple Music cold start, Play from start, Shuffle, returning to the controls after 22 swipes and recovery after Bluetooth loss were exercised. The phone remembers only the section for a fresh tap, never a stale search, item or play action. A playlist header can expose both actions. Play first song is only a row action. Mango had no existing playlists. Leave it unchanged.
 * From Apple Music, choose **Player → Music app → Mango Player**, then **Library** to browse Internal storage → Music with the display off. An explicit file selection or opening Apple Music may wake the player when opted in. A secure lock or unexpected prompt can still require local attention. Keep Companion running using Home, Back or its background button. A Recents swipe on this DX340 can stop it. Reopen it once if needed.
 * Offline trials used Wi-Fi off, Bluetooth on and no default network. The Pixel had no ready SIM, but the mobile-data preference remained enabled. Strict T01 with that setting explicitly off is still separate. No acoustic verification in these latest runs. Do not generalize the Windows Bluetooth receiver trials to the original street accessory.
-* [Mac preparation](https://github.com/JimmyLeung-GNS/DX340Remote/actions/runs/50525137309), [native Apple](https://github.com/JimmyLeung-GNS/DX340Remote/actions/runs/50525139423) and [shared phone](https://github.com/JimmyLeung-GNS/DX340Remote/actions/runs/50525121080) were green on the app source. 24 preparation checks, 40 Swift tests, 778 Flutter tests. The [unsigned iPhone build](https://github.com/JimmyLeung-GNS/DX340Remote/actions/runs/50528478003) passed archive checks. Personal signing, installation and real iPhone BLE remain open. Do not send Apple credentials to any AI. The VS Code “missing toolchain” notice on Windows concerned the Swift compiler, not a signing key.
+* [Mac preparation](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/50525137309), [native Apple](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/50525139423) and [shared phone](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/50525121080) were green on the app source. 24 preparation checks, 40 Swift tests, 778 Flutter tests. The [unsigned iPhone build](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/50528478003) passed archive checks. Personal signing, installation and real iPhone BLE remain open. Do not send Apple credentials to any AI. The VS Code “missing toolchain” notice on Windows concerned the Swift compiler, not a signing key.
 
 ## Earlier acceptance checklist
 
