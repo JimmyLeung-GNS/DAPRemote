@@ -68,8 +68,8 @@ On30 October2026 the user explicitly chose **another Windows PC** and requested 
 For a new checkout, use the published handoff branch and compare HEAD with the outgoing prompt:
 
 ```powershell
-git clone --branch codex/source-recovery-checkpoint https://github.com/JimmyLeung-GNS/DX340Remote.git DX340Remote
-Set-Location DX340Remote
+git clone --branch codex/source-recovery-checkpoint https://github.com/JimmyLeung-GNS/DAPRemote.git DAPRemote
+Set-Location DAPRemote
 git rev-parse HEAD
 git status --short
 ```

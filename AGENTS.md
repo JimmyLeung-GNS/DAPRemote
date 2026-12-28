@@ -26,7 +26,7 @@ On 30 October 2026 the user explicitly chose to switch development to **another 
 
 ### Standing instruction: stopping to switch devices
 
-Whenever the user says to stop development because they are switching devices, perform the handoff automatically without asking for confirmation. This applies to iPhone, Android, Windows and Mac destinations. The user authorizes checkpoint commits and pushes to the existing `JimmyLeung-GNS/DX340Remote` GitHub repository for this purpose.
+Whenever the user says to stop development because they are switching devices, perform the handoff automatically without asking for confirmation. This applies to iPhone, Android, Windows and Mac destinations. The user authorizes checkpoint commits and pushes to the existing `JimmyLeung-GNS/DAPRemote` GitHub repository for this purpose.
 
 Stop feature implementation; safely finish or stop any running work and preserve its outcome. Update `docs/status.md` with completed work, commands/results, unresolved facts and next actions. Store device inventory, capability findings and physical test results under `docs/`. Label each result as verified, failed, blocked or not tested, identifying device, OS, app versions and evidence.
 

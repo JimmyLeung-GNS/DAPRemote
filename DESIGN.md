@@ -1,5 +1,5 @@
 ---
-name: DX340 Remote
+name: DAP Remote
 description: Shared phone controls with adaptive system appearance for a Bluetooth music companion.
 colors:
   launcher-shell: "#263238"
@@ -63,7 +63,7 @@ components:
     height: "48dp minimum"
 ---
 
-# Design System: DX340 Remote
+# Design System: DAP Remote
 
 ## Overview
 
