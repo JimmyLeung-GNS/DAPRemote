@@ -1,6 +1,7 @@
 package org.dx340.remote.sources
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
@@ -13,7 +14,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Reads only public MediaDescription.iconUri artwork on an explicit queue read.
+ * Reads public MediaDescription artwork on an explicit queue or library browse.
  * The caller never supplies a URI. No path or provider token is reconstructed,
  * retained on disk, logged or sent over Bluetooth. No UI access or network API.
  */
@@ -78,9 +79,12 @@ internal class QueuePreviews(private val context: Context, private val main: Han
 
     /** Count a timed-out provider call until its worker really returns. An
      * unavailable image must never delay playback or accumulate work. */
-    fun request(pkg: String, icons: List<Uri?>, known: Set<String>,
+    fun request(pkg: String, icons: List<Uri?>, known: Set<String>, nativeIcons: List<Bitmap?>? = null,
                 done: (Map<Int, MusicPreviews.Tile>, Int) -> Unit) {
-        if (outstanding >= 2 || worker.isShutdown || icons.none { it != null }) return done(emptyMap(), icons.size)
+        require(nativeIcons == null || nativeIcons.size == icons.size &&
+            (pkg == MANGO && icons.size <= 25 || pkg == APPLE && icons.size <= WINDOW))
+        if (outstanding >= 2 || worker.isShutdown ||
+            icons.none { it != null } && nativeIcons.orEmpty().none { it != null }) return done(emptyMap(), icons.size)
         val signal = CancellationSignal()
         val expired = AtomicBoolean()
         val deadline = SystemClock.elapsedRealtime() + 2600
@@ -105,19 +109,28 @@ internal class QueuePreviews(private val context: Context, private val main: Han
             val seen = mutableSetOf<String>()
             var visited = icons.size
             val owner = runCatching { if (expired.get()) null else provider(pkg) }.getOrNull()
-            if (owner != null) {
+            if (owner != null || nativeIcons != null) {
                 for ((index, uri) in icons.withIndex()) {
-                    if (uri == null) continue
                     if (expired.get() || SystemClock.elapsedRealtime() >= deadline) {
                         visited = index
                         break
                     }
+                    val direct = nativeIcons?.get(index)
+                    if (direct != null) {
+                        val picture = runCatching { pictures.picture(direct) }.getOrNull()
+                        if (picture != null) {
+                            tiles[index] = picture
+                            continue
+                        }
+                    }
+                    if (uri == null || owner == null) continue
                     val tile = local[uri] ?: try {
                         read(pkg, owner, uri, signal)
                     } catch (_: Exception) { null } ?: continue
                     local[uri] = tile
                     tiles[index] = tile
-                    if (tile.key.take(16) !in known && seen.add(tile.key) && seen.size > MusicCatalog.PREVIEW_PAGE_SIZE) break
+                    if (nativeIcons == null && tile.key.take(16) !in known &&
+                        seen.add(tile.key) && seen.size > MusicCatalog.PREVIEW_PAGE_SIZE) break
                 }
             }
             main.post {

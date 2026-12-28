@@ -5,7 +5,6 @@ import CoreBluetooth
 import UIKit
 #endif
 import Observation
-import CryptoKit
 
 @MainActor @Observable
 // CoreBluetooth delivers these delegates on the explicitly configured .main queue.
@@ -87,8 +86,16 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     var queuePage: [String: Any] = [:]
     var queueLoading: Bool { activeQueueId.map { pending[$0] != nil } ?? false }
     @ObservationIgnored private var artworkRead = DeferredArtwork()
+    #if os(watchOS)
+    private var playbackArt = PlaybackArtwork(limit: 64, maxBytes: PlaybackArtwork.watchByteLimit)
+    #else
     private var playbackArt = PlaybackArtwork()
+    #endif
     var artwork: Data? { authorized ? playbackArt.image : nil }
+    var lastTrackArtwork: Data? {
+        guard !authorized else { return nil }
+        return playbackArt.offlineImage(state["artworkKey"] as? String, approved: approvedID)
+    }
     private var hostEpoch = ""
     private var manager: CBCentralManager!
     private var peripheral: CBPeripheral?
@@ -166,6 +173,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             state = saved["state"] as? [String: Any] ?? [:]; sources = saved["sources"] as? [[String: Any]] ?? []; library = saved["library"] as? [String: Any] ?? [:]
             if library["loading"] as? Bool == true { library = [:] }
             if library["uiAssisted"] as? Bool == true { library["invalidated"] = true }
+            playbackArt.restoreOffline(state["artworkKey"] as? String, scope: saved["playbackCoverScope"] as? String, approved: approvedID)
             status = "Cached metadata is stale. Connect to DX340 before controlling playback."
         }
         #if os(watchOS)
@@ -248,8 +256,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     func can(_ name: String) -> Bool { authorized && (state["capabilities"] as? [String: Any])?[name] as? Bool == true }
     // Local cache partition only. Never include this identifier in BLE requests or reports.
     private var coverScope: String {
-        guard authorized, let id = peripheral?.identifier.uuidString else { return "" }
-        return SHA256.hash(data: Data(("cover:" + id).utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        authorized ? PlaybackArtwork.scope(peripheral?.identifier) ?? "" : ""
     }
     var connectionSetup: [String: Any] {
         let phase: String
@@ -414,7 +421,8 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         visibleWait = false
         linkSetup.clear()
         artworkRead.clear()
-        playbackArt.select(nil)
+        // The verified last-track picture can stay with its stale text.
+        // The next grant clears it before any live controls can appear.
         cancelLyrics()
         journal.abandon(); stopDiscovery(); cancelApprovalCheck(); cancelSetupDeadline()
         servicesInvalidated = false; connectionPhase = phase; abandonAssistedPage()
@@ -801,6 +809,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         if type == "AUTHORIZE" || type == "REQUEST_CONTROL" {
             payload["watchUpdates"] = true
             payload["watchLyrics"] = true
+            payload["watchArtwork"] = true
         }
         if type == "GET_STATE" { payload["watchRevision"] = watchUpdates.request(id) }
         #endif
@@ -988,6 +997,10 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             args["appleGridReturn"] = true
         }
         if let knownCovers { args["knownCovers"] = Array(knownCovers.prefix(96)) }
+        if knownCovers != nil, songQuery == nil, can("canReadLibraryQueueCovers"),
+           can("canReadQueueCovers"), assistedBrowsing || parent?.hasPrefix("mango-ui:") == true {
+            args["queueCovers"] = true
+        }
         send("BROWSE", args: args)
     }
     private func abandonAssistedPage() {
@@ -1128,6 +1141,8 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
                 }
                 status = errorMessage(code); journal.markTerminalApplied(id: id); return
             case .granted:
+                // Retire the passive offline picture before exposing live art.
+                playbackArt.select(nil)
                 authorized = true; cancelSetupDeadline(); cancelApprovalCheck()
                 mangoTimeSupported = (data["mangoTime"] as? NSNumber).map { isBoolean($0) && $0.boolValue } == true
                 #if os(watchOS)
@@ -1172,7 +1187,10 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         #if os(watchOS)
         if type == "RESULT", operation == "GET_STATE" {
             if data["state"] is [String: Any] {
-                if wrist.receivedState(id) { readerLink.refreshed(sample: stateSampleId) }
+                if wrist.receivedState(id) {
+                    readerLink.refreshed(sample: stateSampleId)
+                    scheduleArtwork()
+                }
             } else {
                 wrist.lostLink()
                 if watchUpdates.needsFullRead(id) { send("GET_STATE") }
@@ -1205,13 +1223,11 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             queuePage = ["offset": offset, "total": total, "nextOffset": next as Any? ?? NSNull()]
             status = "Queue loaded."
         }
-        #if !os(watchOS)
         if operation == "GET_ARTWORK" {
             if let key = data["key"] as? String, let encoded = data["base64"] as? String {
                 playbackArt.receive(key, encoded: encoded)
             }
         }
-        #endif
         if data["outcome"] as? String == "dispatched" {
             // An older refresh cannot stand in for a post-action sample.
             stateCheck.clear()
@@ -1223,7 +1239,9 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             else if data["outcome"] as? String == "observed" { status = "Volume updated." }
         } else if data["outcome"] as? String == "observed" { status = "Playback state confirmed by source." }
         let cachedLibrary: [String: Any] = (library["loading"] as? Bool == true || library["uiAssisted"] as? Bool == true) ? [:] : library
-        if let snapshot = try? JSONSerialization.data(withJSONObject: ["state": state, "sources": sources, "library": cachedLibrary]), snapshot.count <= 262144 { try? snapshot.write(to: snapshotURL(), options: .atomic) }
+        var metadata: [String: Any] = ["state": state, "sources": sources, "library": cachedLibrary]
+        if let scope = playbackArt.playerScope { metadata["playbackCoverScope"] = scope }
+        if let snapshot = try? JSONSerialization.data(withJSONObject: metadata), snapshot.count <= 262144 { try? snapshot.write(to: snapshotURL(), options: .atomic) }
         journal.markTerminalApplied(id: id)
     }
     private func retireCoveredPage() {
@@ -1240,17 +1258,22 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         scheduleArtwork()
     }
 
+    private var artworkIdle: Bool {
+        #if os(watchOS)
+        guard watchUpdates.artworkEnabled, wrist.active, wrist.canControl else { return false }
+        #endif
+        return authorized && pending.isEmpty
+    }
+
     private func scheduleArtwork() {
-        #if !os(watchOS)
-        guard let ticket = artworkRead.schedule(idle: authorized && pending.isEmpty) else { return }
+        guard let ticket = artworkRead.schedule(idle: artworkIdle) else { return }
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, !Task.isCancelled,
-                  let key = artworkRead.take(ticket, idle: authorized && pending.isEmpty) else { return }
+                  let key = artworkRead.take(ticket, idle: artworkIdle) else { return }
             if playbackArt.needs(key) { send("GET_ARTWORK", args: ["key": key]) }
             if !pending.values.contains("GET_ARTWORK") { artworkRead.complete() }
         }
-        #endif
     }
 
     private func applyState(_ new: [String: Any], firstFrame: ContinuousClock.Instant, notifyLibraryChange: Bool = true) {
@@ -1290,11 +1313,9 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         state = new
         retireCoveredPage()
         let artKey = new["artworkKey"] as? String
-        playbackArt.select(artKey)
-        #if !os(watchOS)
+        playbackArt.select(artKey, playerScope: authorized ? PlaybackArtwork.scope(peripheral?.identifier) : nil)
         artworkRead.select(artKey.flatMap { playbackArt.needs($0) ? $0 : nil })
         scheduleArtwork()
-        #endif
         stateReceivedAt = firstFrame
         #if os(watchOS)
         mangoCueAnchor = mangoSample?.refreshedCueAnchor(previous: previousState, state: new,

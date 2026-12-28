@@ -639,6 +639,16 @@ class CoverStore {
   // directory at startup can be temporary (for example, a locked phone).
   Future<void> start() => _started ??= _load();
 
+  // An app restored for Bluetooth may start while iOS protects these
+  // files. Join any outstanding directory check before retrying. A
+  // healthy cache never needs to be scanned again on foreground.
+  Future<bool> retryUnavailable() async {
+    if (_restoring) await _started;
+    if (_disk != null) return false;
+    await start();
+    return _disk != null;
+  }
+
   Future<void> _load() async {
     _restoring = true;
     await _restore(_generation);
@@ -749,9 +759,9 @@ class CoverStore {
           FileSystemEntityType.directory) {
         return;
       }
-      _disk = dir;
       await _upgrade(dir, generation);
       final files = await _files(dir);
+      _disk = dir;
       files.sort((a, b) => b.$2.compareTo(a.$2));
       final restored = <String, ({String hash, Uint8List bytes})>{};
       // Read a small batch at a time so a full offline library doesn't

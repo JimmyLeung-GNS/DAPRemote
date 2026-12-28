@@ -85,8 +85,13 @@ class LyricLine {
 /// Line timing is never inferred from song length. Equal timestamps allow
 /// e.g. Japanese and Traditional Chinese versions in one LRC document.
 class LyricDocument {
-  LyricDocument._(List<LyricLine> lines) : lines = List.unmodifiable(lines);
+  LyricDocument._(List<LyricLine> lines, {Object? original})
+    : lines = List.unmodifiable(lines),
+      _original = original ?? Object();
   final List<LyricLine> lines;
+  final Object _original;
+  bool sameOriginal(LyricDocument other) =>
+      identical(_original, other._original);
   bool get timed => lines.isNotEmpty && lines.first.atMs != null;
   bool get bilingual => lines.any((l) => l.translation.isNotEmpty);
   static const maxBytes = 65536;
@@ -183,6 +188,70 @@ class LyricDocument {
       units.add(unit);
     }
     return needsLow ? null : parse(String.fromCharCodes(units));
+  }
+
+  // Apple Music supplies a temporary text excerpt, never LRC. Retain the
+  // exact row pairs reported by Companion. Old or ambiguous panels stay
+  // readable as plain text, even when a label looks like a timestamp.
+  static LyricDocument? applePanel(String text, Object? translations) {
+    if (text.length > 18000 ||
+        utf8.encode(text).length > 18000 ||
+        _control.hasMatch(text)) {
+      return null;
+    }
+    final rows = const LineSplitter().convert(text);
+    final pieces = <String>[];
+    var aligned = true;
+    for (final row in rows) {
+      if (row.trim().isEmpty) {
+        aligned = false;
+        continue;
+      }
+      if (row.length <= maxLine) {
+        pieces.add(row);
+        continue;
+      }
+      // The player can publish a whole paragraph as one accessible label.
+      // Bound each piece without splitting a composed character.
+      aligned = false;
+      final part = StringBuffer();
+      for (final char in row.characters) {
+        if (char.length > maxLine) return null;
+        if (part.length + char.length > maxLine) {
+          pieces.add(part.toString());
+          part.clear();
+        }
+        part.write(char);
+      }
+      if (part.isNotEmpty) pieces.add(part.toString());
+    }
+    final plain = parse(pieces.join('\n'), allowTiming: false);
+    if (plain == null ||
+        !aligned ||
+        translations is! List ||
+        translations.isEmpty ||
+        translations.length > 100 ||
+        plain.lines.length != rows.length) {
+      return plain;
+    }
+    var last = -1;
+    final paired = <int>{};
+    for (final index in translations) {
+      if (index is! int || index <= last + 1 || index >= plain.lines.length) {
+        return plain;
+      }
+      paired.add(index);
+      last = index;
+    }
+    return LyricDocument._([
+      for (final (index, line) in plain.lines.indexed)
+        if (!paired.contains(index))
+          LyricLine(
+            null,
+            line.text,
+            paired.contains(index + 1) ? plain.lines[index + 1].text : '',
+          ),
+    ]);
   }
 
   static LyricDocument? parse(String raw, {bool allowTiming = true}) {
@@ -331,12 +400,17 @@ class LyricDocument {
         : null;
   }
 
-  LyricDocument? translated(List<dynamic> translation) {
+  LyricDocument? translated(
+    List<dynamic> translation, {
+    bool fillGaps = false,
+  }) {
     if (translation.length != lines.length) return null;
     final rows = <LyricLine>[];
     var size = 0;
     for (final (index, line) in lines.indexed) {
-      final s = translation[index];
+      final s = fillGaps && line.translation.isNotEmpty
+          ? line.translation
+          : translation[index];
       if (s is! String || !_valid(s)) return null;
       size += utf8.encode(s).length;
       if (size > maxBytes) return null;
@@ -350,7 +424,7 @@ class LyricDocument {
       );
     }
     return rows.any((l) => l.translation.isNotEmpty)
-        ? LyricDocument._(rows)
+        ? LyricDocument._(rows, original: _original)
         : null;
   }
 

@@ -1,18 +1,34 @@
 import SwiftUI
 
-struct TrackLabel: View {
+struct TrackLabel: View, Equatable {
     let title: String
     let artist: String
+    var cover: Data? = nil
+
     var body: some View {
-        VStack(spacing: 0) {
+        if let picture = PlaybackArtwork.watchThumbnail(cover) {
+            HStack(spacing: 6) {
+                Image(decorative: picture, scale: 2)
+                    .resizable().scaledToFill()
+                    .frame(width: 32, height: 32)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .accessibilityHidden(true)
+                names(alignment: .leading).multilineTextAlignment(.leading)
+            }
+        } else {
+            names(alignment: .center).multilineTextAlignment(.center)
+        }
+    }
+
+    private func names(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
             Text(title.isEmpty ? "No active track" : title)
                 .font(.headline).lineLimit(2).minimumScaleFactor(0.85)
             if !artist.isEmpty {
                 Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
         .accessibilityElement(children: .combine)
     }
 }
@@ -25,7 +41,9 @@ struct PlaybackView: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            TrackLabel(title: player.title, artist: player.artist)
+            TrackLabel(title: player.title, artist: player.artist,
+                       cover: connection?.watchStateVerified == true ? connection?.artwork : nil)
+                .equatable()
             HStack(spacing: 4) {
                 control(.previous, "backward.end.fill", "Previous track")
                 control(player.playing ? .pause : .play, player.playing ? "pause.fill" : "play.fill",

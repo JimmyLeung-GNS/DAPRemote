@@ -2,7 +2,7 @@ package org.dx340.remote.sources
 
 import java.security.MessageDigest
 
-data class ParsedMangoUi(val title: String, val storage: String, val rows: List<UiRow>, val back: String?, val root: String?, val scroll: String?, val fingerprint: String, val previous: String? = null)
+data class ParsedMangoUi(val title: String, val storage: String, val rows: List<UiRow>, val back: String?, val root: String?, val scroll: String?, val fingerprint: String, val previous: String? = null, val playlistSize: Int? = null)
 
 /** Mango4.1.37/code240 semantic folder model. Cached ancestor pages are deliberately excluded. */
 object MangoUiModel {

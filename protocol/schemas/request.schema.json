@@ -17,6 +17,8 @@
       "properties": {"args": {"properties": {
         "watchUpdates": {"type": "boolean"},
         "watchLyrics": {"type": "boolean"},
+        "watchArtwork": {"type": "boolean"},
+        "musicLyricsZlib": {"type": "boolean"},
         "mangoTime": {"type": "boolean"}
       }}}
     }},
@@ -25,6 +27,11 @@
         "id": {"pattern": "^dx1-[a-f0-9]{32}-[1-9][0-9]{0,9}$"},
         "hostEpoch": {"minLength": 1}
       }
+    }},
+    {"if": {"properties": {"type": {"const": "BROWSE"}}}, "then": {
+      "properties": {"args": {"properties": {
+        "queueCovers": {"type": "boolean"}
+      }}}
     }},
     {"if": {"properties": {"type": {"const": "GET_STATE"}}}, "then": {
       "properties": {"args": {"properties": {
@@ -37,6 +44,8 @@
       "properties": {"args": {"required": ["ownershipRevision"], "properties": {
         "watchUpdates": {"type": "boolean"},
         "watchLyrics": {"type": "boolean"},
+        "watchArtwork": {"type": "boolean"},
+        "musicLyricsZlib": {"type": "boolean"},
         "mangoTime": {"type": "boolean"},
         "ownershipRevision": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$"}
       }, "additionalProperties": false}}

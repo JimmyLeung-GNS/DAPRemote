@@ -479,6 +479,11 @@ class RemoteModel(private val context: Context) {
         if (canReopenAppleLibrary && state.optJSONObject("capabilities")?.opt("appleGridReturn") == true &&
             ReplyBudget.supportsGridReturn(section, page, parent == null)) args.put("appleGridReturn", true)
         if (knownCovers != null) args.put("knownCovers", JSONArray(knownCovers.take(96)))
+        val caps = state.optJSONObject("capabilities")
+        if (knownCovers != null && songQuery == null && caps?.opt("canReadLibraryQueueCovers") == true &&
+            caps.opt("canReadQueueCovers") == true &&
+            (caps.opt("browseMode") == "ui-assisted" || parent?.startsWith("mango-ui:") == true))
+            args.put("queueCovers", true)
         send("BROWSE", args)
     }
     private fun retireAssistedPage(id: String, renewal: JSONObject? = null) {

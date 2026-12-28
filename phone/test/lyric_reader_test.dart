@@ -251,6 +251,7 @@ Future<(Remote, _Bridge, _MemoryStore)> _mount(
   bool music = false,
   Json? response,
   Json? initial,
+  Completer<dynamic>? translation,
   Future<Json> Function(Json)? read,
 }) async {
   t.view.devicePixelRatio = 1;
@@ -262,6 +263,7 @@ Future<(Remote, _Bridge, _MemoryStore)> _mount(
     text == null ? null : SavedLyrics(LyricDocument.parse(text)!, 'import'),
   );
   final b = _Bridge()
+    ..translate = translation
     ..response = response
     ..read = read;
   final r =
@@ -2738,7 +2740,253 @@ void _followSongTests(TargetPlatform platform) {
   );
 }
 
+void _appleTranslationTests() {
+  Json enabled(Json snapshot) => snapshot..['onDeviceLyricTranslation'] = true;
+  const cued = '[00:01]First cue\n[00:05]Second cue';
+  final selected = find.byKey(const ValueKey('lyric-current'));
+  for (final saved in [false, true]) {
+    testWidgets('Apple iPhone dual lines follow real playback, saved=$saved', (
+      t,
+    ) async {
+      final translation = Completer<dynamic>();
+      final initial = enabled(_appleWithMusic());
+      final (r, b, store) = await _mount(
+        t,
+        TargetPlatform.iOS,
+        initial: initial,
+        response: _local(cued),
+        translation: translation,
+        text: saved ? cued : null,
+      );
+      String? current() => t.widget<Text>(selected).data;
+      expect(current(), 'First cue');
+      expect(b.calls.map((c) => c.$1), [
+        if (!saved) 'lyrics',
+        'translateLyrics',
+      ]);
+      if (!saved) expect(b.calls.first.$2['musicFile'], isTrue);
+      expect(b.calls.last.$2, {
+        'target': 'zh-Hant',
+        'lines': ['First cue', 'Second cue'],
+      });
+      expect(find.byTooltip('Lyrics options'), findsOneWidget);
+      Json sample(int position) {
+        final frame = enabled(_appleWithMusic());
+        frame['stateSampleId'] = 'sample-$position';
+        frame['state']['position'] = position;
+        return frame;
+      }
+
+      r.accept(sample(6500));
+      await t.pumpAndSettle();
+      expect(current(), 'Second cue');
+      translation.complete(['第一句', '第二句']);
+      await t.pumpAndSettle();
+      expect(current(), 'Second cue');
+      expect(find.text('第二句'), findsOneWidget);
+      expect(
+        t.getTopLeft(find.text('第二句')).dy,
+        greaterThan(t.getTopLeft(selected).dy),
+      );
+      r.accept(sample(1700));
+      await t.pumpAndSettle();
+      expect(current(), 'First cue');
+      expect(find.text('第一句'), findsOneWidget);
+      expect(b.calls.where((c) => c.$1 == 'translateLyrics'), hasLength(1));
+      expect(store.writes, 0);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+  testWidgets('Apple iPhone preserves a supplied translation and timed rests', (
+    t,
+  ) async {
+    final (_, b, _) = await _mount(
+      t,
+      TargetPlatform.iOS,
+      initial: enabled(_appleWithMusic()),
+      text: _bilingual,
+    );
+    expect(find.text('第一句'), findsOneWidget);
+    expect(b.calls, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'Apple iPhone panel is explicit, translated and untimed with no save',
+    (t) async {
+      final (r, b, store) = await _mount(
+        t,
+        TargetPlatform.iOS,
+        initial: enabled(_versionsState(apple: true)),
+        translation: Completer<dynamic>()..complete(['第一句', '第二句']),
+        read: (args) async => args['musicFile'] == true
+            ? {'code': 'LYRICS_UNAVAILABLE'}
+            : {
+                'key': args['key'],
+                'excerpt': true,
+                'text': 'First cue\nSecond cue',
+                'translationRows': <int>[],
+              },
+      );
+      expect(b.calls.single.$2['musicFile'], isTrue);
+      final action = find.text('Read Apple Music lyrics');
+      expect(action.hitTestable(), findsOneWidget);
+      expect(
+        t.getTopLeft(action).dy,
+        lessThan(t.getTopLeft(find.text('Add lyrics')).dy),
+      );
+      await _tap(t, action);
+      expect(
+        find.text('Apple Music · Visible lines · No timing'),
+        findsOneWidget,
+      );
+      expect(find.text('First cue'), findsOneWidget);
+      expect(find.text('第一句'), findsOneWidget);
+      expect(selected, findsNothing);
+      expect(find.byTooltip('Save offline'), findsNothing);
+      expect(b.calls.map((c) => c.$1), ['lyrics', 'lyrics', 'translateLyrics']);
+      expect(b.calls[1].$2, {'key': '3' * 64});
+      expect(store.writes, 0);
+      r.setForeground(false);
+      await t.pumpAndSettle();
+      expect(find.text('第一句'), findsNothing);
+      expect(r.lyrics, isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'Apple iPhone panel preserves paired lines without translating twice',
+    (t) async {
+      final (_, b, _) = await _mount(
+        t,
+        TargetPlatform.iOS,
+        initial: enabled(_state(apple: true)),
+        response: {
+          'key': '3' * 64,
+          'excerpt': true,
+          'text': 'Test\n測試',
+          'translationRows': [1],
+        },
+      );
+      await _tap(t, find.text('Read Apple Music lyrics'));
+      expect(find.text('測試'), findsOneWidget);
+      expect(b.calls.single.$1, 'lyrics');
+      expect(selected, findsNothing);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'Apple iPhone changing songs cancels a late translation and follows the new file',
+    (t) async {
+      final first = Completer<dynamic>();
+      final (r, b, _) = await _mount(
+        t,
+        TargetPlatform.iOS,
+        initial: enabled(_appleWithMusic()),
+        translation: first,
+        read: (args) async => _local(
+          args['key'] == '7' * 64
+              ? cued
+              : '[00:01]Next recording\n[00:05]Another cue',
+        )..['key'] = args['key'],
+      );
+      expect(find.text('First cue'), findsOneWidget);
+      expect(b.calls.last.$1, 'translateLyrics');
+      final next = b.translate = Completer<dynamic>();
+      r.accept(enabled(_nextSong('Next track', 'c', '8', apple: true)));
+      await t.pump();
+      expect(find.text('First cue'), findsNothing);
+      expect(b.calls.last.$1, 'cancelTranslation');
+      await t.pump(const Duration(milliseconds: 750));
+      await t.pumpAndSettle();
+      expect(t.widget<Text>(selected).data, 'Next recording');
+      expect(b.calls.last.$1, 'translateLyrics');
+      first.complete(['過期', '上一首']);
+      await t.pumpAndSettle();
+      expect(find.text('過期'), findsNothing);
+      next.complete(['新錄音', '新一行']);
+      await t.pumpAndSettle();
+      expect(find.text('新錄音'), findsOneWidget);
+      expect(
+        b.calls
+            .where((c) => c.$1 == 'lyrics')
+            .every((c) => c.$2['musicFile'] == true),
+        isTrue,
+      );
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'Apple iPhone translated offline reader resumes only a fresh recording after Home',
+    (t) async {
+      final (r, b, store) = await _mount(
+        t,
+        TargetPlatform.iOS,
+        initial: enabled(_savedLink(_appleWithMusic())),
+        response: _local(cued),
+        translation: Completer<dynamic>()..complete(['第一句', '第二句']),
+      );
+      expect(find.text('第一句'), findsOneWidget);
+      r.setForeground(false);
+      await t.pump();
+      expect(find.text('第一句'), findsNothing);
+      Json next(String sample) => enabled(
+        _savedLink(
+          _nextSong('Another song', 'c', '8', apple: true),
+          sample: sample,
+        ),
+      );
+      r.accept(next('away'));
+      await t.pump(const Duration(seconds: 2));
+      expect(b.calls.map((c) => c.$1), ['lyrics', 'translateLyrics']);
+      b.response = _local('[00:01]Another start\n[00:07]Another line')
+        ..['key'] = '8' * 64;
+      b.translate = Completer<dynamic>()..complete(['新的開始', '下一行']);
+      r.setForeground(true);
+      r.accept(next('confirmed'));
+      await t.pump(const Duration(milliseconds: 750));
+      await t.pumpAndSettle();
+      expect(t.widget<Text>(selected).data, 'Another start');
+      expect(find.text('新的開始'), findsOneWidget);
+      expect(find.text('第一句'), findsNothing);
+      expect(find.text('Open current lyrics'), findsNothing);
+      expect(b.calls.map((c) => c.$1), [
+        'lyrics',
+        'translateLyrics',
+        'lyrics',
+        'translateLyrics',
+      ]);
+      expect(b.calls[2].$2, {'musicFile': true, 'key': '8' * 64});
+      expect(store.writes, 0);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Apple iPhone no language pair leaves timed originals usable', (
+    t,
+  ) async {
+    final translation = Completer<dynamic>();
+    final (r, b, _) = await _mount(
+      t,
+      TargetPlatform.iOS,
+      initial: enabled(_appleWithMusic()),
+      translation: translation,
+      text: cued,
+    );
+    translation.complete(null);
+    await t.pumpAndSettle();
+    r.accept(enabled(_appleWithMusic()));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(selected).data, 'First cue');
+    expect(b.calls.where((c) => c.$1 == 'translateLyrics'), hasLength(1));
+    expect(b.calls.where((c) => c.$1 == 'lyrics'), isEmpty);
+    expect(find.byTooltip('Lyrics options'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+}
+
 void main() {
+  _appleTranslationTests();
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     _mangoClockTests(platform);
     _followSongTests(platform);

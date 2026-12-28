@@ -14,6 +14,7 @@ part 'music_lyrics.dart';
 part 'song_covers.dart';
 part 'playlist_covers.dart';
 part 'personal_cover.dart';
+part 'library_artwork.dart';
 
 typedef Json = Map<String, dynamic>;
 typedef CollectionTarget = ({
@@ -60,6 +61,13 @@ class Remote extends ChangeNotifier {
   final LyricStore? savedLyrics;
   final lyricLookup = LyricLookup();
   String liveLyricKey = '';
+  bool _onDeviceLyricTranslation = false;
+  bool get autoTranslateAppleLyrics =>
+      _onDeviceLyricTranslation &&
+      state['source'] == appleMusic &&
+      authorized &&
+      !_cancelling &&
+      _foreground;
   bool get canShareLyrics =>
       _foreground &&
       authorized &&
@@ -742,6 +750,8 @@ class Remote extends ChangeNotifier {
           'text': text,
           'credits': credits,
           'excerpt': data['excerpt'],
+          if (data['translationRows'] is List)
+            'translationRows': data['translationRows'],
         };
       } else {
         _lyrics = {'code': textValue(data['code'])};
@@ -784,6 +794,8 @@ class Remote extends ChangeNotifier {
   Object _personalGrant = Object();
   Object _playerPictureGrant = Object();
   Object? _musicPreviewPage;
+  Object? _browserPreviewFrame;
+  ({String parent, String title, String slot})? _openingMangoPicture;
   bool _musicNeedsPayload = false;
   ({String slot, String parent, String title, String? personal})?
   _openingFolder;
@@ -1161,6 +1173,10 @@ class Remote extends ChangeNotifier {
 
   Uint8List? _providerThumbnail(Json row, {bool allowPlayback = true}) {
     final key = textValue(row['thumbKey']);
+    if (row.containsKey('thumbKey') && !_queueRevisionPattern.hasMatch(key)) {
+      return null;
+    }
+    if (!musicPage && state['source'] == mango) return _mangoThumbnail(row);
     if (musicPage) {
       if (!_musicPreviews ||
           !_musicImageRow(row) ||
@@ -1243,7 +1259,8 @@ class Remote extends ChangeNotifier {
       final previous = _rowCover(_previousParent, '', header: true);
       if (previous != null) return previous;
     }
-    return covers.personal(textValue(_collectionCover?['personal']));
+    return covers.personal(textValue(_collectionCover?['personal'])) ??
+        _openPlaylistPicture;
   }
 
   Json? _collectionCover;
@@ -1800,6 +1817,7 @@ class Remote extends ChangeNotifier {
   }
 
   void _rememberAppleImages(String key, List<Json> rows) {
+    _rememberPlaylistPicture(rows);
     final group = songQuery.isNotEmpty
         ? ''
         : appleSection.isNotEmpty
@@ -1838,6 +1856,8 @@ class Remote extends ChangeNotifier {
 
   Future<void> clearCovers() async {
     _endCoverRead();
+    _browserPreviewFrame = _run?.frame;
+    _openingMangoPicture = null;
     _openingFolder = null;
     _folderTrail.clear();
     _personalGrant = Object();
@@ -1866,7 +1886,8 @@ class Remote extends ChangeNotifier {
   Future<bool> _requestBrowse(Json args) {
     if (_musicPreviews &&
         (args['parent'] == null ||
-            textValue(args['parent']).startsWith('music:'))) {
+            textValue(args['parent']).startsWith('music:') ||
+            _mangoBrowserCovers)) {
       return invoke('browse', {
         ...args,
         'knownCovers': covers.known(_coverScope).take(16).toList(),
@@ -2410,6 +2431,26 @@ class Remote extends ChangeNotifier {
   int? get queueTotal => queuePage['total'] is int ? queuePage['total'] : null;
   Uint8List? _playbackArt;
   String? _playbackEncoding;
+  Uint8List? _lastTrackPicture;
+  Uint8List? get lastTrackPicture =>
+      !authorized && !_cancelling && hasSavedPlayer ? _lastTrackPicture : null;
+
+  Uint8List? _verifiedArtwork(Object? encoded) {
+    if (encoded is! String || encoded.isEmpty || encoded.length > 65536) {
+      return null;
+    }
+    try {
+      final bytes = base64Decode(encoded);
+      if (bytes.isNotEmpty &&
+          sha256.convert(bytes).toString() == state['artworkKey']) {
+        return bytes.asUnmodifiableView();
+      }
+    } on FormatException {
+      // A damaged transfer or file is a miss, never a replacement.
+    }
+    return null;
+  }
+
   final List<(String?, int)> _parents = [];
   static const mango = 'com.ibasso.music';
   static const appleMusic = 'com.apple.android.music';
@@ -3345,7 +3386,11 @@ class Remote extends ChangeNotifier {
         if (row == null || !_LibraryRun._matches(item, row)) return;
         _cancelFind();
         await _openRow(
-          {...row, if (row['thumbKey'] == null) 'thumbKey': item['thumbKey']},
+          {
+            ...row,
+            if (!row.containsKey('thumbKey') && item.containsKey('thumbKey'))
+              'thumbKey': item['thumbKey'],
+          },
           displayRow: replacement.rows[index],
           revision: textValue(replacement.frame['revision']),
           sourceScope: replacement.scope,
@@ -3494,7 +3539,8 @@ class Remote extends ChangeNotifier {
         await _openRow(
           {
             ...fresh,
-            if (fresh['thumbKey'] == null) 'thumbKey': item['thumbKey'],
+            if (!fresh.containsKey('thumbKey') && item.containsKey('thumbKey'))
+              'thumbKey': item['thumbKey'],
             if (fresh['position'] == null) 'position': item['position'],
           },
           displayRow: run.rows[index],
@@ -4414,6 +4460,7 @@ class Remote extends ChangeNotifier {
       // while the native service is retiring the connection.
       if (_cancelling && data['authorized'] == true) return;
       final version = textValue(data['remoteVersion']);
+      _onDeviceLyricTranslation = data['onDeviceLyricTranslation'] == true;
       final build = textValue(data['remoteBuild']);
       if (RegExp(r'^[0-9]{1,5}(\.[0-9]{1,5}){1,2}$').hasMatch(version) &&
           RegExp(r'^[1-9][0-9]{0,9}$').hasMatch(build)) {
@@ -4531,6 +4578,8 @@ class Remote extends ChangeNotifier {
         _openingFolder = null;
         _folderTrail.clear();
       }
+      if (reset || !_mangoBrowserCovers) _openingMangoPicture = null;
+      if (reset) _browserPreviewFrame = null;
       if (received.isNotEmpty &&
           received['loading'] != true &&
           (received['musicFolder'] != true ||
@@ -4555,12 +4604,11 @@ class Remote extends ChangeNotifier {
           ..forEach((row) {
             // A stray image without a key cannot authorize reuse of a saved
             // file image. Keep an explicit miss instead of losing the flag.
-            if (nextLibrary['musicFolder'] == true &&
-                row.containsKey('thumb') &&
-                !row.containsKey('thumbKey')) {
+            if (row.containsKey('thumb') && !row.containsKey('thumbKey')) {
               row['thumbKey'] = '';
             }
             row.remove('thumb');
+            row.remove('queueThumb');
           });
       }
       if (reset) _checkFolderReturn(nextLibrary);
@@ -4571,6 +4619,9 @@ class Remote extends ChangeNotifier {
       }
       // Rejected continuations must never replace a previously saved image.
       if (identical(library, nextLibrary) && !libraryInvalidated) {
+        if (!musicPage && _run != null && (_mangoBrowserCovers || _previews)) {
+          _readBrowserPictures(received);
+        }
         if (_run?.assisted == true) {
           _readCovers(received);
         } else if (_run?.assisted == false && musicPage) {
@@ -4634,30 +4685,19 @@ class Remote extends ChangeNotifier {
         _selection = null;
       }
       _matchRowArt(textValue(data['stateSampleId']));
+      // Last track is a passive, player-bound snapshot. Never use it for
+      // live playback, a library association or a personal cover action.
+      _lastTrackPicture = !authorized && hasSavedPlayer
+          ? _verifiedArtwork(data['lastArtworkBase64'])
+          : null;
       final encoded = data['artworkBase64'];
       // A metadata-only snapshot must not blank a previously verified image.
       // Explicit invalid bytes, a new player, or a changed key still retire it.
       if (reset ||
           previousArtKey != state['artworkKey'] ||
           (encoded != null && encoded != '' && encoded != _playbackEncoding)) {
-        _playbackArt = null;
-        _playbackEncoding = null;
-        if (authorized &&
-            encoded is String &&
-            encoded.length <= 65536 &&
-            encoded.isNotEmpty) {
-          try {
-            final bytes = base64Decode(encoded);
-            if (bytes.isNotEmpty &&
-                sha256.convert(bytes).toString() == state['artworkKey']) {
-              // Keep the same image provider across identical native snapshots.
-              _playbackArt = bytes.asUnmodifiableView();
-              _playbackEncoding = encoded;
-            }
-          } on FormatException {
-            // Keep a corrupt transfer out of both display and cache.
-          }
-        }
+        _playbackArt = authorized ? _verifiedArtwork(encoded) : null;
+        _playbackEncoding = _playbackArt == null ? null : encoded as String;
       }
       error = null;
       if (previousPage != _emptyAppleTarget) _emptyLocation = Object();
@@ -4708,6 +4748,7 @@ class Remote extends ChangeNotifier {
     _endCoverRead();
     _playbackEncoding = null;
     _playbackArt = null;
+    _lastTrackPicture = null;
     _interruptedFolder = null;
     _forgetAppleStart();
     cancelLibrarySwitch();
@@ -4821,7 +4862,19 @@ class Remote extends ChangeNotifier {
     }
   }
 
+  Future<void> _restoreAfterUnlock() async {
+    if (await covers.retryUnavailable() &&
+        !_disposed &&
+        _foreground &&
+        covers.hasCovers) {
+      notifyListeners();
+    }
+  }
+
   void setForeground(bool value) {
+    if (value && !_disposed && bridge is NativeBridge) {
+      unawaited(_restoreAfterUnlock());
+    }
     if (!_foreground && value && _volumeSample.isNotEmpty) {
       // Native resume asks for GET_STATE. Cached background samples must
       // not arm the slider, even if the route and level look unchanged.
@@ -5204,6 +5257,9 @@ class Remote extends ChangeNotifier {
   ]) async {
     if (_dispatchingBrowse) return false;
     if (_openingFolder?.parent != args['parent']) _openingFolder = null;
+    if (_openingMangoPicture?.parent != args['parent']) {
+      _openingMangoPicture = null;
+    }
     if (_run != null || (appleLibrary && libraryInvalidated)) library = {};
     _clearList();
     _coverSearch = coverSearch;
@@ -5238,6 +5294,7 @@ class Remote extends ChangeNotifier {
       final sent = await _requestBrowse(args);
       if (!sent) {
         _openingFolder = null;
+        _openingMangoPicture = null;
         _coverSearch = null;
         _forgetAppleStart();
       }
@@ -5480,6 +5537,7 @@ class Remote extends ChangeNotifier {
             : (run.parent.isEmpty ? null : run.parent, run.startPage),
       );
     }
+    _startMangoPicture(item, displayRow);
     if (appleLibrary) {
       // A restored section might never have been opened by this instance.
       // Only remember the category, never a target to replay after failure.
@@ -5493,6 +5551,10 @@ class Remote extends ChangeNotifier {
         'artist': item['subtitle'],
         'id': id,
         'section': appleSection,
+        if (_canIllustratePlaylist(displayRow) &&
+            _LibraryRun._matches(displayRow, item) &&
+            displayRow['position'] == item['position'])
+          'allowRepresentative': true,
         'thumbKey': item['thumbKey'],
         'slot': _previewSlot(item),
         'displaySlot': displaySlot,

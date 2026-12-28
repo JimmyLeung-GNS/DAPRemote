@@ -756,7 +756,30 @@ class _PhoneShellState extends State<PhoneShell>
         ],
       ],
     );
-    if (title.isEmpty || !remote.authorized) return details();
+    if (title.isEmpty) return details();
+    if (!remote.authorized) {
+      final last = remote.lastTrackPicture;
+      if (last == null) return details();
+      return LayoutBuilder(
+        builder: (context, bounds) {
+          final picture = Cover(last, size: 92);
+          if (bounds.maxWidth < 310 ||
+              MediaQuery.textScalerOf(context).scale(16) > 22.4) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [picture, const SizedBox(height: 12), details()],
+            );
+          }
+          return Row(
+            children: [
+              picture,
+              const SizedBox(width: 12),
+              Expanded(child: details()),
+            ],
+          );
+        },
+      );
+    }
     return LayoutBuilder(
       builder: (context, bounds) {
         final compact =
@@ -1856,17 +1879,26 @@ class _PhoneShellState extends State<PhoneShell>
             ? remote.isCurrentMangoRow(index)
             : remote.isCurrentAppleRow(index));
     final playing = remote.state['playing'] == true;
+    final libraryPictures =
+        !queue &&
+        (remote.musicPage && remote.can('canReadMusicCovers') ||
+            remote.state['source'] == Remote.mango &&
+                remote.can('canReadMangoCovers'));
     final art = waiting
         ? null
         : numbered
         ? remote.queueArtwork(index, item, editable: enabled)
-        : !queue && remote.musicPage && remote.can('canReadMusicCovers')
+        : libraryPictures
         ? remote.libraryArtwork(item, editable: enabled)
         : null;
     Widget leading({required bool ios}) {
       if (!numbered) {
-        if (!queue && remote.musicPage && remote.can('canReadMusicCovers')) {
-          final image = art?.image;
+        final image =
+            art?.image ??
+            (libraryPictures && !waiting
+                ? remote.queueIllustration(item)
+                : null);
+        if (libraryPictures && (remote.musicPage || image != null)) {
           return Semantics(
             label: icon.semanticLabel,
             excludeSemantics: true,

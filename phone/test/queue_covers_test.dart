@@ -39,6 +39,92 @@ Json page(Json data, {bool enabled = true, bool images = true}) {
 }
 
 void main() {
+  test(
+    'a cold Apple queue and two restarts keep 73 ordered rows for 16 distinct picture keys',
+    () async {
+      // Same scale as the Pixel comparison. Only generated images and
+      // fictional row identities cross this JSON snapshot boundary.
+      final dir = await Directory.systemTemp.createTemp('dx-long-queue-');
+      addTearDown(() => dir.delete(recursive: true));
+      final pictures = List.generate(16, variant);
+      final keys = pictures.map(digest).toList();
+      const total = 73;
+      // A cold sender delivers at most five new payloads per reply.
+      // Later snapshots can reference keys alone or have provider misses.
+      for (final pass in ['cold', 'references', 'provider miss']) {
+        final disk = _Disk(dir);
+        final r = Remote(disk);
+        try {
+          await r.covers.start();
+          Json frame() => page(appleQueue(title: 'Song 0'), images: false);
+          var previous = frame()
+            ..['queue'] = []
+            ..['queueRevision'] = ''
+            ..['queuePage'] = {};
+          r.accept(jsonEncode(previous));
+          await r.enterTab(2);
+          var offset = 0;
+          var transmitted = 0;
+          while (offset < total) {
+            if (offset > 0) {
+              expect(r.canExtendQueue, isTrue, reason: '$pass at $offset');
+              await r.extendQueue();
+            }
+            final read = disk.calls.last;
+            expect(read.$2['type'], 'GET_QUEUE');
+            final args = object(read.$2['args']);
+            expect(args['offset'], offset);
+            if (offset > 0) expect(args['revision'], '0' * 64);
+            final known = (args['knownCovers'] as List).cast<String>().toSet();
+            if (pass != 'cold') expect(known, hasLength(16));
+            r.accept(jsonEncode({...previous, 'queueLoading': true}));
+            final rows = <Json>[];
+            final send = <int>{};
+            while (offset + rows.length < total && rows.length < 12) {
+              final i = offset + rows.length;
+              final art = i % keys.length;
+              final key = keys[art];
+              final payload =
+                  !known.contains(key.substring(0, 16)) && !send.contains(art);
+              if (payload && send.length == 5) break;
+              if (payload) send.add(art);
+              rows.add({
+                'id': '$i',
+                'title': 'Song $i',
+                if (pass != 'provider miss') 'thumbKey': key,
+                if (payload) 'thumb': base64Encode(pictures[art]),
+              });
+            }
+            transmitted += send.length;
+            final end = offset + rows.length;
+            previous = frame()
+              ..['queue'] = rows
+              ..['queuePage'] = {
+                'offset': offset,
+                'total': total,
+                'nextOffset': end == total ? null : end,
+              };
+            r.accept(jsonEncode(previous));
+            expect(r.queue, hasLength(end));
+            offset = end;
+          }
+          expect(transmitted, pass == 'cold' ? 16 : 0);
+          for (final (i, row) in r.queue.indexed) {
+            final shown = r.queueArtwork(i, row, editable: false).image;
+            expect(shown, pictures[i % keys.length], reason: '$pass row $i');
+          }
+          expect(r.artwork, pictures.first);
+          expect(disk.calls.every((c) => c.$2['type'] == 'GET_QUEUE'), isTrue);
+          await r.covers.settled;
+          expect(r.covers.savedCount, 16);
+        } finally {
+          r.dispose();
+          await r.covers.settled;
+        }
+      }
+    },
+  );
+
   for (final apple in [false, true]) {
     Json list({bool images = false}) =>
         page(apple ? appleQueue() : markedQueue(active: 1), images: images);

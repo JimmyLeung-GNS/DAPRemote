@@ -58,6 +58,7 @@ struct WatchStateRefresh {
     // Local FIFO tag, never a request ID. Real IDs are UUIDs or ordered dx1-… values.
     static let idleTag = "WATCH_IDLE"
     private(set) var enabled = false
+    private(set) var artworkEnabled = false
     private var revision: String?
     private var requested: (id: String, revision: String)?
 
@@ -65,6 +66,9 @@ struct WatchStateRefresh {
         self = Self()
         if let enabled = data["watchUpdates"] as? NSNumber, isBoolean(enabled) {
             self.enabled = enabled.boolValue
+        }
+        if enabled, let pictures = data["watchArtwork"] as? NSNumber, isBoolean(pictures) {
+            artworkEnabled = pictures.boolValue
         }
     }
 
@@ -75,6 +79,10 @@ struct WatchStateRefresh {
         let previous = revision
         let stamp = state.removeValue(forKey: "watchRevision") as? String
         revision = enabled ? WatchControls.revision(stamp) : nil
+        // Never turn a legacy phone-size state into a background transfer.
+        if !artworkEnabled || revision == nil || ![2, 3].contains(state["playbackState"] as? Int ?? 0) {
+            state.removeValue(forKey: "artworkKey")
+        }
         return previous != nil && previous == revision
     }
 

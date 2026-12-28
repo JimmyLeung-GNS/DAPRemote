@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:dx340_phone/choose_cover.dart' show preparePersonalCover;
@@ -19,6 +20,22 @@ class _Disk extends FakeBridge {
   }
 }
 
+class _ProtectedPhone extends _Disk implements NativeBridge {
+  _ProtectedPhone(super.directory);
+  final locked = Completer<String?>();
+  bool unlocked = false;
+  int attempts = 0;
+  @override
+  Future<dynamic> call(String method, [Json args = const {}]) {
+    if (method == 'previousCoverDirectory') return Future.value(null);
+    if (method == 'coverCacheDirectory') {
+      attempts++;
+      if (!unlocked) return locked.future;
+    }
+    return super.call(method, args);
+  }
+}
+
 void main() {
   late _Disk disk;
   setUp(() async {
@@ -34,6 +51,55 @@ void main() {
     });
     await remote.covers.start();
     return remote;
+  }
+
+  for (final pending in [false, true]) {
+    test(
+      'unlock restores an Apple playlist without browsing, lookup pending=$pending',
+      () async {
+        final seed = await boot();
+        seed.covers.accept(player, hash, encoded);
+        await seed.covers.settled;
+        expect(seed.covers.savedCount, 1);
+        final phone = _ProtectedPhone(disk.directory);
+        final r = Remote(phone);
+        addTearDown(() async {
+          r.dispose();
+          await r.covers.settled;
+        });
+        await r.start();
+        r.setForeground(false);
+        r.accept(apple(frame: frame(reference: true)));
+        final original = r.covers.start();
+        if (!pending) {
+          phone.locked.complete(null);
+          await original;
+          await r.covers.settled;
+        }
+        expect(r.thumbnail(r.libraryRows.first), isNull);
+        final available = Completer<void>();
+        r.addListener(() {
+          if (!available.isCompleted &&
+              r.thumbnail(r.libraryRows.first) != null) {
+            available.complete();
+          }
+        });
+        final attempts = phone.attempts;
+        phone.unlocked = true;
+        r.setForeground(true);
+        if (pending) phone.locked.complete(null);
+        await available.future.timeout(const Duration(seconds: 5));
+        expect(r.thumbnail(r.libraryRows.first), jpg);
+        expect(phone.attempts, attempts + 1);
+        r.setForeground(false);
+        r.setForeground(true);
+        await r.covers.settled;
+        expect(phone.attempts, attempts + 1);
+        expect(phone.calls.map((c) => c.$1), ['snapshot']);
+        r.accept(apple(frame: frame(reference: true), scope: other));
+        expect(r.thumbnail(r.libraryRows.first), isNull);
+      },
+    );
   }
 
   test(

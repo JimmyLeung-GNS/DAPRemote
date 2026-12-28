@@ -11,7 +11,11 @@ object AppleLyrics {
                      val container: String?, val lines: List<String>, val credit: String?,
                      val expanded: Boolean = false, val timedLines: Map<String, TimedLine> = emptyMap())
     data class TimedLine(val parts: List<String>, val translation: String?)
-    data class Display(val text: String, val credit: String?, val excerpt: Boolean)
+    // Optional zero-based indices into the existing flat text. A translation
+    // is paired only when the player placed it INSIDE that same verified row.
+    // No timing or second copy of the lyric text goes into ordinary state.
+    data class Display(val text: String, val credit: String?, val excerpt: Boolean,
+                       val translationRows: List<Int>? = emptyList())
 
     private const val LABEL = "android.widget.TextView"
     private const val WORD_ROW = PREFIX + "karaoke_lyrics_line_container"
@@ -158,23 +162,35 @@ object AppleLyrics {
 
     fun display(panel: Panel, text: Map<String, String>): Display? {
         if (panel.container == null || !panel.selected || panel.lines.size !in 1..100) return null
-        val lines = panel.lines.map { path ->
+        val lines = mutableListOf<String>()
+        val translations = mutableListOf<Int>()
+        var separate = true
+        for (path in panel.lines) {
             val row = panel.timedLines[path]
-            if (row == null) text[path]?.trim()?.takeIf(String::isNotEmpty) ?: return null
-            else {
-                // Words may be syllables, punctuation or contain their own
-                // whitespace. Preserve the displayed boundaries verbatim.
-                val line = row.parts.map { text[it] ?: return null }.joinToString("").trim()
-                if (line.isEmpty()) return null
-                val translation = text[row.translation]?.trim()
-                if (translation.isNullOrEmpty() || translation == line) line else "$line\n$translation"
+            // A visible spacer between verses is allowed. A missing part of
+            // a word or an uncollected label still invalidates this frame.
+            val line = if (row == null) text[path]?.trim() ?: return null
+                else row.parts.map { text[it] ?: return null }.joinToString("").trim()
+            val translation = text[row?.translation]?.trim()
+            if (line.isEmpty()) {
+                if (!translation.isNullOrEmpty()) return null
+                continue
+            }
+            if (line.any { it == '\n' || it == '\r' }) separate = false
+            lines += line
+            if (!translation.isNullOrEmpty() && translation != line) {
+                if (translation.any { it == '\n' || it == '\r' }) separate = false
+                translations += lines.size
+                lines += translation
             }
         }
+        if (lines.isEmpty()) return null
         val value = lines.joinToString("\n")
         if (value.toByteArray().size > 18000 || value.any { it.code < 32 && it !in "\t\n\r" }) return null
         val credit = text[panel.credit]?.trim()?.takeIf { it.isNotEmpty() && it.length <= 512 }
         // A timed panel can expose just a few visible lines. Never label it as
         // the complete song, synthesize a timeline or join different frames.
-        return Display(value, credit, panel.timedLines.isNotEmpty() || lines.size != 1 || credit == null || !value.contains('\n'))
+        return Display(value, credit, panel.timedLines.isNotEmpty() || lines.size != 1 || credit == null || !value.contains('\n'),
+            translations.takeIf { separate || it.isEmpty() })
     }
 }

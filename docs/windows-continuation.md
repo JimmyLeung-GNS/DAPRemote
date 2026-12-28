@@ -1,5 +1,7 @@
 # Windows build workflow and device-switch checkpoint
 
+**28 December 2026 · 22:37 HKT · Windows handoff.** Use the [installed builds and checklist](test-results/2026-12-28-cover-recovery.md) before older build notes. Check the current computer's paths and versions, including Flutter 3.41.4. The Android version code alone cannot identify Companion. Compare the installed APK and signer. Keep the Apple builds in place and use a Mac for any later Apple signing.
+
 **25 December 2026 · 22:56 HKT.** Start with [the Windows PC continuation](test-results/2026-12-25-windows-resume.md) for actual devices, outstanding Apple work and scoped Flutter commands. No volume tests. Preserve the current signed Companion and existing approvals.
 
 ## Keep using this PC during tests

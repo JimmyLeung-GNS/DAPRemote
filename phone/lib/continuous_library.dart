@@ -37,6 +37,25 @@ class _LibraryRun {
       frame['musicFolder'] == true ? textValue(frame['parent']) : parent;
   final int startPage;
   final List<Json> rows;
+  // Only display rows owned by this run may consult an illustration slot.
+  // Build the index lazily for long lists, never for action validation.
+  Set<Json>? _pictureRows;
+  bool ownsPictureRow(Json row) =>
+      (_pictureRows ??= Set<Json>.identity()..addAll(rows)).contains(row);
+  Map<String, int>? _pictureCounts;
+  bool uniquePictureKey(String key) {
+    if (key.isEmpty) return false;
+    if (_pictureCounts == null) {
+      final counts = <String, int>{};
+      for (final row in rows) {
+        final id = textValue(row['rowKey']);
+        counts[id] = (counts[id] ?? 0) + 1;
+      }
+      _pictureCounts = counts;
+    }
+    return _pictureCounts![key] == 1;
+  }
+
   Json frame;
   late final Json _first;
   int _start = 0;
@@ -105,6 +124,8 @@ class _LibraryRun {
       frame['collectionId'] == next['collectionId'] &&
       frame['total'] == next['total'] &&
       frame['musicFolder'] == next['musicFolder'] &&
+      frame['mangoPlaylist'] == next['mangoPlaylist'] &&
+      frame['mangoPlaylistSize'] == next['mangoPlaylistSize'] &&
       assisted == (next['uiAssisted'] == true) &&
       (assisted ||
           (frame['revision'] == next['revision'] &&
@@ -727,6 +748,8 @@ class _LibraryRun {
         next['appleLayout'] != frame['appleLayout'] ||
         next['appleSongQuery'] != frame['appleSongQuery'] ||
         next['musicFolder'] != frame['musicFolder'] ||
+        next['mangoPlaylist'] != frame['mangoPlaylist'] ||
+        next['mangoPlaylistSize'] != frame['mangoPlaylistSize'] ||
         next['uiAssisted'] != frame['uiAssisted'] ||
         next['backId'] != frame['backId'] ||
         next['nextPage'] != frame['nextPage'] ||
@@ -913,8 +936,14 @@ class _LibraryRun {
       if (items[i]['thumbKey'] case final String key) {
         rows[start + i]['thumbKey'] = key;
       }
+      rows[start + i].remove('queueThumbKey');
+      if (items[i]['queueThumbKey'] case final String key) {
+        rows[start + i]['queueThumbKey'] = key;
+      }
     }
     rows.addAll(added);
+    _pictureRows?.addAll(added);
+    if (added.isNotEmpty) _pictureCounts = null;
     _start = start;
     _live = items;
     _recordPositions(start, items);

@@ -100,8 +100,19 @@ class AppleLyricsTest {
             node("$next.1", "lyrics_translation_line"), node("0.1.4.2", "lyrics_translation_line"))
         val values = mapOf("$row.0" to "Sample A", "$row.1" to "unused", "$row.2" to "測試 A",
             "$next.0" to "Sample B", "$next.1" to "Sample B", "0.1.4.2" to "unrelated")
-        assertEquals(AppleLyrics.Display("Sample A\n測試 A\nSample B", null, true),
+        assertEquals(AppleLyrics.Display("Sample A\n測試 A\nSample B", null, true, listOf(1)),
             AppleLyrics.display(AppleLyrics.inspect(nodes, track)!!, values))
+        val panel = AppleLyrics.inspect(nodes, track)!!
+        val both = AppleLyrics.display(panel, values + ("$next.1" to "測試 B"))!!
+        assertEquals(listOf(1, 3), both.translationRows)
+        assertNull(AppleLyrics.display(panel, values + ("$row.0" to "Sample\nA"))!!.translationRows)
+        // A delivered blank spacer cannot hide the remaining words. Do not
+        // confuse a missing label or orphan translation with a spacer.
+        assertEquals(AppleLyrics.Display("Sample B", null, true),
+            AppleLyrics.display(panel, (values - "$row.2") + ("$row.0" to "   ")))
+        assertNull(AppleLyrics.display(panel, values + ("$row.0" to "   ")))
+        assertNull(AppleLyrics.display(panel, values - "$row.0"))
+        assertNull(AppleLyrics.display(panel, mapOf("$row.0" to " ", "$next.0" to " ")))
     }
 
     @Test fun onlyOneEnabledLineInAnExpectedWrapperCanSupplyText() {
@@ -163,7 +174,7 @@ class AppleLyricsTest {
         val values = mapOf("$group.0.0.0" to "測", "$group.0.0.1" to "試", "$group.1.0" to " 123",
             "$group.0.1" to "ignore", "$group.2" to "Test 123", "0.1.4.1" to "Example")
         val panel = AppleLyrics.inspect(nodes, track)!!
-        assertEquals(AppleLyrics.Display("測試 123\nTest 123", "Example", true), AppleLyrics.display(panel, values))
+        assertEquals(AppleLyrics.Display("測試 123\nTest 123", "Example", true, listOf(1)), AppleLyrics.display(panel, values))
         assertNull(AppleLyrics.display(panel, values - "$group.0.0.1"))
         assertNull(AppleLyrics.display(panel, values + ("$group.1.0" to "a\u0000b")))
         assertNull(AppleLyrics.display(panel, values + ("$group.2" to "測".repeat(6001))))

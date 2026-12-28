@@ -46,6 +46,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     private var watchedAppleEpoch: String? = null
     private val appleSessionStart = AppleSessionStart()
     private val artwork = ArtworkRepository()
+    private val applePicture = ApplePlaybackPicture()
     private val queuePreviews = QueuePreviews(context, main)
     private val items = mutableMapOf<String, LinkedHashMap<String, MediaBrowser.MediaItem>>()
     private data class ItemProof(val parent: String, val page: Int, val fingerprint: String)
@@ -173,6 +174,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         lyricVersions.clear()
         lyricReads.observe(null)
         music.close()
+        applePicture.clear()
         queuePreviews.close()
         PACKAGES.forEach(nativePages::invalidate)
         outputVolume.close()
@@ -187,6 +189,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     /** Main-thread boundary; deliberately leaves media sessions and playback intact. */
     fun invalidateStorageLibrary() {
         if (closed) return
+        applePicture.clear()
         adjacent.clear()
         if (storageInvalidations < Long.MAX_VALUE) storageInvalidations++
         // Retire every source context before cancellation can run reentrant callbacks.
@@ -415,7 +418,10 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         put("canNext", supports(pkg, PlaybackState.ACTION_SKIP_TO_NEXT)); put("canPrevious", supports(pkg, PlaybackState.ACTION_SKIP_TO_PREVIOUS))
         put("canSeek", supports(pkg, PlaybackState.ACTION_SEEK_TO)); put("canReadQueue", callbackGuard.canReadQueue(pkg))
         put("continuousQueue", true)
-        if (queueImagesEnabled(pkg)) put("canReadQueueCovers", true)
+        if (queueImagesEnabled(pkg)) {
+            put("canReadQueueCovers", true)
+            if (usingUi(pkg) || nativeCoverAccess(pkg)) put("canReadLibraryQueueCovers", true)
+        }
         put("canPlayQueueItem", supports(pkg, PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM))
         val musicAvailable = pkg == PACKAGES.first() && music.available && storage.active
         if (sessionReady && music.available && storage.active) {
@@ -426,6 +432,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             put("canBrowseMusicFolder", musicAvailable)
             put("canReadMusicCovers", musicAvailable)
             put("canBrowseMangoCategories", nativeLibrary(pkg))
+            if (nativeCoverAccess(pkg)) put("canReadMangoCovers", true)
             put("canPlayMusicFile", musicAvailable && mangoUiLibrary?.ready == true && player != null)
         }
         val assisted = if (pkg == PACKAGES.first()) mangoUiLibrary else uiLibrary
@@ -552,7 +559,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             }
         } else null
         return StateSample(state(sample, metadata), observation?.position ?: sample?.position,
-            observation?.updatedAt ?: sample?.lastPositionUpdateTime)
+            observation?.updatedAt ?: sample?.lastPositionUpdateTime) { artwork.watchImage(it)?.key }
     }
 
     fun state(): JSONObject {
@@ -566,8 +573,18 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         val now = android.os.SystemClock.elapsedRealtime()
         val estimate = mangoEstimate(m, p, now)
         val progress = estimate ?: progress(p, duration, now)
-        val track = currentAppleTrack()
-        val artKey = artwork.remember(selected, m?.getBitmap("android.media.metadata.ART") ?: m?.getBitmap("android.media.metadata.ALBUM_ART") ?: m?.description?.iconBitmap)
+        // Bind a public artwork descriptor to the same metadata sample as
+        // the displayed song. A sleeping display can block panel access,
+        // but isn't needed for a permitted local image descriptor.
+        val track = appleMetadataTrack(p, m)
+        val direct = runCatching {
+            artwork.remember(selected, m?.getBitmap("android.media.metadata.ART")
+                ?: m?.getBitmap("android.media.metadata.ALBUM_ART") ?: m?.description?.iconBitmap)
+        }.getOrNull()
+        val icon = if (direct == null && track != null && queueImagesEnabled(selected))
+            m?.description?.iconUri else null
+        val artKey = if (icon != null && track != null) applePicture.select(track.key, icon.toString())
+            else { applePicture.clear(); direct }
         val volume = outputVolume.state()
         val caps = capabilities(selected, volume)
         val steps = if (selected == PACKAGES.first() && c != null && p != null && MangoAdjacent.eligible(p.state)) {
@@ -577,7 +594,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             null
         }
         return JSONObject().put("source", selected).put("sourceEpoch", epoch(selected)).put("artworkKey", artKey ?: JSONObject.NULL)
-            .put("lyricsKey", track?.key ?: JSONObject.NULL)
+            .put("lyricsKey", track?.takeIf { applePanelReady() }?.key ?: JSONObject.NULL)
             .apply {
                 val key = if (m != null && p != null) musicRequest(m, p)?.key else null
                 lyricVersions.observe(key)
@@ -621,6 +638,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         require(available(pkg)) { "MISSING_SOURCE" }
         if (selected != pkg) {
             watchedAppleEpoch = null
+            applePicture.clear()
             selected = pkg
             selectionGeneration++
             queuePreviews.invalidate()
@@ -634,15 +652,21 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         }
         changed()
     }
+    private fun applePanelReady() = usingUi(selected) &&
+        uiLibrary?.supportsAppleSections == true && uiLibrary.ready
+
     /** Bind panel navigation and temporary lyrics to the same live public session. */
     fun currentAppleTrack(): AppleLyrics.Track? {
+        if (!applePanelReady()) return null
+        val controller = controllers[selected] ?: return null
+        return appleMetadataTrack(controller.playbackState, controller.metadata)
+    }
+
+    private fun appleMetadataTrack(playback: PlaybackState?, metadata: android.media.MediaMetadata?): AppleLyrics.Track? {
         val pkg = selected
-        if (pkg != PACKAGES.last() || !available(pkg) || !usingUi(pkg) || accessError != null || closed ||
-            uiLibrary?.supportsAppleSections != true || !uiLibrary.ready) return null
-        val controller = controllers[pkg] ?: return null
-        val playback = controller.playbackState ?: return null
-        if (playback.state !in setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_PAUSED)) return null
-        val metadata = controller.metadata ?: return null
+        if (pkg != QueuePreviews.APPLE || !available(pkg) || accessError != null || closed ||
+            metadata == null || playback == null ||
+            playback.state !in setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_PAUSED)) return null
         return AppleLyrics.track(epoch(pkg), metadata.getString("android.media.metadata.TITLE").orEmpty(),
             metadata.getString("android.media.metadata.ARTIST").orEmpty(),
             metadata.getString("android.media.metadata.ALBUM").orEmpty(),
@@ -738,7 +762,9 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             if (!current()) done(null, "EXPIRED_ITEM")
             else if (text == null || issue != null) done(null, issue ?: "LYRICS_UNAVAILABLE")
             else done(JSONObject().put("key", key).put("text", text.text)
-                .put("credits", text.credit).put("excerpt", text.excerpt), null)
+                .put("credits", text.credit).put("excerpt", text.excerpt).apply {
+                    text.translationRows?.let { put("translationRows", JSONArray(it)) }
+                }, null)
         }
     }
     fun observedSources(): JSONArray = JSONArray().apply { controllers.forEach { (pkg, c) ->
@@ -758,8 +784,40 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             .put("extraKeys", JSONArray(description.extras?.keySet()?.sorted()?.take(50) ?: emptyList<String>()))
             .put("note", "Source-provided public description; no filesystem or private app storage read")
     }
-    fun getArtwork(key: String): JSONObject {
-        require(key == state().optString("artworkKey")) { "EXPIRED_ITEM" }
+    // Only after producing state for a live approved recipient. Ordinary
+    // state sampling and diagnostics never initiate this optional read.
+    fun requestPlaybackPicture(allowed: () -> Boolean) {
+        val ticket = applePicture.begin() ?: return
+        val pkg = QueuePreviews.APPLE
+        val player = controllers[pkg]
+        val uri = player?.metadata?.description?.iconUri
+        fun valid() = selected == pkg && player != null && controllers[pkg] === player &&
+            queueImagesEnabled(pkg) && allowed() &&
+            appleMetadataTrack(player.playbackState, player.metadata)?.key == ticket.track &&
+            player.metadata?.description?.iconUri == uri
+        if (uri == null || !ticket.matches(uri.toString()) || !valid()) {
+            applePicture.clear()
+            return
+        }
+        // Recheck the exact URI before an attempted read. The provider
+        // guard also checks the installed app, authority, path and query.
+        queuePreviews.request(pkg, listOf(uri), emptySet()) { tiles, _ ->
+            if (applePicture.complete(ticket, valid()) {
+                    tiles[0]?.let(artwork::rememberPreview)
+                }) changed()
+        }
+    }
+
+    fun getArtwork(key: String, watch: Boolean = false): JSONObject {
+        val current = state()
+        val imageKey = current.opt("artworkKey") as? String ?: error("EXPIRED_ITEM")
+        if (watch) {
+            require(current.opt("playbackState") in setOf(2, 3)) { "EXPIRED_ITEM" }
+            val tile = artwork.watchImage(imageKey) ?: error("EXPIRED_ITEM")
+            require(key == tile.key) { "EXPIRED_ITEM" }
+            return JSONObject().put("key", key).put("mime", "image/jpeg").put("base64", tile.jpeg)
+        }
+        require(key == imageKey) { "EXPIRED_ITEM" }
         val bytes = artwork.get(key) ?: error("EXPIRED_ITEM")
         return JSONObject().put("key", key).put("mime", "image/jpeg").put("base64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
     }
@@ -1330,6 +1388,10 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         val content = epoch(selected) + "\u0000" + queue.joinToString("\u0000") { "${it.queueId}:${it.description.mediaId}:${it.description.mediaUri}:${it.description.title}" }
         return java.security.MessageDigest.getInstance("SHA-256").digest(content.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
     }
+    private fun nativeCoverAccess(pkg: String) = pkg == QueuePreviews.MANGO && !closed &&
+        accessError == null && storage.active && music.available && nativeLibrary(pkg) &&
+        QueuePreviews.supported(pkg, apps[pkg])
+
     private fun queueImagesEnabled(pkg: String): Boolean {
         if (closed || accessError != null || !storage.active || !callbackGuard.canReadQueue(pkg) ||
             !QueuePreviews.supported(pkg, apps[pkg])) return false
@@ -1338,6 +1400,44 @@ class SourceRegistry(private val context: Context, private val listener: Compone
 
     fun queueState(args: JSONObject = JSONObject()) =
         queuePage(controllers[selected]?.queue ?: error("UNSUPPORTED_CAPABILITY"), args)
+
+    // Fill only gaps in a requested page, without opening any other screen.
+    // The queue may be unrelated to this view or change while a provider is
+    // busy. Discard the hint in either case. Preserve the original page.
+    private fun libraryHints(pkg: String, data: JSONObject, known: Set<String>,
+                             allowed: () -> Boolean, done: () -> Unit) {
+        val mango = pkg == QueuePreviews.MANGO
+        val window = LibraryArtwork.window(data, mango) ?: return done()
+        val player = controllers[pkg] ?: return done()
+        fun permitted() = allowed() && player === controllers[pkg] && queueImagesEnabled(pkg) &&
+            (if (mango) nativeCoverAccess(pkg) && mangoQueueEnabled() && mangoUiLibrary?.ready == true
+            else usingUi(pkg) && uiLibrary?.ready == true)
+        fun snapshot(): Pair<String, List<android.net.Uri?>>? = runCatching {
+            if (!permitted()) return null
+            val queue = player.queue ?: return null
+            val start = LibraryArtwork.align(window, queue.size) { index ->
+                val row = queue[index].description
+                LibraryArtwork.Credit(row.title?.toString() ?: "", row.subtitle?.toString() ?: "")
+            } ?: return null
+            val icons = window.credits.indices.map { i ->
+                if (i in window.missing) queue[start + i].description.iconUri else null
+            }
+            if (icons.all { it == null }) return null
+            val revision = if (mango) {
+                val selection = mangoQueue(queue)
+                if (!window.credits.indices.all { selection.playable(start + it) }) return null
+                selection.revision
+            } else queueRevision(queue)
+            revision to icons
+        }.getOrNull()
+        val before = snapshot() ?: return done()
+        queuePreviews.request(pkg, before.second, known) { tiles, _ ->
+            if (tiles.isNotEmpty() && before == snapshot()) {
+                MusicPreviews.attach(data, tiles, known, maxBytes = 24000, budget = 10500, queueHint = true)
+            }
+            done()
+        }
+    }
 
     /** Revalidate the whole queue after the provider read. A playback skip,
      * source change or expired permission cannot give the next row old art. */
@@ -1354,14 +1454,24 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         val start = page.getInt("offset")
         val end = start + page.getJSONArray("items").length()
         val icons = (start until end).map { queue[it].description.iconUri }
+        // Some sessions supply only a public embedded picture. The URI
+        // remains the preferred source when it exists.
+        fun bitmap(item: android.media.session.MediaSession.QueueItem) =
+            if (item.description.iconUri == null) item.description.iconBitmap?.takeUnless { it.isRecycled } else null
+        val bitmaps = (start until end).map { bitmap(queue[it]) }
+        val generations = bitmaps.map { it?.generationId }
         fun valid() = !closed && generation == selectionGeneration && selected == pkg &&
             currentEpoch == epoch(pkg) && player === controllers[pkg] && queueImagesEnabled(pkg)
         if (!authorized() || !valid()) return done(null, "STALE_LIBRARY")
-        queuePreviews.request(pkg, icons, known) { tiles, visited ->
+        queuePreviews.request(pkg, icons, known, bitmaps.takeIf { rows -> rows.any { it != null } }) { tiles, visited ->
+            var verified = tiles
             val fresh = runCatching {
                 if (!authorized() || !valid()) return@runCatching false
                 val current = player.queue ?: return@runCatching false
                 if (current.size != queue.size) return@runCatching false
+                if (generations.any { it != null }) verified = tiles.filterKeys { i ->
+                    generations[i] == null || bitmap(current[start + i])?.generationId == generations[i]
+                }
                 val freshRevision = if (pkg == QueuePreviews.MANGO) {
                     if (!mangoQueueEnabled()) return@runCatching false
                     mangoQueue(current).revision
@@ -1371,7 +1481,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             }.getOrDefault(false)
             if (!fresh) done(null, "STALE_LIBRARY")
             else {
-                QueuePages.decorate(page, tiles, known, visited)
+                QueuePages.decorate(page, verified, known, visited)
                 done(page, null)
             }
         }
@@ -1401,6 +1511,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
     }
     fun browseAuthorized(parent: String?, page: Int, expectedRevision: String?, stillAuthorized: () -> Boolean,
                          knownCovers: Set<String>? = null, gridReturn: Boolean = false, songQuery: String? = null,
+                         queueCovers: Boolean = false,
                          done: (JSONObject?, String?) -> Unit) {
         require(page in 0..10000) { "INVALID_ARGUMENT" }
         val pkg = selected; val revision = epoch(pkg)
@@ -1415,6 +1526,16 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         }
         val allowed = { invalid() == null }
         invalid()?.let { done(null, it); return }
+        val started = android.os.SystemClock.elapsedRealtime()
+        fun assistedPage(data: JSONObject?, error: String?) {
+            invalid()?.let { done(null, it); return }
+            if (!queueCovers || knownCovers == null || data == null || error != null || songQuery != null ||
+                android.os.SystemClock.elapsedRealtime() - started > 3200) return done(data, error)
+            libraryHints(pkg, data, knownCovers, allowed) {
+                val problem = invalid()
+                if (problem == null) done(data, null) else done(null, problem)
+            }
+        }
         if (songQuery != null && !usingUi(pkg)) return done(null, "UNSUPPORTED_CAPABILITY")
         if (pkg == PACKAGES.first() && (parent?.startsWith("music:") == true || (parent == null && music.available && storage.active))) {
             if (!storage.active || !music.available) return done(null, "MUSIC_FOLDER_UNAVAILABLE")
@@ -1438,7 +1559,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                 when {
                     restart -> done(null, "APPLE_SESSION_STARTED")
                     problem != null -> done(null, problem)
-                    else -> done(data, error)
+                    else -> assistedPage(data, error)
                 }
             }
             val opening = appleSessionStart.takeOpening(parent, page, expectedRevision, revision, generation,
@@ -1453,7 +1574,7 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         }
         if (pkg == PACKAGES[0] && parent?.startsWith("mango-ui:") == true) {
             val ui = mangoUiLibrary ?: return done(null, "UI_PERMISSION_REQUIRED")
-            ui.browse(if (parent == MANGO_UI_ROOT) null else parent, page, expectedRevision, allowed, done); return
+            ui.browse(if (parent == MANGO_UI_ROOT) null else parent, page, expectedRevision, allowed, ::assistedPage); return
         }
         val nativeRoot = pkg == PACKAGES[0] && parent == MANGO_NATIVE_ROOT
         require(nativeRoot || expectedRevision == null || expectedRevision == revision) { "STALE_LIBRARY" }
@@ -1486,6 +1607,32 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                 .put("nextPage", nextPage ?: JSONObject.NULL).put("items", result)
                 .put("cached", cached).put("cacheAgeMs", ageMs)
         }
+        // Never alter the 25-row native paging or the playback proof to fit
+        // artwork. Synthetic shortcuts precede the actual MediaBrowser rows.
+        fun completePage(value: JSONObject, rows: List<NativeBrowsePageCache.Row>,
+                         complete: (JSONObject?, String?) -> Unit) {
+            if (knownCovers == null || !nativeCoverAccess(pkg) || rows.isEmpty() ||
+                android.os.SystemClock.elapsedRealtime() - started > 4000) return complete(value, null)
+            val live = rows.map { items[pkg]?.get(it.id) ?: return complete(value, null) }
+            val shift = value.getJSONArray("items").length() - live.size
+            val icons = live.map { it.description.iconUri }
+            val bitmaps = live.map { it.description.iconBitmap }
+            queuePreviews.request(pkg, icons, knownCovers, bitmaps) { tiles, _ ->
+                invalid()?.let { complete(null, it); return@request }
+                if (!nativeCoverAccess(pkg) || browsers[pkg] !== browser || !browser.isConnected ||
+                    rows.indices.any { index ->
+                        val row = rows[index]
+                        val proof = proofs[pkg]?.get(row.id)
+                        proof?.parent != target || proof.page != page || proof.fingerprint != row.fingerprint ||
+                            items[pkg]?.get(row.id) !== live[index]
+                    }) {
+                    complete(null, "STALE_LIBRARY")
+                    return@request
+                }
+                MusicPreviews.attach(value, tiles.mapKeys { it.key + shift }, knownCovers, budget = 35000)
+                complete(value, null)
+            }
+        }
         val cached = nativePages.read(cacheKey, expectedRevision == revision && target != browser.root) { row ->
             val proof = proofs[pkg]?.get(row.id)
             proof?.parent == target && proof.page == page && proof.fingerprint == row.fingerprint &&
@@ -1493,7 +1640,8 @@ class SourceRegistry(private val context: Context, private val listener: Compone
         }
         if (cached != null) {
             invalid()?.let { done(null, it); return }
-            done(render(cached.rows, cached.nextPage, true, android.os.SystemClock.elapsedRealtime() - cached.observedAt), null)
+            completePage(render(cached.rows, cached.nextPage, true,
+                android.os.SystemClock.elapsedRealtime() - cached.observedAt), cached.rows, done)
             return
         }
         val options = Bundle().apply { putInt(MediaBrowser.EXTRA_PAGE, page); putInt(MediaBrowser.EXTRA_PAGE_SIZE, 25) }
@@ -1508,10 +1656,14 @@ class SourceRegistry(private val context: Context, private val listener: Compone
             request.finish(value, error)
         }
         cb = object : MediaBrowser.SubscriptionCallback() {
+            private var readingImages = false
             override fun onChildrenLoaded(parentId: String, children: MutableList<MediaBrowser.MediaItem>, opts: Bundle) = loaded(children)
             override fun onChildrenLoaded(parentId: String, children: MutableList<MediaBrowser.MediaItem>) = loaded(children)
             private fun loaded(children: List<MediaBrowser.MediaItem>) {
                 if (!request.check()) return
+                // The source republished this subscription before the read
+                // finished. Do not overwrite the proof for an in-flight page.
+                if (readingImages) { finish(null, "STALE_LIBRARY"); return }
                 if (children.size > 10000) { finish(null, "SOURCE_LIBRARY_LIMIT"); return }
                 // Legacy services may ignore paging options. Paginate their bounded result on DX340.
                 val visible = if (children.size > 25) children.drop(page * 25).take(25) else children
@@ -1536,7 +1688,8 @@ class SourceRegistry(private val context: Context, private val listener: Compone
                 }
                 val nextPage = if ((children.size > 25 && (page + 1) * 25 < children.size) || children.size == 25) page + 1 else null
                 nativePages.remember(cacheKey, rows, nextPage)
-                finish(render(rows, nextPage, false), null)
+                readingImages = true
+                completePage(render(rows, nextPage, false), rows, ::finish)
             }
             override fun onError(parentId: String) = finish(null, "BROWSE_DENIED")
             override fun onError(parentId: String, options: Bundle) = finish(null, "BROWSE_DENIED")

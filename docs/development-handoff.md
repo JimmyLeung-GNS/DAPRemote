@@ -1,5 +1,7 @@
 # Development handoff
 
+**28 December 2026 · 22:37 HKT · Windows handoff.** Continue on the owner's Windows PC from the [installed builds and checklist](test-results/2026-12-28-cover-recovery.md). Inspect local changes before fetching. Personal installs are complete for iPhone 26, Watch 14 and Companion `1450b442`. Start with offline artwork on identical queues, then a matching timed Apple Music lyric file and Traditional Chinese. Keep earlier results, including the unconfirmed long recording, separate. Review [Windows setup](windows-continuation.md) and [the verified lyric transfer](test-results/2026-12-28-lyric-transfer.md). No store upload, volume testing, automatic Apple Music panel reads or online lyric searches.
+
 **28 December 2026 · 17:01 HKT.** Continue on the Mac with the [new checkpoint checklist](test-results/2026-12-28-mac-handoff.md). Check actual versions and signed builds before iPhone and LyricsLive 25 or Watch and launcher 13. Keep the verified 2,081 files and installed Android apps. No Mac or Apple device result is implied by the Windows handoff.
 
 **28 December 2026 · 16:06 HKT.** Read the [verified transfer and phone checks](test-results/2026-12-28-lyric-transfer.md) before the earlier comparison. Preserve all 2,081 lyrics now in internal Music. Resume the remaining 554 row checks only after the hardware is available. Do not repeat the copy or transfer review candidates.

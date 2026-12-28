@@ -100,6 +100,6 @@ object MangoPlaylistUiModel {
             }
         }
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
-        return ParsedMangoUi(title, CONTEXT, indexed.map { it.second }, if (detail) back.path else null, if (detail) back.path else null, scroll, hash, list.takeIf { it.backward }?.path)
+        return ParsedMangoUi(title, CONTEXT, indexed.map { it.second }, if (detail) back.path else null, if (detail) back.path else null, scroll, hash, list.takeIf { it.backward }?.path, playlistSize = total)
     }
 }

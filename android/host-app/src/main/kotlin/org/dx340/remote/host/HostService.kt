@@ -443,9 +443,19 @@ class HostService : Service() {
             if (device == null || !authorized(device, lease)) {
                 dropController(lease.controller)
                 if (device != null) ble.disconnect(device)
-            } else updates[lease]?.push(sample)?.let { state ->
-                reply(device, JSONObject(), "STATE_CHANGED", state, lease)
+            } else updates[lease]?.let { delivery ->
+                delivery.push(sample)?.let { state ->
+                    reply(device, JSONObject(), "STATE_CHANGED", state, lease)
+                }
+                requestPlaybackPicture(lease, delivery)
             }
+        }
+    }
+
+    private fun requestPlaybackPicture(lease: AuthorizationSession.Lease, delivery: StateChanges) {
+        if (delivery.acceptsArtwork) sources.requestPlaybackPicture {
+            updates[lease] === delivery && delivery.acceptsArtwork &&
+                ble.controller(lease.controller)?.let { authorized(it, lease) } == true
         }
     }
 
@@ -462,14 +472,18 @@ class HostService : Service() {
             val args = request.optJSONObject("args")
             StateChanges(watchUpdates = args?.opt("watchUpdates") == true,
                 watchLyrics = args?.opt("watchLyrics") == true,
+                watchArtwork = args?.opt("watchArtwork") == true,
                 musicLyricsZlib = args?.opt(MusicLyricCompression.CAPABILITY) == true)
         }
         val timer = request.optJSONObject("args")?.opt("mangoTime") as? Boolean
         if (timer != null) mangoTimer.set(lease, timer)
-        return JSONObject().put("authorized", true).put("state", delivery.full(sources.observeState()))
+        val state = delivery.full(sources.observeState())
+        requestPlaybackPicture(lease, delivery)
+        return JSONObject().put("authorized", true).put("state", state)
             .put("requestSeries", ordered.series).put("requestCursor", ordered.cursor.toString())
             .apply {
                 if (timer != null) put("mangoTime", true)
+                if (delivery.watchArtwork) put("watchArtwork", true)
                 if (delivery.watchUpdates) put("watchUpdates", true)
                 else put("sources", sources.sources(includeProbe = false))
             }
@@ -628,6 +642,7 @@ class HostService : Service() {
                     val changed = sources.refreshApps()
                     if (!changed) sources.refresh()
                     val response = delivery.read(sources.observeState(), args.opt("watchRevision") as? String)
+                    requestPlaybackPicture(requestLease, delivery)
                     if (op == "GET_STATE") {
                         val visible = args.opt("mangoTime") as? Boolean
                         if (visible != null) {
@@ -696,7 +711,7 @@ class HostService : Service() {
                                 page, args.isNull("parent") && args.isNull("revision"))) { "INVALID_ARGUMENT" }
                             sources.browseAuthorized(parent, page, if (args.isNull("revision")) null else args.optString("revision"),
                                 { authorized(device, requestLease) },
-                                covers, gridReturn, songQuery) { data, error ->
+                                covers, gridReturn, songQuery, queueCovers = args.opt("queueCovers") == true) { data, error ->
                                 val payload = data ?: JSONObject().put("code", error)
                                 if (error == "APPLE_SESSION_STARTED") {
                                     // A one-reply hint for a new section request. Never put
@@ -737,7 +752,7 @@ class HostService : Service() {
                                 ledger.finish(id, encodeReply(request, "ERROR", JSONObject().put("code", "EXPIRED_ITEM")))
                             }
                         }
-                        "GET_ARTWORK" -> result(sources.getArtwork(args.getString("key")))
+                        "GET_ARTWORK" -> result(sources.getArtwork(args.getString("key"), delivery.watchArtwork))
                         "PLAY_ITEM" -> {
                             respond("ACCEPTED")
                             val payload = JSONObject().put("outcome", "dispatched")

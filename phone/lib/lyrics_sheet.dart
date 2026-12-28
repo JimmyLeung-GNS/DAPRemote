@@ -213,8 +213,13 @@ class _LyricsPageState extends State<_LyricsPage> {
 
   SavedLyrics? _saved;
   LyricDocument? _apple;
+  // An automatic second line is a display aid. It must not turn a
+  // confirmed offline copy into a manual edit or prevent a fresh read
+  // when the app returns to the foreground.
+  LyricDocument? _automaticTranslation;
   LyricDocument? _translated;
-  LyricDocument? get doc => _translated ?? _chosen?.document ?? _apple;
+  LyricDocument? get doc =>
+      _translated ?? _automaticTranslation ?? _chosen?.document ?? _apple;
   Json? _received;
   bool _translation = true;
   bool _volumeOpen = false;
@@ -238,10 +243,13 @@ class _LyricsPageState extends State<_LyricsPage> {
   bool _offlineCheckPending = false;
   bool _followingOffline = false;
   Object? _translationRequest;
+  LyricDocument? _automaticAttempt;
+  bool _translatingAutomatically = false;
   void _cancelTranslation() {
     if (_translationRequest == null) return;
     _translationRequest = null;
-    _busy = false;
+    if (!_translatingAutomatically) _busy = false;
+    _translatingAutomatically = false;
     unawaited(
       r.bridge.call('cancelTranslation').then<void>((_) {}, onError: (_) {}),
     );
@@ -551,6 +559,7 @@ class _LyricsPageState extends State<_LyricsPage> {
       _saved = _chosen = _musicChoice = _editionPreview = null;
       _phonePreview = _beforePreview = null;
       _comparison = null;
+      _automaticAttempt = _automaticTranslation = null;
       _translated = _apple = null;
       _watchNotice = '';
       _notice = '';
@@ -572,7 +581,9 @@ class _LyricsPageState extends State<_LyricsPage> {
       _chosen ??= local;
     }
     final text = textValue(reply?['text']);
-    if (text.isNotEmpty) _apple = LyricDocument.parse(text, allowTiming: false);
+    if (text.isNotEmpty) {
+      _apple = LyricDocument.applePanel(text, reply?['translationRows']);
+    }
   }
 
   void _changed() {
@@ -603,7 +614,10 @@ class _LyricsPageState extends State<_LyricsPage> {
 
   void _open(_Panel panel) {
     if (!current) return;
-    if (panel != _Panel.options) _cancelTranslation();
+    if (panel != _Panel.options &&
+        !(panel == _Panel.reader && _translatingAutomatically)) {
+      _cancelTranslation();
+    }
     if (_busy && panel != _Panel.reader && panel != _Panel.paste) return;
     FocusScope.of(context).unfocus();
     setState(() {
@@ -617,12 +631,14 @@ class _LyricsPageState extends State<_LyricsPage> {
 
   void _select(SavedLyrics value, {int? offset}) {
     if (!current) return;
+    _cancelTranslation();
     FocusScope.of(context).unfocus();
     setState(() {
       _panel = _Panel.reader;
       _notice = '';
       _watchNotice = '';
       _chosen = value;
+      _automaticAttempt = _automaticTranslation = null;
       _translated = null;
       _translation = true;
       _offset = offset ?? value.offsetMs;
@@ -751,39 +767,94 @@ class _LyricsPageState extends State<_LyricsPage> {
     });
   }
 
-  Future<void> _translate(String language) async {
-    if (_busy || !current || _chosen == null) return;
-    final source = _chosen!.document;
-    final request = _translationRequest = Object();
-    setState(() {
-      _busy = true;
-      _notice = 'Translating on iPhone…';
+  // This only consumes words already in this foreground reader. It never
+  // calls GET_LYRICS, opens Apple Music, or delays the first timed line.
+  void _translateCurrentSong() {
+    final source = _chosen?.document ?? _apple;
+    if (source == null ||
+        !widget.ios ||
+        !r.autoTranslateAppleLyrics ||
+        !_routeCurrent ||
+        _panel != _Panel.reader ||
+        _busy ||
+        live ||
+        _translationRequest != null ||
+        _translated != null ||
+        _automaticTranslation != null ||
+        identical(source, _automaticAttempt) ||
+        !source.lines.any((l) => l.text.isNotEmpty && l.translation.isEmpty)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !current ||
+          !_routeCurrent ||
+          !r.autoTranslateAppleLyrics ||
+          _panel != _Panel.reader ||
+          _busy ||
+          live ||
+          _translationRequest != null ||
+          identical(source, _automaticAttempt) ||
+          !identical(source, _chosen?.document ?? _apple)) {
+        return;
+      }
+      _automaticAttempt = source;
+      unawaited(_translate('zh-Hant', automatic: true));
     });
+  }
+
+  Future<void> _translate(String language, {bool automatic = false}) async {
+    final source = _chosen?.document ?? (automatic ? _apple : null);
+    if (_busy || !current || source == null) return;
+    _cancelTranslation();
+    final request = _translationRequest = Object();
+    _translatingAutomatically = automatic;
+    if (!automatic) {
+      setState(() {
+        _busy = true;
+        _notice = 'Translating on iPhone…';
+      });
+    }
     try {
       final result = await r.bridge
           .call('translateLyrics', {
             'target': language,
-            'lines': source.lines.map((l) => l.text).toList(),
+            'lines': [
+              for (final line in source.lines)
+                automatic && line.translation.isNotEmpty ? '' : line.text,
+            ],
           })
           .timeout(const Duration(seconds: 45));
       if (!mounted ||
           !current ||
           _translationRequest != request ||
-          source != _chosen?.document) {
+          source != (_chosen?.document ?? _apple) ||
+          (automatic &&
+              (!r.autoTranslateAppleLyrics ||
+                  !_routeCurrent ||
+                  live ||
+                  _panel != _Panel.reader && _panel != _Panel.options))) {
         return;
       }
-      final translated = result is List ? source.translated(result) : null;
+      final translated = result is List
+          ? source.translated(result, fillGaps: automatic)
+          : null;
       if (translated == null) throw const FormatException();
       setState(() {
-        _translated = translated;
-        _translation = true;
-        _panel = _Panel.reader;
-        _notice = '';
+        if (automatic) {
+          _automaticTranslation = translated;
+        } else {
+          _automaticTranslation = null;
+          _translated = translated;
+          _translation = true;
+          _panel = _Panel.reader;
+          _notice = '';
+        }
       });
     } catch (_) {
       if (_translationRequest != request) return;
       _cancelTranslation();
-      if (mounted && current) {
+      if (mounted && current && !automatic) {
         setState(
           () => _notice =
               'On iOS 26 or later, download both languages in Apple Translate first. Some language pairs are unavailable.',
@@ -791,10 +862,9 @@ class _LyricsPageState extends State<_LyricsPage> {
       }
     } finally {
       if (mounted && current && _translationRequest == request) {
-        setState(() {
-          _translationRequest = null;
-          _busy = false;
-        });
+        _translationRequest = null;
+        _translatingAutomatically = false;
+        if (!automatic) setState(() => _busy = false);
       }
     }
   }
@@ -923,7 +993,7 @@ class _LyricsPageState extends State<_LyricsPage> {
     r.busy || r.libraryLoading
         ? null
         : () => widget.reopen(widget.track, panelOnly: true),
-    hint: 'Shows visible lines only. This can wake the player.',
+    hint: 'Shows the visible lines without timing. This can wake the player.',
   );
 
   void _refresh() {
@@ -956,7 +1026,7 @@ class _LyricsPageState extends State<_LyricsPage> {
     'INVALID_LYRICS' =>
       'The file didn’t arrive intact. Try again to read it from Music.',
     'PHONE_ONLY' when r.panelLyricsKey.isNotEmpty =>
-      'Add a full LRC or text file and save it on this phone. Reading it offline keeps the player asleep.',
+      'Read the lines on the DX340, or add a timed LRC for this recording to follow the song.',
     'PHONE_ONLY' when r.musicLyrics =>
       'Play a song from Music with a matching .lrc file beside it, or add a copy from this phone.',
     'PHONE_ONLY' =>
@@ -975,6 +1045,10 @@ class _LyricsPageState extends State<_LyricsPage> {
     'SOURCE_TIMEOUT' => 'The player didn’t finish in time. Try Lyrics again.',
     'UI_FOREGROUND_REQUIRED' || 'UI_ACTION_INTERRUPTED' =>
       'Apple Music couldn’t open its lyrics panel. Check the player for a prompt.',
+    'LYRICS_UNAVAILABLE' when _received?['fromPanel'] != true && _canAskPanel =>
+      r.canChooseMusicLyrics
+          ? 'Read the visible lines on the DX340. Use Find in Music to check other recordings for timed lyrics.'
+          : 'Read the visible lines on the DX340, or add a timed LRC for this recording.',
     'LYRICS_UNAVAILABLE'
         when _received?['fromPanel'] != true && r.canChooseMusicLyrics =>
       'No exact match in Music. Use Find in Music to check other recordings or add a timed .lrc file.',
@@ -1325,7 +1399,7 @@ class _LyricsPageState extends State<_LyricsPage> {
           if (_canRefresh && (_apple != null || r.musicLyricsKey.isNotEmpty))
             _row(
               CupertinoIcons.refresh,
-              doc == null ? 'Try again' : 'Refresh player lyrics',
+              doc == null ? _retryLabel : 'Refresh player lyrics',
               _canRefresh ? _refresh : null,
             ),
           _row(
@@ -1360,6 +1434,7 @@ class _LyricsPageState extends State<_LyricsPage> {
                   ? null
                   : () => setState(() {
                       _chosen = null;
+                      _automaticAttempt = _automaticTranslation = null;
                       _translated = null;
                       _offset = 0;
                       _panel = _Panel.reader;
@@ -1377,6 +1452,10 @@ class _LyricsPageState extends State<_LyricsPage> {
       ],
     );
   }
+
+  String get _retryLabel => _received?['fromPanel'] == true
+      ? 'Check Music folder again'
+      : 'Try again';
 
   Widget _reader(bool short) {
     final words = doc;
@@ -1445,6 +1524,7 @@ class _LyricsPageState extends State<_LyricsPage> {
               'Stop Live Lyrics',
               r.stopLiveLyrics,
             ),
+          if (_canAskPanel) _panelAction(),
           if (r.canSearchCollection && !live) _collectionButton(),
           if (r.canChooseMusicLyrics && !live && !r.fetchingLyrics)
             _musicVersionsButton(),
@@ -1466,11 +1546,10 @@ class _LyricsPageState extends State<_LyricsPage> {
             if (_notice.isNotEmpty)
               Semantics(liveRegion: true, child: Text(_notice)),
           ],
-          if (_canAskPanel) _panelAction(),
           if (_canRefresh && r.musicLyricsKey.isNotEmpty)
             _row(
               CupertinoIcons.refresh,
-              'Try again',
+              _retryLabel,
               _refresh,
               hint: 'Check Music again without waking the player.',
             ),
@@ -1487,6 +1566,7 @@ class _LyricsPageState extends State<_LyricsPage> {
         ],
       );
     }
+    _translateCurrentSong();
     final caption = own
         ? [
             identical(_chosen, _phonePreview) && !stored
@@ -1506,8 +1586,8 @@ class _LyricsPageState extends State<_LyricsPage> {
             _timingLabel(words),
           ].join(' · ')
         : _received?['excerpt'] == true
-        ? 'Visible lines on the player'
-        : 'Apple Music · Plain text';
+        ? 'Apple Music · Visible lines · No timing'
+        : 'Apple Music · Plain text · No timing';
     return LyricReader(
       remote: r,
       allowSeek: own && !_busy && !_volumeOpen,

@@ -17,6 +17,7 @@ class MangoPlaylistUiModelTest {
     @Test fun observedEmptyAndNamedPlaylistListExcludeCreationAndFooter() {
         assertTrue(MangoPlaylistUiModel.parse(fixture("empty")).rows.isEmpty())
         val parsed = MangoPlaylistUiModel.parse(fixture("list"))
+        assertNull(parsed.playlistSize)
         assertEquals(listOf("DX340 Remote verification"), parsed.rows.map { it.title })
         assertTrue(parsed.rows.single().browsable); assertFalse(parsed.rows.single().playable)
         assertNull(parsed.back); assertNull(parsed.root)
@@ -24,6 +25,7 @@ class MangoPlaylistUiModelTest {
     }
     @Test fun observedDetailOffersOnlyTwoWholeTrackRows() {
         val nodes = fixture("detail"); val parsed = MangoPlaylistUiModel.parse(nodes)
+        assertEquals(2, parsed.playlistSize)
         assertEquals("DX340 Remote verification", parsed.title)
         assertEquals(listOf("白日夢", "風のたより"), parsed.rows.map { it.title })
         assertEquals(listOf("tayori", "tayori"), parsed.rows.map { it.subtitle })

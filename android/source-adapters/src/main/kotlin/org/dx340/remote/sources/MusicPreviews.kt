@@ -8,8 +8,8 @@ import java.security.MessageDigest
 import java.util.Base64
 
 /** Runs on MusicDirectory. Only small generated thumbnails survive a request.
- * A folder tile represents its first playable recording or, on M4A-only
- * releases, the first readable M4A. Never look into another folder.
+ * A folder tile represents an illustrated recording in that folder.
+ * A blank first track should not hide an otherwise illustrated album.
  * Each song uses its own metadata, including on multi-artist compilations. */
 internal class MusicPreviews {
     data class Tile(val key: String, val jpeg: String)
@@ -41,22 +41,20 @@ internal class MusicPreviews {
                     if (folder.isEmpty() || folder.size >= MusicCatalog.MAX_DEPTH) continue
                     folder + row.name
                 } else folder
-                val entry = if (row.directory) {
-                    val tracks = children(path).rows
-                    tracks.firstOrNull { it.playable } ?: tracks.firstOrNull { it.hasPreviewFormat }
-                } else row.takeIf { it.hasPreviewFormat }
-                if (entry == null) continue
-                if (expired()) break
-                val key = path to entry
-                val cached = files[key]
-                if (cached != null) {
-                    tiles[i] = cached
-                    continue
+                val candidates = if (row.directory) folderCandidates(children(path).rows)
+                    else listOfNotNull(row.takeIf { it.hasPreviewFormat })
+                for (entry in candidates) {
+                    if (expired()) break
+                    val key = path to entry
+                    val tile = files[key] ?: try {
+                        read(path, entry)?.let { picture(it) }?.also { files[key] = it }
+                    } catch (e: SecurityException) { throw e }
+                    catch (_: Exception) { null }
+                    if (tile != null) {
+                        tiles[i] = tile
+                        break
+                    }
                 }
-                val bytes = read(path, entry) ?: continue
-                val tile = picture(bytes) ?: continue
-                files[key] = tile
-                tiles[i] = tile
             } catch (e: SecurityException) {
                 throw e
             } catch (_: Exception) {
@@ -83,7 +81,16 @@ internal class MusicPreviews {
         while (long / options.inSampleSize.coerceAtLeast(1) > 192)
             options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+        return try { picture(bitmap) } finally { bitmap.recycle() }
+    }
+
+    // MediaBrowser can supply an icon directly. Its bitmap belongs to the
+    // source, even when a square crop returns the original bitmap.
+    fun picture(bitmap: Bitmap): Tile? {
+        if (bitmap.isRecycled) return null
         val side = minOf(bitmap.width, bitmap.height)
+        val long = maxOf(bitmap.width, bitmap.height)
+        if (long !in 16..2048 || side * 3 < long) return null
         val square = Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
         try {
             for ((pixels, quality) in listOf(56 to 64, 40 to 50, 28 to 35)) {
@@ -101,30 +108,38 @@ internal class MusicPreviews {
             }
         } finally {
             if (square !== bitmap) square.recycle()
-            bitmap.recycle()
         }
         return null
     }
 
     companion object {
+        // Keep the existing per-page deadline. Never descend into siblings
+        // or use a folder's representative as another song's own picture.
+        fun folderCandidates(rows: List<MusicCatalog.Entry>): List<MusicCatalog.Entry> =
+            (rows.asSequence().filter { it.playable } +
+                rows.asSequence().filter { !it.playable && it.hasPreviewFormat }).take(4).toList()
+
         private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it.toInt() and 255) }
 
         /** One payload per distinct cover. Never send a bare reference for an
          * unsent, unknown image. Leave space for the enclosing BLE message. */
-        fun attach(result: JSONObject, tiles: Map<Int, Tile>, known: Set<String>, maxBytes: Int = 51000) {
+        fun attach(result: JSONObject, tiles: Map<Int, Tile>, known: Set<String>, maxBytes: Int = 51000,
+                   budget: Int = 13500, queueHint: Boolean = false) {
             if (tiles.isEmpty()) return
             val rows = result.getJSONArray("items")
             val sent = mutableSetOf<String>()
-            var remaining = minOf(13500, maxBytes - result.toString().toByteArray().size)
+            var remaining = minOf(budget, maxBytes - result.toString().toByteArray().size)
             for ((index, image) in tiles) {
+                val row = rows.getJSONObject(index)
+                if (queueHint && (row.has("thumbKey") || row.has("thumb"))) continue
                 val send = image.key.take(16) !in known && image.key !in sent
-                val cost = 110 + if (send) image.jpeg.length + image.jpeg.count { it == '/' } else 0
+                val cost = (if (queueHint) 130 else 110) + if (send) image.jpeg.length + image.jpeg.count { it == '/' } else 0
                 if (cost > remaining) continue
                 remaining -= cost
-                val row = rows.getJSONObject(index).put("thumbKey", image.key)
+                row.put(if (queueHint) "queueThumbKey" else "thumbKey", image.key)
                 if (send) {
-                    row.put("thumb", image.jpeg)
+                    row.put(if (queueHint) "queueThumb" else "thumb", image.jpeg)
                     sent.add(image.key)
                 }
             }

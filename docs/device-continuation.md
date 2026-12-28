@@ -1,5 +1,7 @@
 # Continue on the next Windows PC
 
+**28 December 2026 · 22:37 HKT · Windows handoff.** Start with the [installed builds and checklist](test-results/2026-12-28-cover-recovery.md) and the [earlier test record](test-results/2026-12-28-apple-devices.md). Keep Companion `1450b442`, iPhone 26 and Watch 14 in place. The last Pixel check was on 25. Confirm the actual target and signer before future updates. Preserve all 2,081 lyric files and approvals. The 600 additions have already been copied.
+
 **25 December 2026 · 22:56 HKT.** The owner confirmed Windows as the destination. Follow the [current device inventory and focused PowerShell checks](test-results/2026-12-25-windows-resume.md). Preserve the already installed Companion `12f78fc3…` and every existing approval. Previous PC paths are historical. Do not repeat volume tests.
 
 **24 December 2026, 20:34 HKT.** Start with [the latest handoff](development-handoff.md) and [shared control results](test-results/2026-12-24-watch-pairing.md). The DX340 was upgraded in place to Companion `bba400f2…`. The approved iPhone and Series 8 can stay connected together. Keep all approvals. The earlier Windows packages below predate this update.

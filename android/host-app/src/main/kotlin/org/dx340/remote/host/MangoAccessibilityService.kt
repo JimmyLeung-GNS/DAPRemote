@@ -243,6 +243,12 @@ class MangoAccessibilityService : AccessibilityService() {
         val collection = continued?.collection ?: UUID.randomUUID().toString()
         last = Frame(revision, current.window, parsed, actions, page, collection)
         return JSONObject().put("uiAssisted", true).put("title", parsed.title).put("revision", revision).put("page", page)
+            .apply {
+                if (storage == MangoPlaylistUiModel.CONTEXT) {
+                    put("mangoPlaylist", true)
+                    parsed.playlistSize?.let { put("mangoPlaylistSize", it) }
+                }
+            }
             .put("continuous", true).put("collectionId", collection).put("previousId", previous ?: JSONObject.NULL)
             .put("parent", scrollId ?: if (storage == MangoPlaylistUiModel.CONTEXT) SourceRegistry.MANGO_PLAYLIST_UI_ROOT else SourceRegistry.MANGO_UI_ROOT)
             .put("backId", if (storage == MangoPlaylistUiModel.CONTEXT && parsed.back == null) SourceRegistry.MANGO_NATIVE_ROOT else backId)

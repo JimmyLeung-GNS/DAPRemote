@@ -5,6 +5,52 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StateChangesTest {
+    @Test fun watchPreviewIsNegotiatedPerLinkAndInvalidatesOnlyItsOwnRevision() {
+        var renders = 0
+        val original = "a".repeat(64)
+        val tile = "b".repeat(64)
+        val clock = "c".repeat(64)
+        fun song(image: String? = original, preview: String? = tile, playback: Int = 3) =
+            StateSample(JSONObject().put("source", "com.ibasso.music").put("playbackState", playback)
+                .put("playing", playback == 3).put("position", 2300L).put("lyricsClockKey", clock)
+                .put("artworkKey", image).put("lyricsKey", "panel").put("items", "never"), 2300L, 22L) {
+                assertEquals(original, it)
+                renders++
+                preview
+            }
+        val current = song()
+        val phone = StateChanges(watchArtwork = true)
+        val old = StateChanges(watchUpdates = true, watchLyrics = true)
+        val watch = StateChanges(watchUpdates = true, watchLyrics = true, watchArtwork = true)
+        assertFalse(phone.watchArtwork)
+        assertEquals(original, phone.full(current).getString("artworkKey"))
+        assertFalse(old.full(current).has("artworkKey"))
+        assertEquals(0, renders)
+        val first = watch.full(current)
+        assertEquals(tile, first.getString("artworkKey"))
+        assertEquals(clock, first.getString("lyricsClockKey"))
+        assertFalse(first.has("items") || first.has("lyricsKey"))
+        val stamp = first.getString("watchRevision")
+        assertFalse(watch.read(current, stamp).has("state"))
+        val noLyrics = StateChanges(watchUpdates = true, watchArtwork = true).full(current)
+        assertFalse(noLyrics.has("lyricsClockKey"))
+        assertEquals(tile, noLyrics.getString("artworkKey"))
+        assertEquals(1, renders)
+        assertFalse(old.full(current).has("artworkKey"))
+        assertEquals(original, current.state.getString("artworkKey"))
+        val changed = song(preview = "d".repeat(64))
+        assertNull(old.push(changed))
+        assertNotEquals(stamp, watch.push(changed)!!.getString("watchRevision"))
+        val missing = song(image = null)
+        assertFalse(watch.push(missing)!!.has("artworkKey"))
+        watch.dim()
+        assertNull(watch.push(song()))
+        val paused = watch.read(song(playback = 2), stamp).getJSONObject("state")
+        assertEquals(tile, paused.getString("artworkKey"))
+        for (bad in listOf(song(image = "invalid"), song(preview = "bad"), song(preview = null), song(playback = 1)))
+            assertFalse(watch.full(bad).has("artworkKey"))
+    }
+
     @Test fun onlyMatchingPlayingMangoWithClockSupportCanOfferAnEstimateToWatch() {
         val clock = "a".repeat(64)
         fun view(key: String = clock, source: String = "com.ibasso.music",

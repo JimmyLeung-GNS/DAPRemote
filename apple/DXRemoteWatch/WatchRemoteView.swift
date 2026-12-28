@@ -172,7 +172,9 @@ private struct ConnectionView: View {
                 if saved {
                     if !connection.title.isEmpty {
                         Text("Last known track").font(.caption2).foregroundStyle(.secondary)
-                        TrackLabel(title: connection.title, artist: connection.artist)
+                        TrackLabel(title: connection.title, artist: connection.artist,
+                                   cover: connection.lastTrackArtwork)
+                            .equatable()
                     }
                     Button("Find a player") { connection.searchPlayers() }
                 } else {

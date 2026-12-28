@@ -283,6 +283,48 @@ void main() {
       expect(LyricDocument.decode(rows), isNull);
     }
   });
+  test(
+    'Apple panel rows are paired by proof only and can never become timed',
+    () {
+      const text = '[00:01]Sample\n測試\nLast\n最後';
+      final doc = LyricDocument.applePanel(text, [1, 3])!;
+      expect(doc.timed, isFalse);
+      expect(doc.lines.map((line) => line.text), ['[00:01]Sample', 'Last']);
+      expect(doc.lines.map((line) => line.translation), ['測試', '最後']);
+      for (final indexes in [
+        null,
+        [],
+        [0],
+        [1, 2],
+        [1, 1],
+        [3, 1],
+        [4],
+        ['1'],
+      ]) {
+        final plain = LyricDocument.applePanel(text, indexes)!;
+        expect(plain.bilingual || plain.timed, isFalse);
+        expect(plain.lines, hasLength(4));
+      }
+      final part = LyricDocument.applePanel(text, [1])!;
+      final filled = part.translated(['', '末段', ''], fillGaps: true)!;
+      expect(filled.lines.first.translation, '測試');
+      expect(filled.sameOriginal(part), isTrue);
+      expect(filled.sameOriginal(doc), isFalse);
+    },
+  );
+
+  test(
+    'an Apple panel paragraph can wrap without losing combined characters',
+    () {
+      final text = '${'A' * 767}🧑‍🎨尾段';
+      final words = LyricDocument.applePanel(text, [])!;
+      expect(words.lines.map((l) => l.text).join(), text);
+      expect(words.lines.last.text, '🧑‍🎨尾段');
+      expect(LyricDocument.applePanel('字' * 6001, []), isNull);
+      expect(LyricDocument.applePanel('bad\u0000text', []), isNull);
+    },
+  );
+
   test('translation keeps timestamps and rests without shifting text', () {
     final doc = LyricDocument.parse('[00:01]Hi\n[00:02]\n[00:03]Hello')!;
     final aligned = doc.translated(['嗨', 'ignored', '哈囉'])!;

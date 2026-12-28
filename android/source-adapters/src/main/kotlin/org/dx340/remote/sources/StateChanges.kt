@@ -6,7 +6,8 @@ import java.util.UUID
 
 /** One observation shared across the recipients of a source change. */
 class StateSample internal constructor(
-    val state: JSONObject, private val position: Long?, private val updatedAt: Long?
+    val state: JSONObject, private val position: Long?, private val updatedAt: Long?,
+    private val thumbnail: ((String) -> String?)? = null
 ) {
     internal data class Key(val fields: String, val position: Long?, val updatedAt: Long?)
 
@@ -18,8 +19,8 @@ class StateSample internal constructor(
         }
     }.toString(), position, updatedAt)
 
-    // Browsing, panel lyrics and covers can change as accessibility reconnects.
-    // Neither Watch profile should receive those fields or wake for them.
+    // Browsing and panel lyrics can change as accessibility reconnects.
+    // Watch profiles should never receive those fields or wake for them.
     // Restrict both comparison and outgoing state to the same exact fields.
     internal val watch by lazy(LazyThreadSafetyMode.NONE) {
         val compact = JSONObject(state, WATCH_FIELDS)
@@ -59,6 +60,21 @@ class StateSample internal constructor(
         }
     }
 
+    // Resolve once per observation, and only on a link requesting artwork.
+    // The compact revision covers the thumbnail, never the phone-size image.
+    private val watchKey by lazy(LazyThreadSafetyMode.NONE) {
+        if (state.opt("playbackState") !in setOf(2, 3)) null
+        else handle("artworkKey")?.let { thumbnail?.invoke(it) }?.takeIf(MUSIC_KEY::matches)
+    }
+
+    internal fun compact(lyrics: Boolean, artwork: Boolean): StateSample {
+        val base = if (lyrics) watchWithLyrics else watch
+        if (!artwork) return base
+        val key = watchKey ?: return base
+        val copy = JSONObject(base.state, base.state.keys().asSequence().toList().toTypedArray())
+        return StateSample(copy.put("artworkKey", key), position, updatedAt)
+    }
+
     private companion object {
         val MUSIC_KEY = Regex("[a-f0-9]{64}")
         val WATCH_FIELDS = arrayOf("source", "sourceEpoch", "title", "artist", "album",
@@ -74,7 +90,9 @@ class StateSample internal constructor(
  * refresh on another screen must never move this controller's baseline.
  */
 class StateChanges(val watchUpdates: Boolean = false, private val watchLyrics: Boolean = false,
-                   private val musicLyricsZlib: Boolean = false) {
+                   private val musicLyricsZlib: Boolean = false, watchArtwork: Boolean = false) {
+    val watchArtwork = watchUpdates && watchArtwork
+    val acceptsArtwork get() = !idle && (!watchUpdates || watchArtwork)
     private var previous: StateSample.Key? = null
     private var revision: String? = null
     private var idle = false
@@ -99,11 +117,8 @@ class StateChanges(val watchUpdates: Boolean = false, private val watchLyrics: B
         if (watchUpdates) idle = true
     }
 
-    private fun view(sample: StateSample) = when {
-        !watchUpdates -> sample
-        watchLyrics -> sample.watchWithLyrics
-        else -> sample.watch
-    }
+    private fun view(sample: StateSample) =
+        if (watchUpdates) sample.compact(watchLyrics, watchArtwork) else sample
 
     /** Explicit replies always carry a fresh sample, even when the wrist dims. */
     fun full(sample: StateSample): JSONObject = deliver(view(sample))

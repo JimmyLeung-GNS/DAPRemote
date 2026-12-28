@@ -1746,7 +1746,10 @@ void main() {
         expect(b.calls, isEmpty);
         await t.tap(find.text('Read Apple Music lyrics'));
         await t.pumpAndSettle();
-        expect(find.text('Visible lines on the player'), findsOneWidget);
+        expect(
+          find.text('Apple Music · Visible lines · No timing'),
+          findsOneWidget,
+        );
         expect(find.text('test excerpt'), findsOneWidget);
         expect(find.text('sample writer'), findsOneWidget);
         r.setForeground(false);

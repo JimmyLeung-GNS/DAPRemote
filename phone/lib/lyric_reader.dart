@@ -65,7 +65,9 @@ class _LyricReaderState extends State<LyricReader> {
   void didUpdateWidget(LyricReader oldWidget) {
     super.didUpdateWidget(oldWidget);
     final changed = widget.document != oldWidget.document;
-    if (changed) {
+    // A translation may arrive while the listener is scrolling. Keep
+    // manual reading in place and reflow the active cue only in Follow.
+    if (changed && !widget.document.sameOriginal(oldWidget.document)) {
       _resume?.cancel();
       _follow = true;
       _dragging = false;

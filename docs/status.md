@@ -1,5 +1,11 @@
 # Implementation status
 
+**28 December 2026 · 22:37 HKT · Windows handoff.** The owner requested personal updates before unplugging. Recover.Me and LyricsLive **26**, Series 8 and launcher **14** and DX340 Companion **1450b442** were installed in place. Both Apple apps launched with saved access. The DX340 retained all five approvals, eight pairings, grants and paused positions. The [installed builds and checklist](test-results/2026-12-28-cover-recovery.md) supersede the older versions below.
+
+Local checks passed Flutter analysis, 1,272 selected Flutter tests, 110 Android tests, 14 Swift tests, 18 schema cases and the signed package checks. Real artwork coverage, Watch thumbnails and on-device translations are still unverified on these builds. Keep the earlier physical checks separate. On Windows, preserve the 2,081 files and resume the 554 remaining Pixel row checks only when available. Do not repeat the copy or test volume.
+
+**28 December 2026 · 18:35 HKT.** [Physical Apple and DX340 results](test-results/2026-12-28-apple-devices.md) supersede the pending installs below. Recover.Me and LyricsLive are on build 25, the Series 8 and launcher on 13. Approvals survived. Companion matched the trusted build. Both controllers matched the same paused Mango positions. Live and stale iPhone times, natural song changes with the DX340 asleep, an iPhone cover and saved lyrics after restart, and an owner-confirmed Watch transfer passed. Testing stopped with item 25 paused at 0:25. The 6:50 comparison on item 8 is still open. All three checkpoint workflows passed after a simulator retry. Keep the 2,081 files and existing settings unchanged.
+
 **28 December 2026 · 17:01 HKT.** The Windows source and tests are ready for the [Mac handoff](test-results/2026-12-28-mac-handoff.md). Installed Android hashes and the transfer are documented below. The 600 additions are complete. Preserve all 2,081 files. The next physical targets are shared iPhone and LyricsLive 25, Watch and launcher 13. Verify GitHub results by commit, then record physical Apple checks separately.
 
 ## 28 December 2026 · 16:06 HKT · Transfer verified

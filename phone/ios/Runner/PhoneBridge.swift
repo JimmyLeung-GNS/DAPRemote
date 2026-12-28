@@ -52,6 +52,7 @@ import UniformTypeIdentifiers
         let value: [String: Any] = [
             "bridgeVersion": 1, "status": remote.status, "authorized": remote.authorized,
             "remoteVersion": version, "remoteBuild": build,
+            "onDeviceLyricTranslation": true,
             "mangoTimeDirect": true, "liveLyricKey": live.activeKey,
             "mutationPending": remote.mutationPending, "state": remote.state,
             "volumeReadPending": remote.volumeReadPending,
@@ -62,7 +63,8 @@ import UniformTypeIdentifiers
             "sources": remote.sources, "library": remote.library, "queue": remote.queue,
             "queueRevision": remote.queueRevision, "queuePage": remote.queuePage, "queueLoading": remote.queueLoading,
             "devices": remote.devices.map { ["id": $0.identifier.uuidString, "name": $0.name ?? "Player"] },
-            "artworkBase64": remote.artwork?.base64EncodedString() as Any? ?? NSNull()
+            "artworkBase64": remote.artwork?.base64EncodedString() as Any? ?? NSNull(),
+            "lastArtworkBase64": remote.lastTrackArtwork?.base64EncodedString() as Any? ?? NSNull()
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: value), let json = String(data: data, encoding: .utf8) else {
             return "{\"bridgeVersion\":1,\"status\":\"Cannot read native connection data. Reopen the remote.\",\"authorized\":false}"
@@ -258,6 +260,13 @@ import UniformTypeIdentifiers
             return
         #endif
         case "lyricDirectory", "coverCacheDirectory":
+            // A Bluetooth restoration can start the app while the phone is
+            // locked. Never mistake an unreadable protected index for an
+            // empty cache. Flutter retries on foreground after unlock.
+            if call.method == "coverCacheDirectory", !UIApplication.shared.isProtectedDataAvailable {
+                result(nil)
+                return
+            }
             result(try? storageDirectory(call.method == "lyricDirectory" ? "DX340Lyrics" : "DX340Covers"))
             return
         case "sendWatchLyrics":

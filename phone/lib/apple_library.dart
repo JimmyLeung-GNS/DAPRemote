@@ -911,7 +911,8 @@ class _AppleLibraryState extends State<AppleLibrary> {
     final art = numbered
         ? null
         : remote.libraryArtwork(entry, editable: !pending && onTap != null);
-    final cover = numbered
+    final albumImage = numbered ? remote.albumTrackPicture(entry) : null;
+    final tile = numbered
         ? SizedBox.square(
             dimension: 43,
             child: Center(
@@ -934,7 +935,10 @@ class _AppleLibraryState extends State<AppleLibrary> {
             ),
           )
         : Cover(
-            art?.image,
+            art?.image ??
+                (_playlists
+                    ? remote.playlistPicture(entry)
+                    : remote.queueIllustration(entry)),
             seed: title.hashCode,
             size:
                 gridWidth ??
@@ -949,6 +953,12 @@ class _AppleLibraryState extends State<AppleLibrary> {
                 : _artists
                 ? Icons.person
                 : Icons.music_note_rounded,
+          );
+    final cover = albumImage == null
+        ? tile
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [tile, Cover(albumImage, size: 43)],
           );
     final detail = Column(
       mainAxisSize: MainAxisSize.min,

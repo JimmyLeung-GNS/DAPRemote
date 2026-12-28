@@ -4,6 +4,8 @@ You can keep wearing the Watch. The Mac installs a development build wirelessly.
 
 ## If you already approved this Watch
 
+**Song pictures in build 14.** With the matching Companion, the Watch can show a small cover beside the song title. Open the Watch app and let the song information refresh. The Watch asks the player for a small image while awake. This works independently of the iPhone. A missing picture leaves room for the title and artist. It does not mean you need to pair again. The launcher stays a shortcut and the Watch has no playlist browser.
+
 Open **DX340 Remote** on your Watch. Leave Bluetooth and Companion running on the DX340. With the shared-control Companion, leave your approved phone connected. The Watch joins it directly. Companion shows the number of connected remotes. Use **Reconnect** on the Watch after a deliberate **Disconnect**.
 
 For the Series 8 tested on 24 December, first approval is complete. A later **Connecting…** message means the app is opening a Bluetooth connection. You do not need **Set up a new phone** each time you raise your wrist.
