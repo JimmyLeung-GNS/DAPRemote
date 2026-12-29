@@ -375,7 +375,12 @@ class _SongRepair {
     return plan;
   }
 
-  bool fill(CoverStore covers, String player, String title, List<Json> result) {
+  String? fill(
+    CoverStore covers,
+    String player,
+    String title,
+    List<Json> result,
+  ) {
     final exact = result
         .where((row) => row['title'] == title && row['subtitle'] == artist)
         .toList();
@@ -384,12 +389,12 @@ class _SongRepair {
         exact.any(
           (row) => _SongCoverSearch._identity(row) != target.identity,
         )) {
-      return false;
+      return null;
     }
     final key = textValue(exact[second ? 1 : 0]['thumbKey']);
     if (covers.lookup(player, key) == null ||
         covers.lookup(player, '', slot: target.slot) != null) {
-      return false;
+      return null;
     }
     if (peer != null) {
       final a = exact.first['position'];
@@ -402,11 +407,11 @@ class _SongRepair {
           key == peer.key ||
           exact[second ? 0 : 1]['thumbKey'] != peer.key ||
           !listEquals(covers.lookup(player, '', slot: peer.slot), known)) {
-        return false;
+        return null;
       }
     }
     covers.acceptPreview(player, key, '', slot: target.slot);
-    return covers.lookup(player, '', slot: target.slot) != null;
+    return covers.lookup(player, '', slot: target.slot) == null ? null : key;
   }
 }
 
@@ -414,7 +419,8 @@ class _SongRepair {
 // inventory. Keep neither names nor handles. A hash is a display hint,
 // never a playback ID. A later live image always takes precedence.
 class _ScannedSongs {
-  final _unique = <String, ({String identity, String jpeg})?>{};
+  final _unique =
+      <String, ({String identity, String jpeg, bool songsLayout})?>{};
 
   static String _credit(Json row) {
     final title = textValue(row['title']);
@@ -428,16 +434,49 @@ class _ScannedSongs {
     return sha256.convert(utf8.encode(jsonEncode([title, artist]))).toString();
   }
 
+  // AppleUiModel includes the cell resource and class in LibraryViewport.key.
+  // The same full labels therefore have different keys in Songs and a
+  // playlist. Require both exact layouts, never just their visible credits.
+  // This is only a display hint for the two surfaces in this confirmed scan.
+  static bool _knownLayout(Json row, {required bool playlist}) {
+    final title = textValue(row['title']);
+    final artist = textValue(row['subtitle']);
+    if (title.contains('\u0000') || artist.contains('\u0000')) return false;
+    final cell = playlist ? 'collection_list_item' : 'small_list_d_item';
+    final type = playlist
+        ? 'android.view.ViewGroup'
+        : 'android.widget.FrameLayout';
+    final full = [
+      'com.apple.android.music:id/$cell',
+      title,
+      artist,
+      type,
+    ].join('\u0000');
+    final input = StringBuffer();
+    for (final part in [title, artist, 'false', 'true', full]) {
+      input
+        ..write(part.length)
+        ..write(':')
+        ..write(part);
+    }
+    return row['rowKey'] ==
+        sha256
+            .convert(utf8.encode(input.toString()))
+            .toString()
+            .substring(0, 32);
+  }
+
   void collect(
     CoverStore covers,
     String player,
     List<Json> rows,
     Set<int> conflicts,
+    Map<int, String> repaired,
   ) {
     for (final (i, row) in rows.indexed) {
       final credit = _credit(row);
       if (credit.isEmpty) continue;
-      final key = textValue(row['thumbKey']);
+      final key = repaired[i] ?? textValue(row['thumbKey']);
       final identity = _SongCoverSearch._identity(row);
       // Keep a duplicate disqualified even if only one edition had a JPEG.
       final verified =
@@ -447,7 +486,13 @@ class _ScannedSongs {
           CoverStore.slot('Songs', row).isNotEmpty &&
           key.isNotEmpty &&
           covers.lookup(player, key) != null;
-      _unique[credit] = verified ? (identity: identity, jpeg: key) : null;
+      _unique[credit] = verified
+          ? (
+              identity: identity,
+              jpeg: key,
+              songsLayout: _knownLayout(row, playlist: false),
+            )
+          : null;
     }
   }
 
@@ -472,10 +517,13 @@ class _ScannedSongs {
       final row = list.rows[i];
       final credit = credits[i];
       final hit = _unique[credit];
+      final identity = _SongCoverSearch._identity(row);
       if (hit == null ||
           many.contains(credit) ||
           row.containsKey('thumbKey') ||
-          hit.identity != _SongCoverSearch._identity(row) ||
+          identity.isEmpty ||
+          hit.identity != identity &&
+              !(hit.songsLayout && _knownLayout(row, playlist: true)) ||
           r.covers.lookup(player, hit.jpeg) == null) {
         continue;
       }
@@ -501,9 +549,10 @@ class _ArtworkPlaylist extends _ArtworkReturn {
 
   static _ArtworkPlaylist? begin(Remote r, _LibraryRun list, Set<int> gaps) {
     final prefix = list.playlistPreviews;
+    final byView = r._previewPages?.coversEntirePlaylist(list) == true;
     if (prefix == null ||
         prefix.parent != r._displayParent ||
-        prefix._chain.isEmpty ||
+        (!byView && prefix._chain.isEmpty) ||
         list.end != list.rows.length ||
         list._start == 0 ||
         !list.canReturn ||
@@ -525,13 +574,13 @@ class _ArtworkPlaylist extends _ArtworkReturn {
     final slots = List.filled(keys.length, '');
     for (final i in gaps) {
       final row = list.rows[i];
-      if (i >= prefix._chain.length ||
+      if ((!byView && i >= prefix._chain.length) ||
           counts[keys[i]] != 1 ||
           row.containsKey('thumbKey') ||
           _SongCoverSearch._identity(row).isEmpty) {
         continue;
       }
-      final slot = r._previewSlot(row);
+      final slot = r._previewSlot(row, displayOnly: byView);
       if (slot.isNotEmpty && used.add(slot)) slots[i] = slot;
     }
     if (!gaps.any((i) => i < list._start && slots[i].isNotEmpty)) return null;
@@ -1188,20 +1237,25 @@ class _ArtworkSync with _CoverReads {
     final earlier = _returnSongs;
     if (earlier != null && !await _readEarlierSongs(r, earlier)) return false;
     final rows = earlier?.rows ?? r._run!.rows;
-    _scannedSongs.collect(
-      r.covers,
-      player,
-      rows,
-      earlier?.changedPictures ?? const {},
-    );
-    if (_gaps.isEmpty || !r.hasSongSearch) return true;
-    final positions = earlier?.at ?? r._run!._positions;
-    final candidates = _SongRepair.plan(
-      rows,
-      positions,
-      _gaps,
-      earlier?.changedPictures ?? const {},
-    );
+    final conflicts = earlier?.changedPictures ?? const <int>{};
+    final repaired = <int, String>{};
+    if (_gaps.isNotEmpty && r.hasSongSearch) {
+      final positions = earlier?.at ?? r._run!._positions;
+      final candidates = _SongRepair.plan(rows, positions, _gaps, conflicts);
+      if (!await _repairSongs(r, candidates, repaired)) return false;
+    }
+    // Count duplicates against the full, unfiltered list. A fresh JPEG
+    // verified during repair can fill a missing key for that same row.
+    // Never carry a filter's positions or actions into the playlist.
+    _scannedSongs.collect(r.covers, player, rows, conflicts, repaired);
+    return true;
+  }
+
+  Future<bool> _repairSongs(
+    Remote r,
+    Map<String, List<_SongRepair>> candidates,
+    Map<int, String> repaired,
+  ) async {
     if (candidates.isEmpty) return true;
     _location = null;
     int step = 0;
@@ -1231,7 +1285,9 @@ class _ArtworkSync with _CoverReads {
           return false;
         }
         for (final repair in entry.value) {
-          if (repair.fill(r.covers, player, title, result.rows)) {
+          final key = repair.fill(r.covers, player, title, result.rows);
+          if (key != null) {
+            repaired[repair.index] = key;
             _gaps.remove(repair.index);
           }
         }

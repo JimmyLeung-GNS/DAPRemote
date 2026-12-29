@@ -2985,8 +2985,212 @@ void _appleTranslationTests() {
   });
 }
 
+void _largeCueTests() {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    for (final apple in [false, true]) {
+      testWidgets(
+        '$platform long timed rows reveal their translations and respect a drag, Apple $apple',
+        (t) async {
+          var now = 0;
+          const primary =
+              'Primary cue for the current test recording number 12';
+          const translation = '第二行顯示目前測試項目的編號 12';
+          final (r, b, _) = await _mount(
+            t,
+            platform,
+            size: const Size(320, 568),
+            scale: 1.5,
+            now: () => now,
+            initial: _state(position: 4000, play: true, apple: apple),
+            text:
+                '[00:01]First\n[00:04]$primary\n[00:04]$translation\n[00:12]Last',
+          );
+          final line = find.byKey(const ValueKey('lyric-current'));
+          final viewport = find.byKey(const ValueKey('lyric-words'));
+          final translated = find.text(translation);
+          final box = t.getRect(viewport);
+          void active() => expect(t.widget<Text>(line).data, primary);
+          Future<void> advance(int ms) async {
+            now += ms;
+            await t.pump(Duration(milliseconds: ms));
+            await t.pumpAndSettle();
+          }
+
+          active();
+          expect(
+            t.getRect(translated).bottom - t.getRect(line).top,
+            greaterThan(box.height),
+          );
+          expect(t.getRect(line).top, greaterThanOrEqualTo(box.top));
+          expect(t.getRect(translated).bottom, greaterThan(box.bottom));
+          await advance(4300);
+          active();
+          expect(t.getRect(translated).bottom, lessThanOrEqualTo(box.bottom));
+          expect(t.getRect(translated).top, greaterThanOrEqualTo(box.top));
+          r.accept(_state(position: 4000, play: false, apple: apple));
+          await t.pumpAndSettle();
+          await advance(5300);
+          active();
+          expect(t.getRect(line).top, greaterThanOrEqualTo(box.top));
+          r.accept(_state(position: 4000, play: true, apple: apple));
+          await t.pumpAndSettle();
+          await t.drag(viewport, const Offset(0, -65));
+          await t.pumpAndSettle();
+          final held = t.getRect(line);
+          await advance(4300);
+          expect(find.text('Follow'), findsOneWidget);
+          expect(t.getRect(line), held);
+          await _tap(t, find.text('Follow'));
+          active();
+          expect(t.getRect(translated).bottom, lessThanOrEqualTo(box.bottom));
+          await advance(3800);
+          expect(t.widget<Text>(line).data, 'Last');
+          expect(b.calls, isEmpty);
+          await t.pumpWidget(const SizedBox());
+        },
+      );
+    }
+  }
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      '$platform large final cue uses actual speed, rotation and track end',
+      (t) async {
+        var now = 0;
+        const primary = 'Primary cue for the current test recording number 12';
+        const translation = '第二行顯示目前測試項目的編號 12';
+        final first = _state(position: 108000, play: true, apple: true);
+        first['state']['playbackSpeed'] = 2.0;
+        t.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+        final (r, b, _) = await _mount(
+          t,
+          platform,
+          size: const Size(320, 568),
+          scale: 1.5,
+          now: () => now,
+          initial: first,
+          text: '[00:01]First\n[01:48]$primary\n[01:48]$translation',
+        );
+        final line = find.byKey(const ValueKey('lyric-current'));
+        final viewport = find.byKey(const ValueKey('lyric-words'));
+        final translated = find.text(translation);
+        Future<void> advance(int ms) async {
+          now += ms;
+          await t.pump(Duration(milliseconds: ms));
+          await t.pumpAndSettle();
+        }
+
+        expect(
+          t.getRect(line).top,
+          greaterThanOrEqualTo(t.getRect(viewport).top),
+        );
+        await advance(2500);
+        expect(
+          t.getRect(line).top,
+          greaterThanOrEqualTo(t.getRect(viewport).top),
+        );
+        await advance(750);
+        expect(
+          t.getRect(translated).bottom,
+          lessThanOrEqualTo(t.getRect(viewport).bottom),
+        );
+        t.view.physicalSize = const Size(710, 320);
+        await t.pumpAndSettle();
+        expect(
+          t.getRect(line).top,
+          greaterThanOrEqualTo(t.getRect(viewport).top),
+        );
+        expect(
+          t.getRect(translated).bottom,
+          lessThanOrEqualTo(t.getRect(viewport).bottom),
+        );
+        t.view.physicalSize = const Size(320, 568);
+        await t.pumpAndSettle();
+        expect(
+          t.getRect(translated).bottom,
+          lessThanOrEqualTo(t.getRect(viewport).bottom),
+        );
+        r.accept(_state(position: 109000, apple: true));
+        await t.pumpAndSettle();
+        expect(
+          t.getRect(line).top,
+          greaterThanOrEqualTo(t.getRect(viewport).top),
+        );
+        r.accept(_state(position: 119350, apple: true));
+        await t.pumpAndSettle();
+        expect(
+          t.getRect(translated).bottom,
+          lessThanOrEqualTo(t.getRect(viewport).bottom),
+        );
+        r.accept(_state(position: 120000, apple: true));
+        await t.pumpAndSettle();
+        expect(line, findsNothing);
+        expect(b.calls, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      '$platform oversized text stays continuous and stops on a stale clock',
+      (t) async {
+        var now = 0;
+        final first = _state(position: 4010, play: true);
+        final primary = 'Large test cue ' * 13;
+        const translation = '長句換行測試';
+        final (r, b, _) = await _mount(
+          t,
+          platform,
+          size: const Size(320, 568),
+          scale: 1.5,
+          now: () => now,
+          initial: first,
+          text:
+              '[00:01]First\n[00:04]$primary\n[00:04]$translation\n[00:50]Last',
+        );
+        final line = find.byKey(const ValueKey('lyric-current'));
+        final viewport = find.byKey(const ValueKey('lyric-words'));
+        final box = t.getRect(viewport);
+        double top() => t.getRect(line).top;
+        var previous = top();
+        expect(previous, greaterThanOrEqualTo(box.top));
+        int steps = 0;
+        for (int i = 0; i < 44; i++) {
+          now += 1000;
+          await t.pump(const Duration(seconds: 1));
+          await t.pumpAndSettle();
+          expect(top(), lessThanOrEqualTo(previous + .01));
+          expect(previous - top(), lessThan(box.height * .81));
+          if (previous != top()) steps++;
+          previous = top();
+        }
+        expect(steps, greaterThanOrEqualTo(2));
+        expect(
+          t.getRect(find.text(translation)).bottom,
+          lessThanOrEqualTo(box.bottom),
+        );
+        final stale = _state(position: 5090, play: true)
+          ..['stateSampleId'] = '';
+        r.accept(stale);
+        await t.pumpAndSettle();
+        expect(line, findsNothing);
+        now += 25000;
+        await t.pump(const Duration(seconds: 25));
+        await t.pumpAndSettle();
+        expect(line, findsNothing);
+        expect(b.calls, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
+}
+
 void main() {
   _appleTranslationTests();
+  _largeCueTests();
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     _mangoClockTests(platform);
     _followSongTests(platform);

@@ -136,6 +136,8 @@ From build 32, Remote waits 20 seconds for a slow page during a confirmed sync. 
 
 On build 34 or later, start a full scan to reuse pictures from **Songs** inside playlists. Remote checks the title, artist and player’s full row identity. A matching title alone is insufficient. Different editions, duplicate credits and rows the player couldn’t identify may stay blank. A short last scroll can reveal pictures on rows Remote already counted. Remote saves those pictures without counting the rows again. The list of Songs matches stays in memory during that scan. A cold Resume keeps saved pictures but needs a new full pass to rebuild those matches.
 
+**Gaps inside a playlist?** On build 35 or later, choose **Start over** for a full scan if your last one began partway through Playlists. Apple Music may label the same track differently in Songs and Playlists. Remote can reuse a picture if the title and artist match exactly once in each list and the player identifies both row layouts. A track without a usable picture can stay blank while later rows still save theirs. The playlist cover and the pictures for individual tracks are saved separately.
+
 Tap **Stop** to pause. A page already requested may finish. Leaving the app or switching tabs pauses the sync too. Return to **Library** and choose **Resume** to continue on the same player, or **Start over** to check a changed list. Both keep saved pictures. Remote may need to check an unfinished list again, especially after a restart. If you stop during a local song search, use **All songs** to clear the filter. Clearing saved covers also clears artwork progress.
 
 On build 34 or later, if the same playlist keeps blocking the scan, choose **Skip playlist** and check its number. Tap **Skip and continue** to leave that playlist unfinished. Remote keeps its saved pictures and checks the playlist order before moving on. The skipped list’s unfinished rows leave the totals. The skipped count stays visible. If the order changed, choose **Resume → Start over**. You can also use **Start over** later to revisit skipped playlists.
@@ -176,6 +178,8 @@ When filtering loaded rows, clear the field to continue scrolling. In an album o
 **Long messages.** If the status on Player ends in an ellipsis with an information icon, tap the message to read it in full. You can swipe over the message to scroll to Lyrics or the volume controls, including in landscape with larger text.
 
 ### Read lyrics on the phone
+
+**Only three lines that stay still?** A one-time Apple Music excerpt has no timing. Choose **Check offline lyrics** if you have a saved copy, **Find in Music** for a matching local file, or **Add timed LRC** when offered. The player can stay asleep while Remote checks saved lyrics. A timed file for the same recording lets Remote follow the song. On build 35 or later, if a timed line and its translation together are taller than the reader, Remote shows them in overlapping sections during that line. Drag to read at your own pace and tap **Follow** to return to the current line.
 
 **Missing lyrics on the current song?** In Remote 24, check the album and exact length in **Lyrics**. If you have a collection file, choose **Import lyric collection** or **Add to collection** there. Remote checks for the current recording again on this phone after you save. To prepare files without copies of the music, [use an LRC folder](offline-lyric-collection.md#prepare-lyrics-without-a-matching-audio-file).
 

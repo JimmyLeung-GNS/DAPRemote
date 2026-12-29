@@ -1,4 +1,4 @@
-# Apple Music artwork checks on Remote 32, 33 and 34
+# Apple Music artwork and timed lyrics on Remote 32 through 35
 
 30 December 2026, HKT. Windows 11, Pixel 9a on Android 17 and iBasso DX340 on Android 13. Continue the [29 December Windows record](2026-12-29-windows-artwork-sync.md#remote-32-on-the-pixel). Times below are local to the test desk. All raw library observations stay in ignored local files.
 
@@ -107,6 +107,48 @@ The [first preparation attempt](https://github.com/JimmyLeung-GNS/DAPRemote/acti
 - The first full run exposed two failures when reopening and clearing personal covers during the preceding view write, for Playlists and Albums. Fixed the save sequence and added an immediate-restart test. The focused personal-cover and storage suites passed all 66 checks. The full-size cache test keeps the complete row count and now has an eight-minute budget for file I/O including cleanup.
 - Flutter 3.41.4 on Windows. `flutter analyze --no-pub` reported no issues. `flutter test --no-pub --reporter expanded --concurrency 3 --timeout 5m` passed all **2,496** tests after the fixes. Offline Gradle with `--rerun-tasks` passed 920 tests (182 protocol, 31 controller, 260 host, 447 adapters), no failures, errors or skips. The portable Swift runner passed 116 tests. The Apple preparation workflow’s Python block passed all 86 checks.
 - `flutter build apk --release --no-pub` produced Remote 0.2.0 (34), SHA-256 `529662989e1be56ac9b15da784eae399846af1e94afb2c11d83f506d42652308`. Both the installed 33 and the candidate matched the original Pixel signer. Verified package, launch activity, device features and declared permissions. The original data markers, grants and bond count for 33 were unchanged. At 02:24 HKT the phone was still on 33, paused at 5,515 rows and 293 gaps. No 34 install or physical 34 results at this checkpoint.
+
+## Hosted verification of Remote 34 on the checkpoint
+
+The checkpoint [6c194972f189605d4be7966c5e08d7f21d688374](https://github.com/JimmyLeung-GNS/DAPRemote/commit/6c194972f189605d4be7966c5e08d7f21d688374) passed [native Apple](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52585375304), [shared phone](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52585375432) and [Mac preparation on retry](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52585434968/attempts/2). The jobs, source commits and downloaded artifact digests were verified. The hosted phone checks passed 2,496 Flutter tests. The signed iPhone device job was skipped as expected.
+
+The [first preparation attempt](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52585434968/attempts/1) completed the Flutter tests and simulator build but both launches produced a blank body under the status bar. The failed evidence is retained separately. The successful retry used the same source and checks. Remote 35 separates the native and shared apps on two hosted simulators to remove a possible source of interference. The earlier results prove neither the cause nor a permanent fix.
+
+## Remote 35 on Windows
+
+### Covers on the shared phone app
+
+The Companion hashes the source cell and its class along with the displayed text. Apple Music uses different cells for tracks under Songs and in playlists. In the stored 449-page Songs sample, 4,309 of 4,328 observed positions had eligible untruncated credits and a playable row. All 4,309 matched the Songs layout and none matched the playlist layout. This explains why identical visible labels could miss the identity check in build 34. The correspondence between particular recordings on the live player still needs verification.
+
+- During a confirmed full pass only, Remote can use the Songs picture for an otherwise empty playlist row. It checks exact credits, uniqueness in both lists, player scope, both known layouts or an identical row identity, and a verified display slot. The full Songs list remains the duplicate check even when a filtered repair supplies the picture. A fresh picture from the player takes priority. No personal image, guessed playback target, extra source command or persistent song directory is involved. The display hint cannot distinguish editions the source itself labels identically.
+- A disabled track or missing artist can occupy a place in an otherwise verified prefix. It cannot supply a cover, receive a recovered one or identify the next page. A playlist without positions must have an ordered sequence from the beginning with an identifiable overlap at every transition. Verified final rows that add no new tracks keep their original slots.
+- The new cross-language fixtures check key generation against the Android adapter, including a non-BMP character. Keep the two layouts synchronized if the adapter changes. The DX340 still runs the previous Companion.
+
+### Local replays with synthetic tracks and pictures
+
+No live Apple Music screen was read for these checks. The fixtures reuse earlier page sizes, counts or visibility patterns. They do not establish real cover accuracy or an offline device restart.
+
+| Check | Observed result |
+| --- | --- |
+| Songs and a 116-track playlist using the older phone gap pattern | 4,339 synthetic Songs rows, 449 forward and 448 return windows. After a fresh Remote opened the cache with no incoming pictures, 85 original and 12 eligible recovered pictures matched. The other 19 stayed blank. No incorrect, cross-player or wrong-song image. |
+| Same size with recorded forward and return visibility patterns | 4,456 entries including the header. After restart 115 of 116 playlist pictures matched the synthetic expectations. One unproven row stayed blank. No incorrect image. |
+| Larger playlist model | 70 observed progress points, missing page counts interpolated, 991 synthetic tracks over 76 pages with 281 gaps at the turn. When the return supplied the missing pictures, both a numbered opening and an entirely unnumbered list retained all 991 on a fresh visit with no new pictures. |
+| Short last page model | Six progress points, 70 tracks and a nine-row final suffix. The first unnumbered run ended at 61 of 70 with no earlier reads. The new regression test also failed before the correction. Both variants then made four return reads and recovered all 70 with synthetic replies. Both retained them on restart. A changed last row still stops verification. |
+
+The two 116-track replays use hypothetical associations generated from exact labels and deterministic test identifiers. The two larger page models use simulated overlaps and picture placement. Keep the live figures of 710/991 and 58/70 unchanged until a physical retest. Ignored local logs include `offline35-final.log`, `profile35.log`, `prefix-red35.log` and `prefix-green35.log` in `artifacts/dec29-sync/`.
+
+### Lyrics in the Android and iPhone layouts
+
+An untimed Apple Music excerpt cannot become a timed lyric by scrolling it. The shared reader offers a saved timed file for the same recording where available. It never polls Apple Music for the next lines. When a timed cue and its supplied translation are taller than the viewport, the reader shows overlapping sections within that cue’s actual time range. It respects playback speed, pause, manual reading, **Follow**, rotation, motion settings and stale readings. Individual word emphasis still requires supplied word timestamps.
+
+The reader tests use synthetic data for both phone layouts and both music sources. The additional local replay covered a short static excerpt, rollover to timed lines with a translation and subsequent missing lyrics. No listening, playback command, new lyric lookup on the internet, Apple screen request, physical iPhone or Watch check was made for these results.
+
+### Windows verification of build 35
+
+- The locked Flutter 3.41.4 dependency check, Dart formatting and `flutter analyze --no-pub` passed after correcting six style findings in the new tests. The final run of `flutter test --no-pub --reporter expanded --concurrency 3 --timeout 5m` passed all 2,537 tests. Both larger synthetic variants and the two 116-row replays passed separately. Local replay files are ignored.
+- The offline Android tests passed all 921 cases across the protocol, controller, host and source adapters. The portable Windows Swift run passed 116 tests. It excludes the zlib fixture and Apple SDK checks. All 89 Mac preparation and handoff tests passed locally. Replaying the hosted inventory selected two different shut-down simulators on the same runtime. The staged simulator run still requires macOS.
+- `flutter build apk --release --no-pub` produced Remote 0.2.0 (35), SHA-256 `02a96665bc4c6812d2169ae220e8738bcf0f812daa6d6a6988ca4e6acc4a67f9`. The final APK and installed 33 both matched the original Pixel signer. Package, launch activity, features and declared permissions matched. ADB still showed the expected data markers, permission flags and bond count. The separate unsigned hosted builds cannot update these devices.
+- At 03:21 HKT the foreground Pixel 9a still showed the pause at 5,515 checked and 293 missing. At 03:31 HKT the installed APK readback still matched Remote 33. Neither 34 nor 35 was installed. Recover.Me, LyricsLive, Watch, the DX340 Companion, user media and settings were untouched.
 
 ## Remaining evidence
 

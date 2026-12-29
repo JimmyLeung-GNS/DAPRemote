@@ -101,6 +101,16 @@ class _PreviewPages {
     // ordered prefix. Its identity must not change when positions disappear.
     final later = run.page > 0;
     final overlap = _end - run._start;
+    // The artwork-only final scroll may be a strict suffix already
+    // authenticated by _finalArtworkWindow. Keep its existing display
+    // slots so the confirmed reverse pass can still reach earlier gaps.
+    final finalSuffix =
+        playlist != null &&
+        !numbered &&
+        overlap == rows.length &&
+        !run.hasMore &&
+        run.frame['atEnd'] != true &&
+        r._artworkSync?.checkingPlaylist(r, run) == true;
     final chained =
         later &&
         run.fromBeginning &&
@@ -110,7 +120,7 @@ class _PreviewPages {
         run.end == run.rows.length &&
         run.end <= prefixLimit &&
         overlap >= 1 &&
-        overlap < rows.length &&
+        (overlap < rows.length || finalSuffix) &&
         !slots.keys.skip(overlap).any(_seen.contains) &&
         !ids.any(_restored.containsKey) &&
         rows
@@ -174,6 +184,18 @@ class _PreviewPages {
         run?.location == _location &&
         _store?.conflictsThrough(_starts, entry.row) == true;
   }
+
+  // For a fully unnumbered playlist the view signature is the only
+  // available proof. Require the entire ordered prefix from the opening
+  // screen, including at least one unique overlap at every transition.
+  bool coversEntirePlaylist(_LibraryRun run) =>
+      _location == run.location &&
+      _prefix.isNotEmpty &&
+      _end == run.rows.length &&
+      _page == run.page &&
+      run.rows.length <= prefixLimit &&
+      run.rows.every((row) => row['position'] == null) &&
+      _store?.conflictsThrough(_starts, _end) == false;
 
   String slot(
     _LibraryRun? run,
@@ -246,7 +268,15 @@ class _PlaylistPreviews {
       return;
     }
     final keys = live.map(_SongCoverSearch._identity).toList();
-    if (keys.contains('')) return;
+    // A disabled row or missing credit still occupies space. Commit its
+    // full, ordered signature to the prefix without making it a preview
+    // target or an anchor for the next page.
+    for (final (i, row) in live.indexed) {
+      if (keys[i].isNotEmpty) continue;
+      final context = _ArtworkPlaylist._identity(row);
+      if (context.isEmpty) return;
+      keys[i] = 'context:$context';
+    }
     if (prefix == 0) {
       final first = live.first['position'];
       if (start != 0 ||
@@ -258,7 +288,11 @@ class _PlaylistPreviews {
       if (start >= prefix || !run.canReturn) return;
       // A repeated boundary label cannot identify where two windows meet.
       final anchor = keys.first;
-      if (_counts[anchor] != 1 || keys.lastIndexOf(anchor) != 0) return;
+      if (anchor.startsWith('context:') ||
+          _counts[anchor] != 1 ||
+          keys.lastIndexOf(anchor) != 0) {
+        return;
+      }
       for (var i = 0; i < prefix - start; i++) {
         if (!_LibraryRun._matches(run.rows[start + i], live[i])) return;
       }
@@ -272,7 +306,7 @@ class _PlaylistPreviews {
       _counts[identity] = (_counts[identity] ?? 0) + 1;
     }
     for (final (i, row) in live.indexed) {
-      if (row['position'] != null) continue;
+      if (row['position'] != null || keys[i].startsWith('context:')) continue;
       final id = textValue(row['id']);
       final saved = (identity: keys[i], slot: _chain[start + i]);
       final previous = _entries[id];

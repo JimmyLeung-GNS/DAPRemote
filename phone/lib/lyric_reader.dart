@@ -37,6 +37,7 @@ class LyricReader extends StatefulWidget {
 }
 
 class _LyricReaderState extends State<LyricReader> {
+  static const _cuePadding = 11.0;
   final _scroll = ScrollController();
   final _keys = <int, GlobalKey>{};
   Timer? _clock;
@@ -44,6 +45,7 @@ class _LyricReaderState extends State<LyricReader> {
   bool _dragging = false;
   bool _running = false;
   int _index = -1;
+  int? _page;
   bool _follow = true;
   bool _first = true;
   bool _confirming = false;
@@ -91,7 +93,11 @@ class _LyricReaderState extends State<LyricReader> {
     final current = _current;
     if (current != _index || force) {
       _index = current;
+      _page = null;
       if (_follow && _ready) _reveal();
+    } else if (_page != null && _follow && _ready) {
+      // Re-anchor a multi-page cue on pause, seek or a new clock sample.
+      _reveal();
     }
     final p = widget.remote.progress;
     final running = _ready && p.ticking;
@@ -106,7 +112,14 @@ class _LyricReaderState extends State<LyricReader> {
     final at = next < lines.length
         ? lines[next].atMs! - widget.offset
         : p.durationMs!;
+    _wakeAt(at);
+  }
+
+  void _wakeAt(int at) {
+    final p = widget.remote.progress;
+    if (!p.ticking || !_ready) return;
     final wait = (at.clamp(0, p.durationMs!) - p.positionMs!) / p.rate;
+    _clock?.cancel();
     _clock = Timer(Duration(milliseconds: wait.ceil().clamp(40, 30000)), () {
       if (mounted) setState(() => _sync());
     });
@@ -196,6 +209,36 @@ class _LyricReaderState extends State<LyricReader> {
     await r.seekLyricLine(ms, session: session, track: track, output: output);
   }
 
+  // Only rows that cannot fit at the chosen text size need paging. Keep
+  // some overlap and use the cue's real bounds. Word emphasis remains
+  // independent and always requires actual word timestamps.
+  double? _alignment(int target, double height, {required bool reflow}) {
+    final viewport = _scroll.position.viewportDimension;
+    if (viewport <= 0 || height <= viewport + 2 * _cuePadding) {
+      _page = null;
+      return height > viewport ? .5 : .38;
+    }
+    if (!_ready || target != _current) return null;
+    final p = widget.remote.progress;
+    final lines = widget.document.lines;
+    final start = (lines[target].atMs! - widget.offset).clamp(0, p.durationMs!);
+    final end = target + 1 == lines.length
+        ? p.durationMs!
+        : (lines[target + 1].atMs! - widget.offset).clamp(0, p.durationMs!);
+    final span = end - start;
+    if (span <= 0) return 0;
+    final steps = ((height - viewport) / (viewport * .8)).ceil();
+    final pages = steps + 1;
+    final elapsed = p.positionMs! - start;
+    final page = (elapsed * pages ~/ span).clamp(0, steps);
+    if (page < steps) {
+      _wakeAt(start + ((page + 1) * span / pages).ceil());
+    }
+    if (!reflow && _page == page) return null;
+    _page = page;
+    return page / steps;
+  }
+
   void _reveal({bool reflow = false}) {
     final revision = ++_generation;
     final target = _index;
@@ -216,13 +259,15 @@ class _LyricReaderState extends State<LyricReader> {
         }
         return;
       }
+      final alignment = _alignment(target, item.size!.height, reflow: reflow);
+      if (alignment == null) return;
       final instant =
           reflow || _first || MediaQuery.disableAnimationsOf(context);
       _first = false;
       unawaited(
         Scrollable.ensureVisible(
           item,
-          alignment: .38,
+          alignment: alignment,
           duration: Duration(milliseconds: instant ? 0 : 310),
           curve: Curves.easeOutCubic,
         ),
@@ -283,7 +328,7 @@ class _LyricReaderState extends State<LyricReader> {
       final ms = seek ? line.atMs! - widget.offset : -1;
       final canJump = ms >= 0 && ms < r.progress.durationMs!;
       final words = Padding(
-        padding: EdgeInsets.symmetric(vertical: timed ? 11 : 7),
+        padding: EdgeInsets.symmetric(vertical: timed ? _cuePadding : 7),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

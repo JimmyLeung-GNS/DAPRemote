@@ -114,6 +114,438 @@ void _readOnly(_Bridge b) {
 }
 
 void main() {
+  for (final kind in [
+    'single',
+    'other identity',
+    'conflict',
+    'already visible',
+  ]) {
+    test(
+      'Playlist can reuse a uniquely repaired Songs preview, $kind',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('art-repair-');
+        addTearDown(() => dir.delete(recursive: true));
+        final b = _Bridge(dir.path);
+        final r = await _start(b);
+        final list = _frame('Playlists', 'first', [0]);
+        final songs = _frame(
+          'Songs',
+          'songs',
+          [70, 71],
+          gaps: {71},
+          search: true,
+        );
+        final filtered = _frame(
+          'Songs',
+          'filter',
+          [71],
+          from: 'ui:search-songs',
+          query: 'Track 71',
+        );
+        final result = filtered['items'][0] as Json;
+        final detail = _frame(
+          '',
+          'inside',
+          [71, 72],
+          from: 'ui:again:0',
+          playlist: 'Track 0',
+          gaps: {71},
+        )..addAll(_image(92));
+        final target = detail['items'][0] as Json;
+        result['position'] = 0;
+        target['position'] = 3;
+        if (kind == 'other identity') target['rowKey'] = '3' * 32;
+        if (kind == 'already visible') target.addAll(_image(628));
+        if (kind == 'conflict') result['rowKey'] = '5' * 32;
+        final pages = [
+          list,
+          songs,
+          filtered,
+          _frame(
+            'Songs',
+            'clear',
+            [70, 71],
+            gaps: {71},
+            from: 'ui:search-songs',
+            search: true,
+          ),
+          _frame('Playlists', 'again', [0]),
+          detail,
+          _frame('Albums', 'albums', []),
+          _frame('Artists', 'artists', []),
+        ];
+        b.reply = (q) => r.accept(apple(frame: pages.removeAt(0)));
+        expect(await r.syncArtwork(r.artworkGesture), isTrue);
+        expect(b.requests, hasLength(8));
+        expect(pages, isEmpty);
+        _readOnly(b);
+        final folder = CoverStore.slot('Playlists', list['items'][0] as Json);
+        final song = CoverStore.slot('Songs', songs['items'][1] as Json);
+        final track = CoverStore.playlistTrackSlot(folder, target);
+        final offline = CoverStore(() async => dir.path);
+        await offline.start();
+        expect(
+          offline.lookup(player, '', slot: song),
+          kind == 'conflict' ? null : variant(71),
+        );
+        expect(
+          offline.lookup(player, '', slot: track),
+          kind == 'single'
+              ? variant(71)
+              : kind == 'already visible'
+              ? variant(628)
+              : null,
+        );
+        expect(offline.lookup(other, '', slot: track), isNull);
+        expect(
+          r.artworkProgress?.gaps,
+          kind == 'other identity'
+              ? 1
+              : kind == 'conflict'
+              ? 2
+              : 0,
+        );
+      },
+    );
+  }
+  for (final sample in [
+    'real layouts',
+    'different source',
+    'different destination',
+    'Unicode',
+    'reversed',
+    'duplicated song',
+    'duplicated track',
+    'disabled track',
+    'other artist',
+    'incoming image',
+  ]) {
+    test('Playlist pairs verified Apple layout keys only, $sample', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'artwork-layout-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final b = _Bridge(directory.path);
+      final r = await _start(b);
+      final root = _frame('Playlists', 'root', [0]);
+      final songs = _frame('Songs', 'list', [17, 18]);
+      final detail = _frame(
+        '',
+        'tracks',
+        [17, 20],
+        from: 'ui:new:0',
+        playlist: 'Track 0',
+        gaps: {17},
+      )..addAll(_image(92));
+      final original = songs['items'][0] as Json;
+      final target = detail['items'][0] as Json;
+      // Fixed examples from the Kotlin LibraryViewport key contract.
+      original['rowKey'] = 'e4382d1510887f0db58ba98c8900a9f4';
+      target['rowKey'] = '097beb49b76ee28a8ddc90e82b5ac2fc';
+      target['position'] = 1;
+      switch (sample) {
+        case 'different source':
+          original['rowKey'] = '4' * 32;
+        case 'different destination':
+          target['rowKey'] = '5' * 32;
+        case 'Unicode':
+          original['title'] = target['title'] = '測試 🎧';
+          original['rowKey'] = 'bd5c3010b2c5f196c8fb3b3741540bcc';
+          target['rowKey'] = '8b9d9b1edd76e663409d2cc05c21d3cc';
+        case 'reversed':
+          final old = target['rowKey'];
+          target['rowKey'] = original['rowKey'];
+          original['rowKey'] = old;
+        case 'duplicated song':
+          songs['items'][1]['title'] = original['title'];
+        case 'duplicated track':
+          detail['items'][1]['title'] = target['title'];
+        case 'disabled track':
+          target['playable'] = false;
+        case 'other artist':
+          target['subtitle'] = 'Guest';
+        case 'incoming image':
+          target.addAll(_image(61));
+      }
+      final pages = [
+        root,
+        songs,
+        _frame('Playlists', 'new', [0]),
+        detail,
+        _frame('Albums', 'albums', []),
+        _frame('Artists', 'artists', []),
+      ];
+      b.reply = (q) => r.accept(apple(frame: pages.removeAt(0)));
+      expect(await r.syncArtwork(r.artworkGesture), isTrue);
+      expect(b.requests, hasLength(6));
+      expect(pages, isEmpty);
+      _readOnly(b);
+      final offline = CoverStore(() async => directory.path);
+      await offline.start();
+      final folder = CoverStore.slot('Playlists', root['items'][0] as Json);
+      final slot = CoverStore.playlistTrackSlot(folder, target);
+      final match = const {'real layouts', 'Unicode'}.contains(sample);
+      expect(
+        r.artworkProgress?.gaps,
+        match || sample == 'incoming image' ? 0 : 1,
+      );
+      expect(
+        offline.lookup(player, '', slot: slot),
+        match
+            ? variant(17)
+            : sample == 'incoming image'
+            ? variant(61)
+            : null,
+      );
+      expect(offline.lookup(other, '', slot: slot), isNull);
+    });
+  }
+  for (final variation in [
+    'disabled',
+    'artist missing',
+    'bad key',
+    'folder',
+    'incomplete anchor',
+    'no overlap',
+    'changed on return',
+    'restored after change',
+  ]) {
+    test('Playlist keeps later verified rows with $variation', () async {
+      final dir = await Directory.systemTemp.createTemp('track-context-');
+      addTearDown(() => dir.delete(recursive: true));
+      Future<void> check(bool cold) async {
+        final b = _Bridge(dir.path);
+        final r = await _start(b);
+        var serial = 0, steps = 0;
+        final valid = const {
+          'disabled',
+          'artist missing',
+          'restored after change',
+        }.contains(variation);
+        final changed = cold && variation == 'restored after change';
+        final probe = valid && !changed;
+        int? gapOnReturn;
+        b.reply = (q) {
+          if (q['section'] case final String section) {
+            final data = _frame(section, 's${serial++}', [
+              if (section == 'Playlists') 0,
+            ]);
+            r.accept(apple(frame: data));
+            return;
+          }
+          final count = steps++;
+          final page = [0, 1, 2, 3, 2][count];
+          final back = count == 4;
+          if (back) gapOnReturn = r.artworkProgress?.gaps;
+          final ids = [
+            for (int i = page * 4 + 1; i <= page * 4 + 5; i++)
+              if (variation != 'no overlap' || page != 1 || i != 5) i,
+          ];
+          final data = _frame(
+            '',
+            'd$count',
+            ids,
+            from: q['parent'] as String,
+            page: page,
+            more: page != 3,
+            playlist: 'Track 0',
+            gaps: {
+              if (!back || changed) 10,
+              if (!back && cold) 11,
+              if (back && cold) 11,
+            },
+          );
+          final rows = data['items'] as List<Json>;
+          if (page == 0) {
+            data.addAll(_image(71));
+          } else {
+            for (final row in rows) {
+              row.remove('position');
+            }
+          }
+          for (final row in rows) {
+            if (row['title'] == 'Track 7' ||
+                (variation == 'incomplete anchor' &&
+                    row['title'] == 'Track 9')) {
+              switch (variation) {
+                case 'bad key':
+                  row['rowKey'] = '';
+                case 'folder':
+                  row['browsable'] = true;
+                case 'artist missing':
+                  row['subtitle'] = '';
+                default:
+                  row['playable'] = false;
+              }
+              if (changed) row['title'] = 'Title changed';
+            }
+          }
+          if (back && variation == 'changed on return') {
+            rows[1]['subtitle'] = 'Changed';
+          }
+          r.accept(apple(frame: data));
+        };
+        final ok = await r.syncArtwork(r.artworkGesture);
+        await r.covers.settled;
+        if (variation == 'changed on return') {
+          expect(ok, isFalse);
+          expect(steps, 5);
+          return;
+        }
+        if (variation == 'bad key' || variation == 'folder') {
+          expect(steps, lessThanOrEqualTo(4));
+          return;
+        }
+        expect(ok, isTrue);
+        if (!valid) {
+          expect(steps, 4);
+          expect(r.artworkProgress?.gaps, 1);
+        } else if (probe) {
+          expect(r.artworkProgress?.gaps, 0);
+          expect(gapOnReturn, cold ? isNull : 1);
+          expect(steps, cold ? 4 : 5);
+        } else {
+          expect(gapOnReturn, 2);
+          expect(r.artworkProgress?.gaps, 2);
+        }
+        _readOnly(b);
+      }
+
+      await check(false);
+      if ([
+        'disabled',
+        'artist missing',
+        'restored after change',
+      ].contains(variation)) {
+        await check(true);
+      }
+    });
+  }
+
+  for (final mode in [
+    'same',
+    'changed prefix',
+    'changed return',
+    'broken overlap',
+    'missing edge',
+    'mixed positions',
+    'other parent',
+    'duplicate',
+    'unconfirmed first',
+    'short final window',
+    'changed last row',
+  ]) {
+    test('Unnumbered playlist matches a complete revisit with $mode', () async {
+      final dir = await Directory.systemTemp.createTemp('no-position-art-');
+      addTearDown(() => dir.delete(recursive: true));
+      for (final cold in [false, true]) {
+        final b = _Bridge(dir.path);
+        final r = await _start(b);
+        int serial = 0, reads = 0;
+        int? missingAtTurn;
+        b.reply = (request) {
+          if (request['section'] case final String section) {
+            final data = _frame(section, 'grid${serial++}', [
+              if (section == 'Playlists') 0,
+            ]);
+            if (mode == 'other parent' && cold && section == 'Playlists') {
+              data['items'][0]['rowKey'] = 'b' * 32;
+            }
+            r.accept(apple(frame: data));
+            return;
+          }
+          final step = reads++;
+          final short =
+              mode == 'short final window' || mode == 'changed last row';
+          final pages = short ? [0, 1, 2, 3, 2, 1] : [0, 1, 2, 1];
+          final page = pages[step];
+          final back = step > (short ? 3 : 2);
+          if (back) missingAtTurn = r.artworkProgress?.gaps;
+          if (mode == 'same' && cold && page == 2) {
+            expect(r.thumbnail(r.libraryRows[6]), variant(7));
+          }
+          final ids = page == 3
+              ? [11, 12, 13]
+              : [
+                  for (int n = 1 + page * 4; n <= 5 + page * 4; n++)
+                    if (!(mode == 'broken overlap' && page == 1 && n == 5)) n,
+                ];
+          final data = _frame(
+            '',
+            'd$step',
+            ids,
+            from: request['parent'] as String,
+            page: page,
+            more: page < (short ? 3 : 2),
+            playlist: 'Track 0',
+            gaps: {if (!back || cold) 7},
+          );
+          if (page == 0) data.addAll(_image(71));
+          for (final row in data['items'] as List<Json>) {
+            if (mode != 'mixed positions' || row['title'] != 'Track 2') {
+              row.remove('position');
+            }
+          }
+          if (mode == 'changed last row' && page == 3) {
+            data['items'][2]['subtitle'] = 'Changed';
+          }
+          if (mode == 'unconfirmed first' && page == 0) {
+            data['previousId'] = 'ui:earlier:0';
+          }
+          if (mode == 'missing edge' && page == 1) data.remove('previousId');
+          if (mode == 'changed prefix' && cold && page == 0) {
+            data['items'][0]['subtitle'] = 'Other';
+          }
+          if (mode == 'changed return' && back) {
+            data['items'][2]['rowKey'] = 'e' * 32;
+          }
+          if (mode == 'duplicate' && page == 1) {
+            data['items'][1]['title'] = 'Track 7';
+            data['items'][1]['rowKey'] = data['items'][2]['rowKey'];
+          }
+          r.accept(apple(frame: data));
+        };
+        final result = await r.syncArtwork(r.artworkGesture);
+        await r.covers.settled;
+        _readOnly(b);
+        if (mode == 'changed return') {
+          expect(result, isFalse);
+          expect(missingAtTurn, 1);
+          break;
+        }
+        if (mode == 'changed last row') {
+          expect(result, isFalse);
+          expect(reads, 4);
+          expect(missingAtTurn, isNull);
+          break;
+        }
+        if (mode == 'unconfirmed first') {
+          expect(result, isFalse);
+          expect(reads, 1);
+          break;
+        }
+        expect(result, isTrue);
+        final qualified = [
+          'same',
+          'changed prefix',
+          'other parent',
+          'short final window',
+        ].contains(mode);
+        final short = mode == 'short final window';
+        final restored = (mode == 'same' || short) && cold;
+        expect(
+          reads,
+          short ? (cold ? 4 : 6) : (qualified && !restored ? 4 : 3),
+        );
+        expect(missingAtTurn, qualified && !restored ? 1 : null);
+        expect(
+          r.artworkProgress?.gaps,
+          qualified && (!cold || restored) ? 0 : 1,
+        );
+      }
+    });
+  }
+
   test(
     'Confirmed pass recovers a playlist header, exact song and playlist tracks after restart',
     () async {

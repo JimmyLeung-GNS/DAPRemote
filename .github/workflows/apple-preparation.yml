@@ -39,7 +39,7 @@ jobs:
               loader.discover('scripts', pattern='test_device_checkpoint.py'),
           ])
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 86:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 89:
               raise SystemExit('All lyrics/provenance/symlink/checkpoint guards must execute on macOS')
           PY
       - name: Install the pinned Flutter SDK
@@ -49,23 +49,24 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Inventory the actual hosted Mac
         run: python3 scripts/mac-iphone-tests.py preflight
-      - name: Select a simulator from the recorded CI inventory
+      - name: Isolate the native and shared apps on two iPhones from the recorded CI inventory
         id: simulator
         run: |
           python3 - <<'PY'
-          import json, os, re
+          import json, os, runpy
           from pathlib import Path
           reports = sorted(Path('artifacts/mac-iphone-tests').glob('*/summary.json'))
           report = json.loads(reports[-1].read_text())
           assert report['status'] == 'TOOLCHAIN_INVENTORIED'
-          selected = max(report['simulators'], key=lambda item: (
-              tuple(map(int, re.findall(r'\d+', item['runtime']))), item['name']))
+          select = runpy.run_path('scripts/mac-iphone-tests.py')['hosted_simulators']
+          selected, reference = select(report['simulators'])
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('udid=' + selected['udid'] + '\n')
-          print('CI simulator:', selected['name'], selected['runtime'], selected['udid'])
+              output.write('reference=' + reference['udid'] + '\n')
+          print('Shared and native iPhones', selected['name'], reference['name'], selected['runtime'])
           PY
       - name: Run native and shared simulator checks through the staged runner
-        run: python3 scripts/mac-iphone-tests.py simulator --simulator '${{ steps.simulator.outputs.udid }}'
+        run: python3 scripts/mac-iphone-tests.py simulator --simulator '${{ steps.simulator.outputs.udid }}' --reference-simulator '${{ steps.simulator.outputs.reference }}'
       - name: Preserve results without signing material or app binaries
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

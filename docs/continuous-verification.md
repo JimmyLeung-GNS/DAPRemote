@@ -1,5 +1,11 @@
 # Development verification on GitHub
 
+## 30 December 2026 · Independent simulator launches
+
+The Mac preparation workflow reserves two shut-down iPhone simulators on the newest iOS runtime with a suitable pair. The native reference and the Flutter app have the same bundle identifier. After the native checks, the runner ends its reference process, shuts down that simulator and launches the shared app on the other one. The staged `summary.json` records `simulatorTargets.native` and `simulatorTargets.shared`. Both must come from the recorded inventory. Both sets of launch, screenshot and content checks are still required. A local Mac run with only `--simulator` retains the existing single-device path.
+
+Two earlier hosted runs launched a live process but captured only the status bar over an empty screen. [The Windows report](test-results/2026-12-30-windows-artwork-retry.md) records the attempts. Separate targets reduce interference between installs. They do not establish a cause or verify a physical iPhone, Watch or Bluetooth link.
+
 ## 29 December 2026 · Windows and Mac handoffs
 
 Follow the [unplug procedure](device-switch-handoff.md#publish-and-verify) for publication, including changes that only touch documentation. The [helper](../scripts/unplug_handoff.py) checks a pinned SHA on each branch and will request missing workflows when run with `check --dispatch-missing`. Wait for push events first. The staged Mac job includes the [offline handoff tests](../scripts/test_unplug_handoff.py). These use local Git repositories and simulated Actions results. They cannot operate Teams or publish to GitHub. Keep actual branch links and device observations separate.

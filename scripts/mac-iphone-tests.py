@@ -416,6 +416,20 @@ class Session:
         print('Evidence: ' + str(self.out), flush=True)
 
 
+def hosted_simulators(simulators):
+    """Pick two unused iPhones on one runtime, reserving the first for Flutter."""
+    available = [s for s in simulators if s['state'] == 'Shutdown']
+    runtimes = sorted({s['runtime'] for s in available},
+                      key=lambda r: tuple(map(int, re.findall(r'\d+', r))), reverse=True)
+    for runtime in runtimes:
+        phones = sorted((s for s in available if s['runtime'] == runtime),
+                        key=lambda s: (s['name'].endswith(' Air'), s['name'].endswith(' Pro Max'),
+                                       s['name'].endswith(' Pro'), s['name'], s['udid']), reverse=True)
+        if len({s['udid'].upper() for s in phones}) >= 2:
+            return phones[0], next(s for s in phones if s['udid'].upper() != phones[0]['udid'].upper())
+    raise ValueError('Hosted verification needs two shut-down iPhone simulators on one iOS runtime.')
+
+
 def run(args):
     if args.mode == 'installed-versions':
         if platform.system() != 'Darwin':
@@ -438,16 +452,22 @@ def run(args):
                              if item['udid'].upper() == args.simulator.upper()), None)
             if selected is None:
                 raise ValueError('Select an actual available iPhone simulator UDID from preflight; none is chosen automatically.')
+            reference = selected
+            reference_id = getattr(args, 'reference_simulator', None)
+            if reference_id is not None:
+                reference = next((s for s in session.report['simulators']
+                                  if s['udid'].upper() == reference_id.upper()), None)
+                if (reference is None or reference is selected or reference['runtime'] != selected['runtime'] or
+                        reference['state'] != 'Shutdown' or selected['state'] != 'Shutdown'):
+                    raise ValueError('Select distinct shut-down reference and shared iPhones on the same iOS runtime.')
+            session.report['simulatorTargets'] = {'native': reference['udid'], 'shared': selected['udid']}
             session.snapshot()
-            # Both targets share a bundle identifier. Run the reference first and restore shared ordinary app last.
-            session.call('native-simulator', ['sh', 'scripts/build-apple.sh', args.simulator], timeout=1800, cwd=session.tree)
-            # The two apps use the same bundle ID, but different executables and engines.
-            # End the reference process before replacement. A simulator we booted
-            # can rest during the Flutter build, like the standalone shared job.
-            # Never shut down a previously running simulator or erase its data.
-            session.call('end-reference-app', ['xcrun', 'simctl', 'terminate', args.simulator, BUNDLE])
-            if selected['state'] == 'Shutdown':
-                session.call('rest-selected-simulator', ['xcrun', 'simctl', 'shutdown', args.simulator], timeout=120)
+            # CI isolates the two engines with the same bundle ID. A local
+            # single-simulator run still leaves the ordinary shared app last.
+            session.call('native-simulator', ['sh', 'scripts/build-apple.sh', reference['udid']], timeout=1800, cwd=session.tree)
+            session.call('end-reference-app', ['xcrun', 'simctl', 'terminate', reference['udid'], BUNDLE])
+            if reference['state'] == 'Shutdown':
+                session.call('rest-selected-simulator', ['xcrun', 'simctl', 'shutdown', reference['udid']], timeout=120)
             session.call('shared-simulator', ['sh', 'scripts/build-phone-ios.sh', args.simulator], timeout=2400, cwd=session.tree)
             session.report['status'] = 'SIMULATOR_BUILD_LAUNCH_MATCHERS_PASSED'
             session.report['visualReview'] = 'PENDING; inspect the captured PNGs'
@@ -525,6 +545,7 @@ if __name__ == '__main__':
     package.add_argument('--bundle-id', default=BUNDLE)
     sim = modes.add_parser('simulator')
     sim.add_argument('--simulator', required=True)
+    sim.add_argument('--reference-simulator', help='Optional separate shut-down iPhone on the same runtime for the native app.')
     device = modes.add_parser('device-build')
     device.add_argument('--device', required=True)
     device.add_argument('--team', required=True)

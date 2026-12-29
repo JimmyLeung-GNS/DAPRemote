@@ -15,6 +15,65 @@ spec.loader.exec_module(mac)
 
 
 class BuildReceiptTests(unittest.TestCase):
+    def test_hosted_pair_uses_distinct_idle_phones_on_latest_common_runtime(self):
+        def phone(runtime, name, udid, state='Shutdown'):
+            return dict(runtime=runtime, name=name, udid=udid, state=state)
+        available = [
+            phone('iOS-26-10', 'iPhone Air', 'A'),
+            phone('iOS-26-10', 'iPhone 17 Pro', 'B'),
+            phone('iOS-26-10', 'iPhone X', 'booted', 'Booted'),
+            phone('iOS-26-9', 'iPhone Air', 'old'),
+            phone('iOS-26-9', 'iPhone 17 Pro', 'older'),
+            phone('iOS-27-0', 'iPhone Air', 'only'),
+        ]
+        extras = [phone('iOS-26-10', 'iPhone 17e', 'C')]
+        self.assertEqual(mac.hosted_simulators(extras + available[::-1]), tuple(available[:2]))
+        with self.assertRaises(ValueError):
+            mac.hosted_simulators(available[2:4] + [available[5]])
+        with self.assertRaises(ValueError):
+            mac.hosted_simulators([available[0], dict(available[0], udid='a')])
+
+    def test_separate_reference_cannot_interfere_with_the_shared_simulator(self):
+        with tempfile.TemporaryDirectory() as temp:
+            session = mac.Session('simulator', Path(temp))
+            selected = dict(udid='shared', state='Shutdown', runtime='iOS-26-5')
+            reference = dict(selected, udid='native')
+            session.inventory = lambda: session.report.update(simulators=[selected, reference]) or True
+            session.snapshot = lambda: None
+            calls = []
+            session.call = lambda label, args, **kwargs: calls.append(args)
+            args = argparse.Namespace(mode='simulator', simulator='shared', reference_simulator='native')
+            with patch.object(mac, 'Session', return_value=session):
+                self.assertEqual(0, mac.run(args))
+            self.assertEqual(calls, [
+                ['sh', 'scripts/build-apple.sh', 'native'],
+                ['xcrun', 'simctl', 'terminate', 'native', mac.BUNDLE],
+                ['xcrun', 'simctl', 'shutdown', 'native'],
+                ['sh', 'scripts/build-phone-ios.sh', 'shared']])
+            self.assertEqual(session.report['simulatorTargets'], {'native': 'native', 'shared': 'shared'})
+            self.assertEqual(session.report['physicalBle'], 'NOT TESTED')
+
+    def test_invalid_or_already_booted_pair_stops_before_any_simulator_change(self):
+        for issue in ('unknown', 'same', 'reference-running', 'shared-running', 'different-runtime'):
+            with self.subTest(issue=issue), tempfile.TemporaryDirectory() as temp:
+                selected = dict(udid='shared', state='Shutdown', runtime='iOS-26-5')
+                reference = dict(selected, udid='native')
+                if issue == 'reference-running':
+                    reference['state'] = 'Booted'
+                if issue == 'shared-running':
+                    selected['state'] = 'Booted'
+                if issue == 'different-runtime':
+                    reference['runtime'] = 'iOS-26-4'
+                session = mac.Session('simulator', Path(temp))
+                session.inventory = lambda: session.report.update(simulators=[selected, reference]) or True
+                reference_id = {'unknown': 'absent', 'same': 'SHARED'}.get(issue, 'native')
+                args = argparse.Namespace(mode='simulator', simulator='shared', reference_simulator=reference_id)
+                with patch.object(mac, 'Session', return_value=session), patch.object(session, 'snapshot') as snapshot, \
+                     patch.object(session, 'call') as call:
+                    self.assertEqual(1, mac.run(args))
+                    snapshot.assert_not_called()
+                    call.assert_not_called()
+
     def test_staged_runner_only_reboots_the_simulator_it_started(self):
         for state in ['Booted', 'Shutdown']:
             with self.subTest(state=state), tempfile.TemporaryDirectory() as temp:
