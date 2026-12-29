@@ -1,14 +1,39 @@
-# Automatic handoff when switching devices or AI assistants
+# Unplug and switch development hosts
 
-The owner’s standing request applies when they stop development to move to another device or AI assistant. It covers Windows, Mac, iPhone and Android. Finish the handoff automatically on `codex/source-recovery-checkpoint` in `JimmyLeung-GNS/DAPRemote`. An explicit pause stays in effect until the owner resumes. Keep active development and handoff separate.
+During development the assistant runs this handoff when the owner says they need to unplug, are unplugging, already unplugged or are stopping to switch computers, devices or AI assistants. No second request for GitHub or Teams is needed. Default to Windows → Mac or Mac → Windows. Respect an explicit destination or exception. “I'll plug it in later”, discussing this rule, a cable step during a test and an unexpected disconnect do not trigger publication. No USB listener or scheduled task is involved.
 
-## Before ending the session
+## Release hardware first
 
-1. Stop feature development. Safely finish or stop running commands/agents and record their real outcomes. Do not start extra feature work or tests merely to delay the stop.
-2. Update status.md, development-handoff.md and affected evidence/runbooks: completed work, current branch and source revisions, built versus installed packages/hashes, commands/results/failures, actual device state, unknowns, remaining requirements and exact next steps. Preserve user decisions, including shared Flutter UI/native Bluetooth, Mango playback and accepted optional UI modes. Never promote simulated or source-local results to physical phone/audio acceptance.
-3. Review intentional changes and exclude signing keys, credentials, private data and unrelated edits. Commit and push the checkpoint branch to the authorized repository. Compare the full 40-character SHA from `git rev-parse HEAD` with the advertised branch from `git ls-remote --exit-code origin refs/heads/codex/source-recovery-checkpoint`. Verify the remote even when the tree is clean. Preserve any newer work. Never force-push. On failure, state the last verified remote commit and keep a local recovery copy.
-4. Refresh the existing local bundle/manifest when available. Clearly distinguish tracked GitHub documentation/source from ignored artifacts, packages, raw logs and signing material. List anything needed separately. Never request or upload signing material, accounts or credentials. A new development host can work on source without a private key. An in-place update requires a verified matching signer.
-5. Return the repository link, branch, verified commit, separate transfer requirements and the prompt below, inserting the actual checkpoint. Mark the goal paused only for an explicit user pause/stop request where the environment supports it. Do not call the unfinished system complete.
+1. Stop feature work. Check active installs, transfers and tests. Finish a critical write safely. Stop any active artwork pass with **Stop** if available and let the pending page settle. If already disconnected, record the last known point and interrupted checks. Do not ask for reconnection just to publish.
+2. Tell the owner promptly when the devices can be unplugged. If a write is still active, identify it and report as soon as it finishes. GitHub and Teams can finish afterwards without hardware.
+3. Update `docs/status.md`, `docs/development-handoff.md` and affected evidence with dated results, commands, versions, built versus installed packages, unknowns, restrictions and next actions. Keep hardware, hearing, builds, simulation and CI distinct. Preserve private reports and local logs.
+
+## Publish and verify
+
+The assistant runs these steps. Use Python 3.9+ (`python` on Windows or `python3` on Mac), Git and the existing HTTPS credential manager or signed-in GitHub CLI. Do not request or share credentials. Work in the checkout root.
+
+1. Inspect `git status --short --branch`, staged and unstaged diffs and untracked files before `git fetch --no-tags origin codex/source-recovery-checkpoint main`. Verify the canonical fetch and push destination. Preserve newer work on both hosts. Reconcile differences without overwriting edits. Leave unrelated edits safe in their original checkout and use a clean worktree if needed.
+2. On `codex/source-recovery-checkpoint`, review local commits ahead of GitHub and stage intended source, tests and documentation by explicit path. Exclude secrets, signing files, personal data, raw audits, binaries and screenshots. Run `git diff --cached --check`, review the staged diff and commit with a meaningful message. If nothing changed, reuse the existing commit. Pin the full reviewed SHA with `$sha = git rev-parse HEAD` in PowerShell or `sha=$(git rev-parse HEAD)` on Mac.
+3. Run each command below separately. Stop on a nonzero exit and resolve or wait before continuing. Start with a read-only check. After the push settles, if path filters left missing workflows, repeat that check **once** with `--dispatch-missing`. It requests missing simulator runs and exits incomplete. Never supply signing-transfer inputs. Recheck without the flag until all three succeed on that branch and SHA. Apply the same rule to `check --both`.
+
+```sh
+python scripts/unplug_handoff.py "$sha" publish
+python scripts/unplug_handoff.py "$sha" check
+python scripts/unplug_handoff.py "$sha" promote
+python scripts/unplug_handoff.py "$sha" check --both
+python scripts/unplug_handoff.py "$sha" finish --changes "Reviewed changes and installed versions" --next "First check and remaining blockers"
+```
+
+Replace both summaries with facts. To override the destination add `--to Windows`, `--to Mac`, `--to Android` or `--to iPhone` to `finish`. The helper verifies full branch heads via `git ls-remote`, the latest run and its required job on the exact attempt. Promotion uses a normal fast-forward push. Never force-push. A moved tip, skipped required job or failed run blocks promotion. Inspect failure evidence, fix relevant failures, commit and restart with the new SHA. GitHub deployment covers both branches and six results. It grants no permission to install on devices, release to stores or change permissions. Refresh any local source bundle/manifest in use separately without requiring devices.
+
+## Complete the Teams handoff
+
+- `finish` prints the destination prompt on stdout and run links on stderr. Check against the evidence and include constraints and any separate transfer requirements. If publication is genuinely blocked, prepare a partial handoff giving the last verified remote SHA, what remains local and the blocker. Never claim success prematurely.
+- **Send it yourself once** through the Teams desktop app to the owner's pinned self-chat only. Verify the signed-in owner's name and self-chat marker in the header. Use the existing signed-in app without a connector, account linking, new chat, channel or email. Follow host desktop rules. On Windows use accessible background controls first. Warn and wait for readiness if foreground input is needed unless already authorized for that interaction. Preserve the owner's draft, clipboard and input.
+- Before sending or retrying, look for this handoff in the self-chat. Verify the outgoing message, cleared composer and sent indicator. A draft, a pending send or ambiguous recipient is not delivery. If blocked, keep a private copy under ignored `artifacts/handoff/`, report delivery as unconfirmed and retry when access returns. Avoid duplicate messages on recovery.
+- Return the verified GitHub link, full SHA, CI and delivery status, next-host prompt and outstanding checks in the current conversation too. Honor a pause until the owner resumes.
+
+Retain this procedure across host changes. Retire the trigger, helper, tests and corresponding CI references together when the owner confirms development is finished. Preserve historical evidence.
 
 ## Destination preparation
 
@@ -22,7 +47,7 @@ Do not assume `main` is current. On an existing checkout, inspect uncommitted ch
 
 ## Continuation prompt
 
-Replace the checkpoint placeholder with the verified pushed commit in the outgoing reply:
+Use the generated prompt above for normal handoffs. If the helper is unavailable, use this template with the verified remote SHA, actual deployment and delivery status, current evidence and destination-specific next steps.
 
 ```text
 Continue development of DAP Remote from repository
@@ -53,8 +78,6 @@ claim unverified hardware features work. Read the current handoff test report
 and physical runbook before installing or testing controller handoff.
 
 Complete independent work when hardware or signing is unavailable and record
-precise next steps. Never request or upload keys or credentials. Whenever I
-stop to switch devices or AI assistants, update the evidence, commit and push the
-intended changes, verify the remote checkpoint, and give me a fresh continuation
-prompt plus any separate transfer requirements.
+precise next steps. Never request or upload keys or credentials. On an unplug or device/AI switch request, follow docs/device-switch-handoff.md
+through both GitHub branches, the Teams desktop self-chat and the new prompt.
 ```

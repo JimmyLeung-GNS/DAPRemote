@@ -2,6 +2,8 @@
 
 ## Check the installed builds first
 
+**29 December 2026 · Windows to Mac.** The shared phone and LyricsLive target **0.2.0 (31)**. Recover.Me and LyricsLive were last verified on **30**. Series 8 and launcher remain on **15**. Check identities and approvals locally before an authorized in-place update. Leave Companion `30d028ed249e…` installed. Use the [latest handoff](development-handoff.md) and [open physical checks](test-results/2026-12-29-windows-artwork-sync.md#remaining-device-checks) before older records. Follow the [unplug procedure](device-switch-handoff.md) when leaving this host.
+
 **28 December 2026 · 17:01 HKT.** Use **0.2.0 (25)** for the shared iPhone Release and LyricsLive and **0.2.0 (13)** for Watch and launcher. See the [current physical checks](test-results/2026-12-28-mac-handoff.md). The commands below read the checkout to determine expected versions.
 
 **27 December 2026.** Use **0.2.0 (13)** for shared Remote and LyricsLive and **0.2.0 (11)** for Watch and its launcher. Start with [the physical checklist](test-results/2026-12-27-slow-lyrics.md#physical-apple-checks). Earlier build labels below belong to prior checkpoints.

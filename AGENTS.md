@@ -24,9 +24,13 @@ Owner preference, 1 November 2026: do routine playback tests directly, without a
 
 On 30 October 2026 the user explicitly chose to switch development to **another Windows PC**, superseding the 29 October stay-on-this-PC instruction. The exporting checkout is `C:\GitHub\DX340Remote`; verify the portable checkpoint and inventory the next PC's actual workspace/toolchain rather than assuming the same paths. Read `docs/device-switch-handoff.md` for the standing handoff procedure and `docs/device-continuation.md` for this Windows transfer/resume and `docs/windows-continuation.md` for the prior local build workflow. Mac/Xcode remains the separate iPhone build/validation host.
 
-### Standing instruction: stopping to switch devices
+### Standing instruction for unplugging or switching hosts
 
-Whenever the user says to stop development because they are switching devices, perform the handoff automatically without asking for confirmation. This applies to iPhone, Android, Windows and Mac destinations. The user authorizes checkpoint commits and pushes to the existing `JimmyLeung-GNS/DAPRemote` GitHub repository for this purpose.
+During development, when the owner says they need to unplug, are unplugging, have unplugged or are stopping to switch machines, devices or AI assistants, **run [the handoff](docs/device-switch-handoff.md) immediately** without asking for routine confirmation. Windows normally hands off to Mac and Mac to Windows. Honor any named destination or explicit exception. A future reconnect, a temporary cable step in a test, a quoted example and a USB dropout do not trigger publication.
+
+Release the devices first and tell the owner promptly. Keep going without hardware. The owner authorizes committing reviewed project work, pushing `codex/source-recovery-checkpoint` in `JimmyLeung-GNS/DAPRemote`, checking all three workflows, fast-forwarding `main` only after success and checking all three there. Use `scripts/unplug_handoff.py` as documented. Deployment here covers GitHub only. Never imply device installation or store publication.
+
+Send one verified handoff through the Teams desktop app to the owner's pinned self-chat only, even if the request did not repeat “Teams”. Use the signed-in app without linking an account. Follow desktop sharing rules. Include the verified full SHA, results, outstanding work and a destination-specific prompt in chat too. Report any blockage truthfully and resume from the last verified step. Keep this rule across sessions until the owner ends development and retires it.
 
 Stop feature implementation; safely finish or stop any running work and preserve its outcome. Update `docs/status.md` with completed work, commands/results, unresolved facts and next actions. Store device inventory, capability findings and physical test results under `docs/`. Label each result as verified, failed, blocked or not tested, identifying device, OS, app versions and evidence.
 

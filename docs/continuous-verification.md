@@ -1,5 +1,9 @@
 # Development verification on GitHub
 
+## 29 December 2026 · Windows and Mac handoffs
+
+Follow the [unplug procedure](device-switch-handoff.md#publish-and-verify) for publication, including changes that only touch documentation. The [helper](../scripts/unplug_handoff.py) checks a pinned SHA on each branch and will request missing workflows when run with `check --dispatch-missing`. Wait for push events first. The staged Mac job includes the [offline handoff tests](../scripts/test_unplug_handoff.py). These use local Git repositories and simulated Actions results. They cannot operate Teams or publish to GitHub. Keep actual branch links and device observations separate.
+
 ## 27 December 2026 · Refresh after sleep
 
 [Offline checks, previous CI and limits](test-results/2026-12-27-sleep-refresh.md#automated-checks). Verify each workflow for the exact checkpoint SHA. If only the matching test files changed under `phone` and `apple`, run Mac preparation manually on that branch. Keep the simulator's synthetic return, matching saved offer and Watch results distinct from personal signing, Apple Bluetooth and actual delivery.

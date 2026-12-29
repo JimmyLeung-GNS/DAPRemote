@@ -1,9 +1,9 @@
 name: Mac runner and staged iPhone preparation
 on:
   push:
-    paths: ['phone/lib/lyrics*.dart', 'phone/ios/Runner/*Lyric*.swift', 'apple/ProtocolModels/*Lyric*.swift', 'scripts/build-phone-ios.sh', 'scripts/check-lyric-restart.py', 'scripts/mac-iphone-tests.py', 'scripts/test_mac_iphone*.py', 'scripts/verify-device-checkpoint.py', 'scripts/test_device_checkpoint.py', '.github/workflows/apple-preparation.yml']
+    paths: ['phone/lib/lyrics*.dart', 'phone/ios/Runner/*Lyric*.swift', 'apple/ProtocolModels/*Lyric*.swift', 'scripts/build-phone-ios.sh', 'scripts/check-lyric-restart.py', 'scripts/mac-iphone-tests.py', 'scripts/test_mac_iphone*.py', 'scripts/verify-device-checkpoint.py', 'scripts/test_device_checkpoint.py', 'scripts/unplug_handoff.py', 'scripts/test_unplug_handoff.py', '.github/workflows/apple-preparation.yml']
   pull_request:
-    paths: ['phone/lib/lyrics*.dart', 'phone/ios/Runner/*Lyric*.swift', 'apple/ProtocolModels/*Lyric*.swift', 'scripts/build-phone-ios.sh', 'scripts/check-lyric-restart.py', 'scripts/mac-iphone-tests.py', 'scripts/test_mac_iphone*.py', 'scripts/verify-device-checkpoint.py', 'scripts/test_device_checkpoint.py', '.github/workflows/apple-preparation.yml']
+    paths: ['phone/lib/lyrics*.dart', 'phone/ios/Runner/*Lyric*.swift', 'apple/ProtocolModels/*Lyric*.swift', 'scripts/build-phone-ios.sh', 'scripts/check-lyric-restart.py', 'scripts/mac-iphone-tests.py', 'scripts/test_mac_iphone*.py', 'scripts/verify-device-checkpoint.py', 'scripts/test_device_checkpoint.py', 'scripts/unplug_handoff.py', 'scripts/test_unplug_handoff.py', '.github/workflows/apple-preparation.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,12 +26,16 @@ jobs:
           python3 - <<'PY' > artifacts/mac-preparation-tests.txt 2>&1
           import unittest
           loader = unittest.TestLoader()
+          handoff = loader.discover('scripts', pattern='test_unplug_handoff.py')
+          if handoff.countTestCases() < 10:
+              raise SystemExit('Missing Windows/Mac handoff tests')
           suite = unittest.TestSuite([
+              handoff,
               loader.discover('scripts', pattern='test_mac_iphone*.py'),
               loader.discover('scripts', pattern='test_device_checkpoint.py'),
           ])
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 18:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 28:
               raise SystemExit('All provenance/symlink/checkpoint guards must execute on macOS')
           PY
       - name: Install the pinned Flutter SDK

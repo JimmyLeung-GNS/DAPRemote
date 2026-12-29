@@ -38,7 +38,7 @@ On the DX340 and Pixel 9a, all 20 nearby cold launches with the stronger Bluetoo
 
 For a new development environment or another assistant, start with the [continuation prompts, build versions and next checks](docs/continue-with-another-ai.md).
 
-[Latest Windows checks](docs/test-results/2026-12-29-dap-remote.md) cover the Pixel, the DX340, and a separate offline two-player simulation. The next physical iPhone and Watch checks need a Mac.
+The [Windows update](docs/test-results/2026-12-29-windows-artwork-sync.md) covers Remote 31 on the Pixel. A confirmed Bluetooth pass with the player is still needed to check [artwork sync](docs/test-results/2026-12-29-artwork-sync.md). For development across Windows and Mac, use the [unplug and switch procedure](docs/device-switch-handoff.md).
 
 ## Earlier checkpoints
 

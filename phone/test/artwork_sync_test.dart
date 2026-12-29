@@ -241,44 +241,45 @@ void main() {
     },
   );
 
+  // Synthetic labels and JPEGs, using the measured page geometry only.
+  // Each pair gives the first numbered row and the visible pictures.
+  const overviewForward = [
+    (0, 'xxxxx---'),
+    (8, 'xxxxx---'),
+    (15, '-xxxxx--'),
+    (23, '-xxxx---'),
+    (31, 'xxxxx---'),
+    (38, '-xxxxx--'),
+    (46, '-xxxxx--'),
+    (54, '-xxxx---'),
+    (62, 'xxxxx---'),
+    (69, '-xxxxx--'),
+    (77, '-xxxxx--'),
+    (85, 'xxxxx---'),
+    (93, 'xxxxx---'),
+    (100, '-xxxxx--'),
+    (102, '-xxxxx'),
+  ];
+  const overviewBack = [
+    (94, '-xxxxx---'),
+    (87, 'xxxxx---'),
+    (79, '-xxxx---'),
+    (71, '-xxxxx--'),
+    (64, 'xxxxx---'),
+    (56, 'xxxxx---'),
+    (48, '-xxxx---'),
+    (40, '-xxxxx--'),
+    (33, 'xxxxx---'),
+    (25, 'xxxxx---'),
+    (17, '-xxxxx--'),
+    (9, '-xxxxx--'),
+    (2, 'xxxxx---'),
+    (0, 'xxxxx---'),
+  ];
+
   test(
     'The 108-playlist layout recovers 24 more covers on the return scroll',
     () async {
-      // Synthetic labels and JPEGs, using the measured page geometry only.
-      // Each pair gives the first numbered row and the visible pictures.
-      const forward = [
-        (0, 'xxxxx---'),
-        (8, 'xxxxx---'),
-        (15, '-xxxxx--'),
-        (23, '-xxxx---'),
-        (31, 'xxxxx---'),
-        (38, '-xxxxx--'),
-        (46, '-xxxxx--'),
-        (54, '-xxxx---'),
-        (62, 'xxxxx---'),
-        (69, '-xxxxx--'),
-        (77, '-xxxxx--'),
-        (85, 'xxxxx---'),
-        (93, 'xxxxx---'),
-        (100, '-xxxxx--'),
-        (102, '-xxxxx'),
-      ];
-      const backward = [
-        (94, '-xxxxx---'),
-        (87, 'xxxxx---'),
-        (79, '-xxxx---'),
-        (71, '-xxxxx--'),
-        (64, 'xxxxx---'),
-        (56, 'xxxxx---'),
-        (48, '-xxxx---'),
-        (40, '-xxxxx--'),
-        (33, 'xxxxx---'),
-        (25, 'xxxxx---'),
-        (17, '-xxxxx--'),
-        (9, '-xxxxx--'),
-        (2, 'xxxxx---'),
-        (0, 'xxxxx---'),
-      ];
       final b = _Bridge();
       final r = await _start(b);
       var reads = 0;
@@ -290,15 +291,15 @@ void main() {
           r.stopArtworkSync();
           return;
         }
-        if (reads == forward.length) before = r.artworkProgress?.gaps;
-        final (start, mask) = [...forward, ...backward][reads];
+        if (reads == overviewForward.length) before = r.artworkProgress?.gaps;
+        final (start, mask) = [...overviewForward, ...overviewBack][reads];
         final positions = List.generate(mask.length, (i) => start + i);
         final page = _frame(
           'Playlists',
           'view${reads++}',
           positions,
           page: q['page'] as int? ?? 0,
-          more: reads != forward.length,
+          more: reads != overviewForward.length,
           from: q['parent'] as String?,
           gaps: positions.where((p) => mask[p - start] == '-').toSet(),
         );
@@ -311,6 +312,122 @@ void main() {
       expect(r.artworkProgress?.gaps, 14);
       expect(r.artworkProgress?.stage, ArtworkStage.headers);
       _readOnly(b);
+    },
+  );
+
+  test(
+    'Confirm cold Resume at playlist 53 and keep identically named tracks in all 108 folders separate',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('playlist-resume-');
+      addTearDown(() => dir.delete(recursive: true));
+      final slots = <int, String>{};
+      final tracks = <String, int>{};
+      final visited = <int>[];
+      final headers = <int>{};
+      var revision = 0;
+      void respond(_Bridge bridge, Remote remote, {bool interrupt = false}) {
+        var section = '';
+        final controls = <String, int>{};
+        bridge.reply = (request) {
+          final id = 'page${revision++}';
+          section = request['section'] as String? ?? section;
+          final parent = request['parent'] as String?;
+          final page = request['page'] as int? ?? 0;
+          late Json frame;
+          if (section != 'Playlists') {
+            frame = _frame(section, id, []);
+          } else if (controls[parent] case final int folder) {
+            // Each new folder has identical track identities but different art.
+            frame = _frame(
+              '',
+              id,
+              [0, 1, 2, 3],
+              from: parent,
+              playlist: 'Track $folder',
+            )..addAll(_image(1000 + folder));
+            if (remote.artworkProgress?.stage == ArtworkStage.headers) {
+              headers.add(folder);
+              for (final row in frame['items'] as List<Json>) {
+                row.remove('thumb');
+                row.remove('thumbKey');
+              }
+            } else {
+              visited.add(folder);
+              for (final row in frame['items'] as List<Json>) {
+                final code = 2000 + 4 * folder + (row['position'] as int);
+                tracks[CoverStore.playlistTrackSlot(slots[folder]!, row)] =
+                    code;
+                row.addAll(_image(code));
+              }
+              if (interrupt && folder == 52) remote.stopArtworkSync();
+            }
+            controls.clear();
+          } else {
+            final (start, mask) = parent?.endsWith(':previous') == true
+                ? overviewBack[overviewBack.length - 1 - page]
+                : overviewForward[page];
+            final positions = List.generate(mask.length, (i) => i + start);
+            frame = _frame(
+              'Playlists',
+              id,
+              positions,
+              from: parent,
+              page: page,
+              more: page + 1 < overviewForward.length,
+              gaps: positions.where((p) => mask[p - start] == '-').toSet(),
+            );
+            controls.clear();
+            for (final row in frame['items'] as List<Json>) {
+              final position = row['position'] as int;
+              slots[position] = CoverStore.slot('Playlists', row);
+              controls[row['id'] as String] = position;
+            }
+          }
+          remote.accept(apple(frame: frame));
+        };
+      }
+
+      final first = _Bridge(dir.path);
+      final r = await _start(first);
+      respond(first, r, interrupt: true);
+      expect(await r.syncArtwork(r.artworkGesture), isFalse);
+      await r.covers.settled;
+      _readOnly(first);
+      expect(headers, hasLength(14));
+      expect(visited, List.generate(53, (i) => i));
+      expect(r.artworkBookmark?.stage, ArtworkStage.tracks);
+      expect(r.artworkBookmark?.index, 52);
+
+      final second = _Bridge(dir.path);
+      final next = await _start(second);
+      await next.covers.start();
+      expect(second.requests, isEmpty);
+      expect(next.artworkBookmark?.index, 52);
+      respond(second, next);
+      expect(await next.syncArtwork(next.artworkGesture), isTrue);
+      _readOnly(second);
+      expect(visited.skip(53), List.generate(56, (i) => 52 + i));
+      expect(next.artworkProgress?.total, 540);
+      expect(next.artworkProgress?.gaps, 0);
+      expect(next.artworkTemporary, isFalse);
+
+      final saved = CoverStore(() async => dir.path);
+      await saved.start();
+      expect(saved.artworkBookmark(player), isNull);
+      expect(slots, hasLength(108));
+      expect(tracks, hasLength(432));
+      for (final MapEntry(key: position, value: slot) in slots.entries) {
+        final detail = saved.detailSlot(player, slot, '');
+        final tile = saved.lookup(player, '', slot: slot);
+        final header = saved.lookup(player, '', slot: detail);
+        if (tile != null) expect(tile, variant(position));
+        if (header != null) expect(header, variant(1000 + position));
+        expect(header ?? tile, isNotNull, reason: 'folder $position');
+      }
+      for (final MapEntry(key: slot, value: code) in tracks.entries) {
+        expect(saved.lookup(player, '', slot: slot), variant(code));
+        expect(saved.lookup(other, '', slot: slot), isNull);
+      }
     },
   );
 
