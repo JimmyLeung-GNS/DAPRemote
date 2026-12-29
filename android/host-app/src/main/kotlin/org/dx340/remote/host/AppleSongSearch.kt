@@ -26,7 +26,21 @@ internal object AppleSongSearch {
         if (expected == null) text.isNullOrEmpty() || hint && text.toString() == HINT
         else !hint && expected.isNotEmpty() && text?.toString() == expected
 
-    fun view(nodes: List<UiNode>, parsed: ParsedAppleUi, filtered: Boolean): UiNode? {
+    enum class Availability { NONE, SUSPENDED, READY }
+
+    // A clipped download badge can make a single Songs page non-actionable.
+    // Keep only the origin of an already verified, unfiltered list. Never
+    // carry the field, a row action or permission to edit past that page.
+    fun availability(nodes: List<UiNode>, parsed: ParsedAppleUi, filtered: Boolean,
+                     previous: Availability? = null): Availability {
+        if (previous == Availability.NONE) return Availability.NONE
+        if (view(nodes, parsed, filtered) != null) return Availability.READY
+        if (previous == null || filtered || parsed.rows.none { !it.playable } ||
+            parsed.rows.any { it.browsable } || field(nodes, parsed, false) == null) return Availability.NONE
+        return Availability.SUSPENDED
+    }
+
+    private fun field(nodes: List<UiNode>, parsed: ParsedAppleUi, filtered: Boolean): UiNode? {
         if (parsed.title != "Songs" || parsed.back == null || parsed.downloadedRoot || parsed.playlist ||
             parsed.hiddenTitle || parsed.layer != null || parsed.collectionSize != null ||
             ApplePageVisibility.surface(nodes.filter { it.parent == "0" }.map { it.id to it.className }) !=
@@ -53,6 +67,12 @@ internal object AppleSongSearch {
         } else if (clears.isNotEmpty()) return null
         if (parsed.rows.isEmpty() && (!filtered || list.forward || list.backward ||
                 nodes.any { it.path.startsWith(list.path + ".") })) return null
+        return search
+    }
+
+    fun view(nodes: List<UiNode>, parsed: ParsedAppleUi, filtered: Boolean): UiNode? {
+        val search = field(nodes, parsed, filtered) ?: return null
+        val list = nodes.single { it.id == ID + "library_details_list" }
         for (row in parsed.rows) {
             if (!row.playable || row.browsable || row.title.isBlank() ||
                 nodes.none { it.path == row.path && it.parent == list.path && it.id == ID + "small_list_d_item" &&

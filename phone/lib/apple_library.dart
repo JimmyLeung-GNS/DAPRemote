@@ -37,8 +37,44 @@ class _SaveCoversState extends State<SaveCovers> {
     final remote = widget.remote;
     final location = remote.listLocation;
     if (location == null || !remote.canSaveSection) return;
+    final earlier = remote.earlierCovers;
+    if (earlier) {
+      final revision = remote.library['revision'];
+      final identity = remote.listIdentity;
+      final proceed = await showAdaptiveDialog<bool>(
+        context: context,
+        builder: (context) {
+          Widget option(String title, bool yes) {
+            void select() => Navigator.pop(context, yes);
+            return widget.ios
+                ? CupertinoDialogAction(onPressed: select, child: Text(title))
+                : TextButton(onPressed: select, child: Text(title));
+          }
+
+          return AlertDialog.adaptive(
+            scrollable: true,
+            title: const Text('Check earlier covers?'),
+            content: const Text(
+              'Some pictures may have been hidden behind the player controls. '
+              'Look back up to four pages in this list and save any visible covers. '
+              'This works offline and can wake the player.',
+            ),
+            actions: [option('Cancel', false), option('Check covers', true)],
+          );
+        },
+      );
+      if (!mounted ||
+          proceed != true ||
+          !identical(remote, widget.remote) ||
+          !identical(identity, remote.listIdentity) ||
+          remote.library['revision'] != revision ||
+          !remote.earlierCovers ||
+          !remote.canSaveSection) {
+        return;
+      }
+    }
     FocusScope.of(context).unfocus();
-    final ok = await remote.saveSection(location);
+    final ok = await remote.saveSection(location, earlier: earlier);
     if (!ok || !mounted || location != remote.listLocation) return;
     setState(() {
       _result = remote.temporaryCovers
@@ -66,8 +102,12 @@ class _SaveCoversState extends State<SaveCovers> {
         ? remote.temporaryCovers
               ? 'Some covers are temporary. Check Setup.'
               : remote.savedCovers
+        : remote.earlierCovers
+        ? 'Check earlier covers'
         : 'Save covers from up to four more pages of ${remote.appleSection}';
-    final title = working ? 'Stop $progress' : _result ?? 'Save covers';
+    final title = working
+        ? 'Stop $progress'
+        : _result ?? (remote.earlierCovers ? 'Look back' : 'Save covers');
     final compact =
         widget.compact ||
         (remote.hasSongSearch && widget.ios) ||
@@ -85,7 +125,9 @@ class _SaveCoversState extends State<SaveCovers> {
             working
                 ? Icons.stop_circle_outlined
                 : _result == null
-                ? Icons.download_outlined
+                ? remote.earlierCovers
+                      ? Icons.history
+                      : Icons.download_outlined
                 : remote.temporaryCovers || remote.covers.savedCount == 0
                 ? Icons.info_outline
                 : Icons.check_circle_outline,

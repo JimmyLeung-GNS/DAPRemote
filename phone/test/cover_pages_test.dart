@@ -144,6 +144,7 @@ void main() {
     () async {
       final c = CoverStore(() async => dir.path);
       await c.start();
+      expect(CoverStore.imageLimit, greaterThan(1024));
       // Fill the cache and repeat half the images on another list.
       String playlist(int n) =>
           CoverStore.slot('Playlists', {'position': n, 'rowKey': '3' * 32});
@@ -170,6 +171,7 @@ void main() {
       expect(reopened.known(player), isEmpty);
       expect(dir.listSync(), isEmpty);
     },
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 
   test(
@@ -183,10 +185,10 @@ void main() {
       for (var i = 0; i < 120; i++) {
         _add(c, i);
       }
-      for (int i = 0; i < 3200; i++) {
+      for (int i = 0; i < 6000; i++) {
         final index = i % 119;
         c.acceptPreview(player, keys[index], '', slot: slot(i));
-        c.acceptPreview(player, keys[119], '', slot: slot(4000 + i));
+        c.acceptPreview(player, keys[119], '', slot: slot(6000 + i));
       }
       await c.settled;
       expect(c.savedCount, 120);
@@ -194,15 +196,16 @@ void main() {
       expect(dir.listSync().where((f) => f.path.endsWith('.jpg')).length, 120);
       final reopened = CoverStore(() async => dir.path);
       await reopened.start();
-      for (int i = 0; i < 3200; i++) {
+      for (int i = 0; i < 6000; i++) {
         expect(reopened.lookup(player, '', slot: slot(i)), variant(i % 119));
-        expect(reopened.lookup(player, '', slot: slot(4000 + i)), variant(119));
-        expect(reopened.lookup(other, '', slot: slot(4000 + i)), isNull);
+        expect(reopened.lookup(player, '', slot: slot(6000 + i)), variant(119));
+        expect(reopened.lookup(other, '', slot: slot(6000 + i)), isNull);
       }
       expect(reopened.lookup(player, _hash(413), slot: slot(0)), isNull);
       await reopened.clear();
       expect(dir.listSync(), isEmpty);
     },
+    timeout: const Timeout(Duration(minutes: 3)),
   );
   test('a single repeated album cannot evict an unrelated picture', () async {
     final c = store(limit: 2);

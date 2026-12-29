@@ -66,10 +66,11 @@ Future<Uint8List?> preparePersonalCover(Uint8List bytes) async {
   }
 }
 
-enum _Action { choose, use, remove, apply, playing }
+enum _Action { choose, use, remove, apply, playing, search }
 
 /// Called after an intentional hold on a blank, personal or now playing tile.
-/// No player command, Apple Music navigation, network or sharing action.
+/// Personal files stay local. Only an explicit Search downloads choice
+/// sends a browse request for a blank, uniquely identified Songs row.
 Future<void> chooseCover(
   BuildContext context,
   Remote remote,
@@ -137,6 +138,7 @@ Future<void> chooseCover(
   Future<_Action?> review({Uint8List? prepared}) {
     final live = prepared == null ? target.playingImage : null;
     final image = prepared ?? target.current ?? live;
+    final search = image == null && remote.canSearchCover(target);
     final full =
         target.current == null &&
         remote.covers.personalCount >= CoverStore.personalLimit;
@@ -219,6 +221,14 @@ Future<void> chooseCover(
                           ? 'Changes here only affect this phone.'
                           : 'Use a local JPEG or PNG up to 8 MB. Only a small square preview is saved on this phone.',
                     ),
+                    if (search) ...[
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Search the player’s downloads for this song. This opens '
+                        'search results and can wake the player. Only an exact '
+                        'match can fill this cover.',
+                      ),
+                    ],
                     if (askFolder) ...[
                       const SizedBox(height: 8),
                       Semantics(
@@ -270,6 +280,7 @@ Future<void> chooseCover(
               ),
               actions: [
                 button(full ? 'Close' : 'Cancel', null),
+                if (search) button('Search downloads', _Action.search),
                 if (!changed &&
                     !full &&
                     prepared == null &&
@@ -302,6 +313,7 @@ Future<void> chooseCover(
   try {
     final action = await review();
     if (action == null || !current()) return;
+    if (action == _Action.search) return remote.searchCover(target);
     Uint8List? preview = action == _Action.apply ? target.current : null;
     if (action == _Action.playing) {
       preview = await preparePersonalCover(target.playingImage!);

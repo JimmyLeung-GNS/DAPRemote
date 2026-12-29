@@ -789,6 +789,8 @@ class Remote extends ChangeNotifier {
     bool awaitingHeader,
     List<String> keys,
     Set<String> missing,
+    Map<int, String> songSlots,
+    Stopwatch? songAge,
   })?
   _pendingAppleImages;
   Object _personalGrant = Object();
@@ -995,6 +997,20 @@ class Remote extends ChangeNotifier {
         tile;
   }
 
+  // Apple Music 7.1 labels only the built-in Favourite Songs detail
+  // with two trailing nonbreaking spaces. Mirror the pinned Companion
+  // exception for position zero. Never trim arbitrary playlist names.
+  bool _firstFavourite(Json item) =>
+      appleSection == 'Playlists' &&
+      fromBeginning &&
+      page == 0 &&
+      item['position'] == 0 &&
+      item['title'] == 'Favourite Songs' &&
+      item['browsable'] == true &&
+      item['playable'] == false &&
+      libraryRows.firstOrNull?['id'] == item['id'] &&
+      _previewSlot(item).isNotEmpty;
+
   // The native bridges echo the parent used to open a collection. The
   // original parent lives on the run while page requests use scroll IDs.
   bool get _matchesCollection {
@@ -1005,7 +1021,12 @@ class Remote extends ChangeNotifier {
         !run.assisted ||
         appleLayout != 'tracks' ||
         appleSection.isNotEmpty ||
-        context['title'] != library['title']) {
+        (context['title'] != library['title'] &&
+            !(context['firstFavourite'] == true &&
+                context['section'] == 'Playlists' &&
+                context['title'] == 'Favourite Songs' &&
+                library['title'] == 'Favourite Songs\u00a0\u00a0' &&
+                library['albumTracks'] != true))) {
       return false;
     }
     return context['collectionId'] != null
@@ -1655,7 +1676,8 @@ class Remote extends ChangeNotifier {
     }
     final search = _coverSearch;
     _coverSearch = null;
-    search?.fill(this, frame, rows);
+    final songSlots = <int, String>{};
+    search?.fill(this, frame, rows, songSlots);
     final key = textValue(frame['thumbKey']);
     if (key.isNotEmpty && appleSection.isEmpty && appleLayout == 'tracks') {
       final hit = _matchesCollection;
@@ -1668,9 +1690,11 @@ class Remote extends ChangeNotifier {
         slot: covers.detailSlot(_coverScope, hit ? _displayParent : '', thumb),
       );
       _collectionCover = {
-        'title': frame['title'],
+        'title': hit ? _collectionCover!['title'] : frame['title'],
         'collectionId': frame['collectionId'],
         if (hit) 'section': _collectionCover?['section'],
+        if (hit && _collectionCover?['firstFavourite'] == true)
+          'firstFavourite': true,
         if (hit) 'playlistPage': _collectionCover?['playlistPage'],
         if (hit) 'artist': _collectionCover?['artist'],
         if (hit) 'displaySlot': _displayParent,
@@ -1709,6 +1733,8 @@ class Remote extends ChangeNotifier {
           awaitingHeader: awaitingHeader,
           keys: keys,
           missing: missing,
+          songSlots: songSlots,
+          songAge: songSlots.isEmpty ? null : search?._age,
         );
       }
     }
@@ -1767,10 +1793,18 @@ class Remote extends ChangeNotifier {
         awaitingHeader: false,
         keys: pending.keys,
         missing: pending.missing,
+        songSlots: pending.songSlots,
+        songAge: pending.songAge,
       );
       _pendingAppleImages = pending.missing.isEmpty ? null : pending;
       _rememberAppleImages(key, rows);
       _trackCoverWrites();
+    }
+    if (pending.songSlots.isNotEmpty &&
+        (!hasSongSearch ||
+            !_coverSection ||
+            pending.songAge!.elapsed > const Duration(seconds: 30))) {
+      pending.songSlots.clear();
     }
     final received = <String, String>{};
     for (final item in [frame, ...rows]) {
@@ -1783,8 +1817,8 @@ class Remote extends ChangeNotifier {
       }
     }
     if (received.isEmpty) return;
-    // Only fill the missing hashes, including duplicate references. Do
-    // not rebuild view identities, consume a pending search or change IDs.
+    // Only fill the missing hashes, including duplicate references.
+    // Never rerun a search, rebuild view identities or change controls.
     if (received.containsKey(pending.header)) {
       final parent = _matchesCollection ? _displayParent : '';
       final thumb = _matchesCollection
@@ -1807,6 +1841,16 @@ class Remote extends ChangeNotifier {
         payload,
         slot: _previewSlot(row, displayOnly: true),
       );
+      final slot = pending.songSlots[i];
+      if (slot != null &&
+          _coverSection &&
+          hasSongSearch &&
+          songQuery.isNotEmpty &&
+          covers.lookup(_coverScope, key) != null &&
+          covers.lookup(_coverScope, '', slot: slot) == null) {
+        covers.acceptPreview(_coverScope, key, '', slot: slot);
+        pending.songSlots.remove(i);
+      }
     }
     pending.missing.removeWhere((k) => covers.lookup(_coverScope, k) != null);
     if (pending.missing.isEmpty && !pending.awaitingHeader) {
@@ -1932,10 +1976,11 @@ class Remote extends ChangeNotifier {
   // if any, still belongs to normal browsing after the user stops.
   static const coverPageLimit = 4;
   Object? _coverBatch;
+  bool _earlierCovers = false;
   int _coverPage = 0;
   bool get savingSection => _coverBatch != null;
   int get coverPage => _coverPage;
-  bool get _coverSection =>
+  bool get _coverContext =>
       !_disposed &&
       _foreground &&
       _tab == 1 &&
@@ -1948,14 +1993,41 @@ class Remote extends ChangeNotifier {
       can('canBrowse') &&
       assistedReady &&
       _run?.assisted == true &&
-      appleSections.contains(appleSection) &&
       !libraryInvalidated;
+  bool get _coverSection =>
+      _coverContext && appleSections.contains(appleSection);
+  bool get _earlierContext =>
+      _coverContext &&
+      canWake &&
+      _run?.scope == scope &&
+      library['scopeSource'] == appleMusic &&
+      library['scopeEpoch'] == state['sourceEpoch'] &&
+      switch (appleSection) {
+        'Songs' =>
+          _run!.openedAllSongs &&
+              appleLayout == 'tracks' &&
+              library['title'] == 'Songs',
+        'Playlists' =>
+          appleLayout == 'playlists' && library['title'] == 'Playlists',
+        '' =>
+          _matchesCollection &&
+              _collectionCover?['section'] == 'Playlists' &&
+              _displayParent.isNotEmpty &&
+              library['albumTracks'] != true,
+        _ => false,
+      };
+  bool get earlierCovers => savingSection
+      ? _earlierCovers
+      : !libraryLoading && _earlierContext && _run!.canReadEarlierCovers;
   bool get canSaveSection =>
-      _coverSection && !savingSection && listHasMore && canNavigateLibrary;
+      !savingSection &&
+      canNavigateLibrary &&
+      ((_coverSection && listHasMore) || earlierCovers);
 
   void _cancelCoverBatch() {
     if (savingSection) _libraryIntent = false;
     _coverBatch = null;
+    _earlierCovers = false;
     _coverPage = 0;
   }
 
@@ -1965,11 +2037,15 @@ class Remote extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<bool> saveSection(Object location) async {
+  Future<bool> saveSection(Object location, {bool earlier = false}) async {
     final run = _run;
-    if (run == null || !identical(location, run.location) || !canSaveSection) {
+    if (run == null ||
+        !identical(location, run.location) ||
+        !canSaveSection ||
+        earlier != earlierCovers) {
       return false;
     }
+    _earlierCovers = earlier;
     final ticket = _coverBatch = Object();
     final player = _coverScope;
     final section = appleSection;
@@ -1978,18 +2054,25 @@ class Remote extends ChangeNotifier {
         identical(_run, run) &&
         player == _coverScope &&
         section == appleSection &&
-        _coverSection &&
+        (earlier ? _earlierContext : _coverSection) &&
         !busy;
-    _libraryIntent = true;
+    _libraryIntent = !earlier;
     try {
-      for (var i = 1; i <= coverPageLimit && current() && run.hasMore; i++) {
+      for (var i = 1; i <= coverPageLimit && current(); i++) {
+        if (!(earlier ? run.canReadEarlierCovers : run.hasMore)) break;
         _coverPage = i;
         // Join an automatic read instead of competing for its scroll ID.
         final read = _reading;
         if (read != null) notifyListeners();
         if (!current()) return false;
-        final moved =
-            await (read?.result.future ?? _moveList(run, forward: true));
+        final moved = earlier
+            ? await _moveList(
+                run,
+                forward: false,
+                earlierCovers: true,
+                stillRequested: current,
+              )
+            : await (read?.result.future ?? _moveList(run, forward: true));
         if (!moved || !current()) return false;
       }
       if (!current()) return false;
@@ -2204,13 +2287,17 @@ class Remote extends ChangeNotifier {
         songSearch: true,
       );
     }
+    await _searchDownloads(query, _SongCoverSearch.begin(this, query));
+  }
+
+  Future<void> _searchDownloads(String query, _SongCoverSearch? search) async {
     _parents.clear();
     _collectionCover = null;
     _lastSection = 'Songs';
     await _browse({
       'parent': _LibraryRun.searchSongs,
       'songQuery': query,
-    }, _SongCoverSearch.begin(this, query));
+    }, search);
   }
 
   Future<void> _openingPage() =>
@@ -3132,7 +3219,8 @@ class Remote extends ChangeNotifier {
           final replacement = _LibraryRun(scope, next);
           read.replacementGesture = replacement.gesture;
           _run = replacement;
-        } else if (!run.move(next, read.forward)) {
+        } else if (read.earlierCovers && !run.earlierCoverPage(next) ||
+            !run.move(next, read.forward)) {
           _expireList();
           return;
         }
@@ -3165,6 +3253,7 @@ class Remote extends ChangeNotifier {
   Future<bool> _moveList(
     _LibraryRun run, {
     required bool forward,
+    bool earlierCovers = false,
     _SongReturn? songReturn,
     bool Function()? stillRequested,
   }) async {
@@ -3181,7 +3270,11 @@ class Remote extends ChangeNotifier {
         (forward ? nextPage == null : !run.canReturn)) {
       return false;
     }
-    if (run.checkOnly) return false;
+    if (run.checkOnly ||
+        earlierCovers &&
+            (forward || !run.canReadEarlierCovers || !_earlierContext)) {
+      return false;
+    }
     final parent = run.assisted
         ? library[forward ? 'parent' : 'previousId']
         : run.continuation.isEmpty
@@ -3191,10 +3284,16 @@ class Remote extends ChangeNotifier {
     final walk = songReturn != null && forward
         ? run.walkParent(songReturn.index)
         : null;
-    return _readPage(_PageRead(run, forward, songReturn: songReturn), {
-      'parent': walk ?? parent,
-      'page': number,
-    }, stillRequested: stillRequested);
+    return _readPage(
+      _PageRead(
+        run,
+        forward,
+        songReturn: songReturn,
+        earlierCovers: earlierCovers,
+      ),
+      {'parent': walk ?? parent, 'page': number},
+      stillRequested: stillRequested,
+    );
   }
 
   Future<bool> _readPage(
@@ -4614,7 +4713,9 @@ class Remote extends ChangeNotifier {
       if (reset) _checkFolderReturn(nextLibrary);
       _acceptLibrary(nextLibrary);
       if (_folderQuery != null && !canSearchFolder) _clearFolderSearch();
-      if (savingSection && (mutationPending || !_coverSection)) {
+      if (savingSection &&
+          (mutationPending ||
+              !(_earlierCovers ? _earlierContext : _coverSection))) {
         _cancelCoverBatch();
       }
       // Rejected continuations must never replace a previously saved image.
@@ -4890,6 +4991,7 @@ class Remote extends ChangeNotifier {
       _readerLifetime = Object();
       _endCoverRead();
       _coverSearch = null;
+      _pendingAppleImages?.songSlots.clear();
       _emptyLocation = Object();
       _clearQueueSearch();
       _clearFolderSearch();
@@ -5253,6 +5355,7 @@ class Remote extends ChangeNotifier {
     }
     _endCoverRead();
     _coverSearch = null;
+    _pendingAppleImages?.songSlots.clear();
     _emptyLocation = Object();
     _interruptedFolder = null;
     _browsingVolume = null;
@@ -5279,6 +5382,7 @@ class Remote extends ChangeNotifier {
       _playerPictureGrant = Object();
       _endCoverRead();
       _coverSearch = null;
+      _pendingAppleImages?.songSlots.clear();
       _emptyLocation = Object();
       _interruptedFolder = null;
       _browsingVolume = null;
@@ -5633,6 +5737,7 @@ class Remote extends ChangeNotifier {
         'title': item['title'],
         'personal': personal,
         if (appleSection == 'Playlists' && fromBeginning) 'playlistPage': page,
+        if (_firstFavourite(item)) 'firstFavourite': true,
         'artist': item['subtitle'],
         'id': id,
         'section': appleSection,

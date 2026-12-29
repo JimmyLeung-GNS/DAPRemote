@@ -262,6 +262,107 @@ void main() {
     expect(b.calls.where((c) => c.$1 == 'send'), isEmpty);
   });
 
+  // Downloaded → Playlists on Apple Music 7.1.0 has a final scroll
+  // which brings covered thumbnails into view without adding new rows.
+  Json overview(String revision, {bool last = false}) =>
+      assisted(
+        revision,
+        last ? 2 : 1,
+        last
+            ? [102, 103, 104, 105, 106, 107]
+            : [100, 101, 102, 103, 104, 105, 106, 107],
+        folders: true,
+        collection: 'playlists',
+        from: last ? 'ui:a:scroll' : 'ui:initial:scroll',
+        end: last,
+      )..addAll({
+        'appleSection': 'Playlists',
+        'appleLayout': 'playlists',
+        'scopeSource': Remote.appleMusic,
+        'scopeEpoch': 'live-${Remote.appleMusic}',
+        'title': 'Playlists',
+        'atEnd': false,
+      });
+
+  test(
+    'A final covered playlist suffix adds pictures without expiring the list',
+    () async {
+      final b = FakeBridge();
+      final r = await openApple(b, overview('a'));
+      final location = r.listLocation;
+      final tail = overview('b', last: true);
+      tail['items'][5]['thumbKey'] = 'f' * 64;
+      await appendApple(r, tail);
+      expect(r.libraryInvalidated, isFalse);
+      expect(r.listHasMore, isFalse);
+      expect(r.listLocation, same(location));
+      expect(
+        r.libraryRows.map((row) => row['position']),
+        List.generate(8, (i) => 100 + i),
+      );
+      expect(r.libraryRows.last['thumbKey'], 'f' * 64);
+      expect(b.calls, hasLength(1));
+      await r.activateRow(r.listIdentity!, 7, r.libraryRows.last);
+      expect(b.calls.last.$2, {'parent': 'ui:b:107'});
+      expect(b.calls.every((call) => call.$1 == 'browse'), isTrue);
+    },
+  );
+
+  for (final change in [
+    'continuation',
+    'unpositioned',
+    'shortened',
+    'different key',
+    'different title',
+    'different position',
+    'different flags',
+    'different collection',
+    'reused control',
+    'reused revision',
+    'missing previous',
+    'wrong parent',
+  ]) {
+    test('A final playlist suffix fails closed on $change', () async {
+      final b = FakeBridge();
+      final r = await openApple(b, overview('a'));
+      final tail = overview('b', last: true);
+      final items = tail['items'] as List;
+      switch (change) {
+        case 'continuation':
+          tail['nextPage'] = 3;
+          tail['parent'] = 'ui:b:scroll';
+        case 'unpositioned':
+          for (final row in items) {
+            row.remove('position');
+          }
+        case 'shortened':
+          items.removeLast();
+        case 'different key':
+          items[3]['rowKey'] = 'other';
+        case 'different title':
+          items[1]['title'] = 'Different';
+        case 'different position':
+          items.first['position'] = 101;
+        case 'different flags':
+          items.first['playable'] = true;
+        case 'different collection':
+          tail['collectionId'] = 'elsewhere';
+        case 'reused control':
+          items.last['id'] = 'ui:a:103';
+        case 'reused revision':
+          tail['revision'] = 'a';
+        case 'missing previous':
+          tail.remove('previousId');
+        case 'wrong parent':
+          tail['requestedParent'] = 'ui:other:scroll';
+      }
+      await appendApple(r, tail);
+      expect(r.libraryInvalidated, isTrue);
+      expect(r.libraryRows, hasLength(8));
+      expect(b.calls, hasLength(1));
+    });
+  }
+
   test('Assisted overlaps retain separate copies of repeated songs', () async {
     final b = FakeBridge();
     const repeats = {1, 2, 3};

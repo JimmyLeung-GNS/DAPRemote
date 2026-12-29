@@ -218,21 +218,24 @@ void main() {
       String key(int i) => i.toRadixString(16).padLeft(64, '0');
       first.accept(player, hash, encoded);
       await first.settled;
+      const limit = CoverStore.linkLimit;
+      const half = limit ~/ 2;
+      expect(limit, greaterThan(8192));
       for (int window = 0; window < 4; window++) {
-        for (int i = 0; i < 4096; i++) {
-          first.acceptPreview(player, hash, '', slot: key(4096 * window + i));
+        for (int i = 0; i < half; i++) {
+          first.acceptPreview(player, hash, '', slot: key(half * window + i));
         }
         await first.settled;
-        expect(await file.length(), lessThanOrEqualTo(12288 * 96));
+        expect(await file.length(), lessThanOrEqualTo(3 * half * 96));
       }
-      expect(await file.length(), 8192 * 96);
+      expect(await file.length(), limit * 96);
       expect(first.length, 1);
       expect(latin1.decode(await file.readAsBytes()), isNot(contains(player)));
       final fresh = store();
       await fresh.start();
-      expect(fresh.lookup(player, '', slot: key(8191)), isNull);
-      expect(fresh.lookup(player, '', slot: key(8192)), jpg);
-      expect(fresh.lookup(player, '', slot: key(16383)), jpg);
+      expect(fresh.lookup(player, '', slot: key(limit - 1)), isNull);
+      expect(fresh.lookup(player, '', slot: key(limit)), jpg);
+      expect(fresh.lookup(player, '', slot: key(2 * limit - 1)), jpg);
     },
   );
 

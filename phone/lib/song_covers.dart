@@ -66,11 +66,18 @@ class _SongCoverReturn {
 // write All songs slots. Carry only hashes and order across one deliberate
 // Search downloads request, never a row ID, play gesture or source path.
 class _SongCoverSearch {
-  _SongCoverSearch(this.player, this.scope, this.query, this.rows);
+  _SongCoverSearch(
+    this.player,
+    this.scope,
+    this.query,
+    this.rows,
+    this.onlySlot,
+  );
   final String player;
   final String scope;
   final String query;
   final List<_SongStamp> rows;
+  final String? onlySlot;
   final _age = Stopwatch()..start();
 
   static String _identity(Json row) {
@@ -99,7 +106,7 @@ class _SongCoverSearch {
       ),
   ];
 
-  static _SongCoverSearch? begin(Remote r, String query) {
+  static _SongCoverSearch? begin(Remote r, String query, {String? onlySlot}) {
     if (!r._coverSection ||
         !r.hasSongSearch ||
         query.isEmpty ||
@@ -109,7 +116,7 @@ class _SongCoverSearch {
     }
     final rows = snapshot(r.libraryRows);
     if (!rows.any((row) => row.key.isEmpty && row.slot.isNotEmpty)) return null;
-    return _SongCoverSearch(r._coverScope, r.scope, query, rows);
+    return _SongCoverSearch(r._coverScope, r.scope, query, rows, onlySlot);
   }
 
   // Offer one explicit search at a time. Prefer the shared first word
@@ -145,7 +152,12 @@ class _SongCoverSearch {
     return first;
   }
 
-  void fill(Remote r, Json frame, List<Json> results) {
+  void fill(
+    Remote r,
+    Json frame,
+    List<Json> results,
+    Map<int, String> pending,
+  ) {
     if (_age.elapsed > const Duration(seconds: 30) ||
         !r._coverSection ||
         !r.hasSongSearch ||
@@ -170,7 +182,8 @@ class _SongCoverSearch {
       final index = indices[keys[i]];
       if (index == null || index < 0) continue;
       final row = rows[index];
-      if (row.key.isNotEmpty ||
+      if (onlySlot != null && onlySlot != row.slot ||
+          row.key.isNotEmpty ||
           row.slot.isEmpty ||
           r.covers.lookup(player, '', slot: row.slot) != null) {
         continue;
@@ -192,15 +205,57 @@ class _SongCoverSearch {
             rows[k].slot.isNotEmpty;
       }
 
-      if (keys.length == 1
+      if ((onlySlot != null || keys.length == 1)
           ? title != query.toLowerCase()
           : !neighbor(-1) && !neighbor(1)) {
         continue;
       }
       final hash = textValue(result['thumbKey']);
-      if (hash.isNotEmpty && r.covers.lookup(player, hash) != null) {
+      if (!Remote._queueRevisionPattern.hasMatch(hash)) continue;
+      if (r.covers.lookup(player, hash) != null) {
         r.covers.acceptPreview(player, hash, '', slot: row.slot);
+      } else {
+        // Keep only a verified result index and the original display slot.
+        // A delayed payload must still pass the full page and JPEG checks.
+        pending[i] = row.slot;
       }
     }
+  }
+}
+
+extension SongCoverLookup on Remote {
+  // The personal cover dialog already binds an intentional hold to the
+  // exact missing row. A search is a separate choice, never a side effect
+  // of a hold, file pick, page visit or rendering a placeholder.
+  bool canSearchCover(PersonalCoverTarget target) {
+    if (!_coverSection ||
+        !canSearchSongs ||
+        libraryLoading ||
+        savingSection ||
+        songQuery.isNotEmpty ||
+        target.player ||
+        target.queueIndex != null ||
+        target.current != null ||
+        target.playingImage != null ||
+        !Remote.validSongQuery(target.title) ||
+        target.artist.length >= 64 ||
+        !acceptsPersonalCover(target)) {
+      return false;
+    }
+    final row = target._row;
+    return _SongCoverSearch._identity(row).isNotEmpty &&
+        CoverStore.slot('Songs', row).isNotEmpty &&
+        _run!.uniquePictureKey(textValue(row['rowKey']));
+  }
+
+  Future<void> searchCover(PersonalCoverTarget target) async {
+    if (!canSearchCover(target)) return;
+    final search = _SongCoverSearch.begin(
+      this,
+      target.title,
+      onlySlot: CoverStore.slot('Songs', target._row),
+    );
+    if (search == null) return;
+    await _searchDownloads(target.title, search);
   }
 }

@@ -326,6 +326,17 @@ class _PlaylistCoverReturn {
 /// Only ordinary, checked Downloaded pages are used. Do not keep any action
 /// IDs from the original playlist or use a search result to select music.
 class _CoverBatch {
+  // A long trip to an opened playlist is shared by all four track lookups.
+  // Looking up folder tiles requires a separate trip for each one. Budget
+  // these separately so a deep selection cannot start four long walks.
+  static const maxPlaylistPage = 16;
+  static const maxReturnPages = 24;
+  static int folderLimit(int page) => page <= 3
+      ? 4
+      : page <= 7
+      ? 2
+      : 1;
+
   _CoverBatch(
     this.player,
     this.scope,
@@ -685,6 +696,7 @@ class _CoverBatch {
       'artist': item['subtitle'],
       'id': id,
       'section': 'Playlists',
+      if (r._firstFavourite(item)) 'firstFavourite': true,
       'playlistPage': run.page,
       'thumbKey': item['thumbKey'],
       'slot': slot,
@@ -692,7 +704,7 @@ class _CoverBatch {
     if (!await _read(r, {'parent': id}) ||
         !r._matchesCollection ||
         r.library['albumTracks'] == true ||
-        r.library['title'] != label) {
+        r._collectionCover?['title'] != label) {
       return false;
     }
     return active(r);
@@ -715,16 +727,18 @@ extension LibraryCovers on Remote {
   _CoverBatch? _missingTracks({List<int> visible = const []}) {
     if (_run?.filtering == true) return null;
     if (appleSection == 'Songs') return _missingSongs(visible);
+    final depth = _run?.furthestPage ?? page;
     if (appleSection == 'Playlists' &&
         appleLayout == 'playlists' &&
         _coverSection &&
         canWake &&
         fromBeginning &&
-        page <= 3 &&
+        depth <= _CoverBatch.maxPlaylistPage &&
         library['scopeSource'] == Remote.appleMusic &&
         library['scopeEpoch'] == state['sourceEpoch']) {
       final rows = libraryRows;
       final targets = <_CoverTarget>[];
+      final limit = _CoverBatch.folderLimit(depth);
       for (final i in <int>{
         for (final i in visible)
           if (i >= 0 && i < rows.length) i,
@@ -744,11 +758,11 @@ extension LibraryCovers on Remote {
           continue;
         }
         targets.add((title: title, artist: '', slot: slot));
-        if (targets.length == 4) break;
+        if (targets.length == limit) break;
       }
       return targets.isEmpty
           ? null
-          : _CoverBatch(_coverScope, scope, '', '', targets, page);
+          : _CoverBatch(_coverScope, scope, '', '', targets, depth);
     }
     final parentPage = _collectionCover?['playlistPage'];
     if (_disposed ||
@@ -767,13 +781,13 @@ extension LibraryCovers on Remote {
         _collectionCover?['section'] != 'Playlists' ||
         parentPage is! int ||
         parentPage < 0 ||
-        parentPage > 3) {
+        parentPage > _CoverBatch.maxPlaylistPage) {
       return null;
     }
     final parent = textValue(_collectionCover?['slot']);
     if (parent.isEmpty ||
         libraryRows.length > 350 ||
-        page > 6 ||
+        page + parentPage > _CoverBatch.maxReturnPages ||
         _run?.end != libraryRows.length) {
       return null;
     }
@@ -815,7 +829,7 @@ extension LibraryCovers on Remote {
             _coverScope,
             scope,
             parent,
-            textValue(library['title']),
+            textValue(_collectionCover?['title']),
             tracks,
             parentPage,
             detail: _PlaylistCoverReturn(this),
@@ -831,7 +845,7 @@ extension LibraryCovers on Remote {
         !hasSongSearch ||
         songQuery.isNotEmpty ||
         !fromBeginning ||
-        page > 6 ||
+        page > _CoverBatch.maxReturnPages ||
         run.end != run.rows.length ||
         run.rows.isEmpty ||
         run.rows.length > 350) {

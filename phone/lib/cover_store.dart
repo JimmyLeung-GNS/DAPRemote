@@ -14,16 +14,20 @@ part 'personal_previews.dart';
 class CoverStore {
   CoverStore(this.directory, {this.previousDirectory, this.limit = imageLimit})
     : assert(limit > 0);
-  static const imageLimit = 1024;
+  // One Downloaded library can exceed a thousand distinct thumbnails
+  // before counting playlist headers or a second player. Only compact JPEGs
+  // (at most 4 KiB per file) live here. Decoded pictures are not retained.
+  static const imageLimit = 4096;
+  static const linkLimit = 32768;
   final Future<String?> Function() directory;
   final Future<String?> Function()? previousDirectory;
   final int limit;
   // A filtered result, All songs and multiple playlists can show one JPEG.
   // Bound the distinct scoped images and the row files separately. Keeping
   // the old file format preserves existing previews and isolates corruption.
-  // Leave the original 2,048 JPEG file ceiling in place. Local artwork
-  // uses one slot per hash, so it can coexist with a large Apple library.
-  int get _rowLimit => max(limit, min(limit * 4, 2048));
+  // Retain older duplicate slot files on upgrade as well as the shared
+  // content-addressed files used by new playlist and song associations.
+  int get _rowLimit => max(limit, min(limit * 4, imageLimit * 2));
   static final _scope = RegExp(r'^[a-f0-9]{32}$');
   static final _hash = RegExp(r'^[a-f0-9]{64}$');
   static final _name = RegExp(

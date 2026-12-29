@@ -11,6 +11,14 @@ import 'apple_library_test.dart' show apple, frame;
 import 'cover_store_test.dart' show variant, digest, player, other;
 import 'remote_test.dart' show FakeBridge;
 
+class _Lookup extends FakeBridge {
+  @override
+  Future<dynamic> call(String method, [Json args = const {}]) {
+    if (method == 'coverCacheDirectory') return Future.value(null);
+    return super.call(method, args);
+  }
+}
+
 class _Disk extends FakeBridge {
   _Disk(this.dir);
   final Directory dir;
@@ -627,7 +635,237 @@ void main() {
     },
   );
 
+  test(
+    'a single blank song remains searchable beyond the batch return limit',
+    () async {
+      final b = _Lookup();
+      final r = Remote(b);
+      addTearDown(r.dispose);
+      Json whole(int page) {
+        final source = _songs('r$page');
+        source['page'] = page;
+        source['nextPage'] = page + 1;
+        if (page > 0) {
+          source['requestedParent'] = 'ui:r${page - 1}:scroll';
+          source['previousId'] = 'ui:r$page:previous';
+        }
+        for (int i = 0; i < 5; i++) {
+          final row = source['items'][i];
+          final index = page * 5 + i;
+          row['position'] = index + 2;
+          if (page != 80 || i != 2) {
+            row['title'] = 'Song $index';
+            row['rowKey'] = (1000 + index).toRadixString(16).padLeft(32, '0');
+          }
+        }
+        return source;
+      }
+
+      r.accept(apple(frame: whole(0)));
+      await r.enterTab(1);
+      for (int p = 1; p <= 80; p++) {
+        r.userScrolled(1);
+        final f = r.extendLibrary();
+        r.accept(apple(frame: whole(p)));
+        await f;
+      }
+      expect(r.missingLibraryCovers, 0);
+      expect(r.libraryRows, hasLength(405));
+      final blank = r.libraryRows[402];
+      final slot = CoverStore.slot('Songs', blank);
+      final target = r.personalTarget(blank)!;
+      b.calls.clear();
+      expect(r.canSearchCover(target), isTrue);
+      await r.searchCover(target);
+      expect(b.calls.single.$1, 'browse');
+      expect(b.calls.single.$2['songQuery'], 'About two');
+      r.accept(apple(frame: _reply('unique', 2)));
+      expect(r.covers.lookup(player, '', slot: slot), variant(2));
+      await r.searchCover(target);
+      expect(b.calls, hasLength(1));
+    },
+  );
+
+  for (final reason in [
+    'same page',
+    'other player',
+    'different image',
+    'different row',
+    'changed ID',
+    'changed page',
+    'other artist',
+    'permission',
+    'tab',
+    'restored tab',
+    'background',
+    'missing search',
+    'clear',
+    'bad bytes',
+    'changed epoch',
+    'changed label',
+  ]) {
+    test('late Downloads picture after $reason', () async {
+      final b = _Lookup();
+      final r = Remote(b)..accept(apple(frame: _songs('all')));
+      addTearDown(r.dispose);
+      await r.enterTab(1);
+      final slot = CoverStore.slot('Songs', r.libraryRows[2]);
+      await r.searchCover(r.personalTarget(r.libraryRows[2])!);
+      final keys = _reply('result', 2);
+      keys['items'][0].remove('thumb');
+      r.accept(apple(frame: keys));
+      expect(r.covers.lookup(player, '', slot: slot), isNull);
+      final next = _reply('result', 2);
+      final row = next['items'][0];
+      switch (reason) {
+        case 'different image':
+          row['thumbKey'] = digest(variant(77));
+          row['thumb'] = base64Encode(variant(77));
+        case 'different row':
+          row['position'] = 999;
+        case 'changed ID':
+          row['id'] = 'ui:other';
+        case 'changed page':
+          next['revision'] = 'other';
+        case 'other artist':
+          row['subtitle'] = 'Other';
+        case 'tab':
+          await r.enterTab(0);
+          await r.enterTab(1);
+        case 'restored tab':
+          r.restoreTab(0);
+          r.restoreTab(1);
+        case 'background':
+          r.setForeground(false);
+          r.setForeground(true);
+        case 'missing search':
+          r.accept(apple(frame: keys..remove('appleSongSearch')));
+        case 'clear':
+          await r.clearCovers();
+        case 'bad bytes':
+          row['thumb'] = base64Encode(variant(88));
+        case 'changed epoch':
+          next['scopeEpoch'] = 'old';
+        case 'changed label':
+          row['title'] = 'New';
+      }
+      r.accept(
+        apple(
+          frame: next,
+          covers: reason != 'permission',
+          scope: reason == 'other player' ? other : player,
+        ),
+      );
+      expect(
+        r.covers.lookup(player, '', slot: slot),
+        reason == 'same page' ? variant(2) : isNull,
+      );
+      expect(b.calls.length, 1);
+    });
+  }
+
+  for (final issue in [
+    'duplicate',
+    'disabled search',
+    'unnumbered',
+    'disabled row',
+    'results',
+    'artist missing',
+    'tab',
+    'player',
+    'another list',
+    'permission',
+    'unavailable',
+    'no cover consent',
+  ]) {
+    test('blank row lookup unavailable for $issue', () async {
+      final b = _Lookup();
+      final source = _songs('all');
+      final r = Remote(b)..accept(apple(frame: source));
+      addTearDown(r.dispose);
+      await r.enterTab(1);
+      final first = r.personalTarget(r.libraryRows[2])!;
+      expect(r.canSearchCover(first), isTrue);
+      final page = _songs('next');
+      switch (issue) {
+        case 'duplicate':
+          page['items'][3]['rowKey'] = page['items'][2]['rowKey'];
+        case 'disabled search':
+          page.remove('appleSongSearch');
+        case 'unnumbered':
+          page['items'][2].remove('position');
+        case 'disabled row':
+          page['items'][2]['playable'] = false;
+        case 'results':
+          page['appleSongQuery'] = 'About';
+        case 'artist missing':
+          page['items'][2]['subtitle'] = '';
+        case 'tab':
+          await r.enterTab(0);
+        case 'another list':
+          page['appleSection'] = 'Playlists';
+        case 'unavailable':
+          page['invalidated'] = true;
+      }
+      r.accept(
+        apple(
+          frame: page,
+          scope: issue == 'player' ? other : player,
+          wake: issue != 'permission',
+          covers: issue != 'no cover consent',
+        ),
+      );
+      await r.searchCover(first);
+      if (issue != 'player' && r.libraryRows.length > 2) {
+        final target = r.personalTarget(r.libraryRows[2]);
+        if (target != null) {
+          expect(r.canSearchCover(target), isFalse);
+          await r.searchCover(target);
+        }
+      }
+      expect(b.calls, isEmpty);
+    });
+  }
+
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      '$platform holds a specific missing song, then searches only on request',
+      (t) async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        t.view.physicalSize = const Size(320, 740);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        final b = FakeBridge();
+        final r = Remote(b);
+        await t.pumpWidget(DX340App(remote: r));
+        await t.pumpAndSettle();
+        r.accept(apple(frame: _songs('all')..['nextPage'] = null));
+        await t.tap(find.text('Library').last);
+        await t.pumpAndSettle();
+        b.calls.clear();
+        await t.longPress(find.text('About two'));
+        await t.pumpAndSettle();
+        expect(find.text('Choose image'), findsOneWidget);
+        expect(find.textContaining('can wake'), findsOneWidget);
+        await t.tap(find.text('Cancel').last);
+        await t.pumpAndSettle();
+        expect(b.calls, isEmpty);
+        await t.longPress(find.text('About two'));
+        await t.pumpAndSettle();
+        expect(b.calls, isEmpty);
+        await t.tap(find.text('Search downloads'));
+        await t.pumpAndSettle();
+        expect(b.calls.single.$1, 'browse');
+        expect(b.calls.single.$2['songQuery'], 'About two');
+        r.accept(apple(frame: _reply('selected', 2)));
+        await t.pumpAndSettle();
+        expect(r.thumbnail(r.libraryRows.single), variant(2));
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox());
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
     testWidgets(
       '$platform recovers missing pictures and returns to the scrolled song',
       (t) async {

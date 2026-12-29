@@ -5,7 +5,7 @@ part of 'cover_store.dart';
 /// the matching file in this player's scope. Keep the JPEG and row budgets
 /// independent so that repeated artwork cannot displace a library.
 class _CoverLinks {
-  static const _limit = 8192;
+  static const _limit = CoverStore.linkLimit;
   static const _record = 96; // Scoped slot hash, JPEG hash and integrity hash.
   static const _fileLimit = _limit * _record * 3 ~/ 2;
   final _entries = <String, String>{};

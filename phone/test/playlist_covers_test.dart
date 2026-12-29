@@ -149,6 +149,128 @@ Json _window(
 }
 
 void main() {
+  for (final variant in [
+    'built-in',
+    'other position',
+    'space',
+    'other playlist',
+    'album',
+  ]) {
+    test(
+      'Treats Favourite Songs as a special display name only for $variant',
+      () async {
+        final b = _Bridge();
+        final title = variant == 'other playlist'
+            ? 'Summer'
+            : 'Favourite Songs';
+        final parent = _page('overview');
+        parent['items'][0]['title'] = title;
+        if (variant == 'other position') parent['items'][0]['position'] = 4;
+        final r = Remote(b)..accept(apple(frame: parent));
+        addTearDown(r.dispose);
+        await r.enterTab(1);
+        await r.activateRow(r.listIdentity!, 0, r.libraryRows.first);
+        final id = b.calls.single.$2['parent'];
+        final detail = _page('detail', section: '', parent: id)
+          ..['title'] = title + (variant == 'space' ? ' ' : '\u00a0\u00a0')
+          ..addAll({'thumbKey': hash, 'thumb': encoded});
+        if (variant == 'album') detail['albumTracks'] = true;
+        r.accept(apple(frame: detail));
+        expect(r.missingLibraryCovers, variant == 'built-in' ? 1 : 0);
+        await r.openSection('Playlists');
+        final again = _page('again')..['items'] = parent['items'];
+        r.accept(apple(frame: again));
+        expect(
+          r.thumbnail(r.libraryRows.first),
+          variant == 'built-in' ? jpg : null,
+        );
+        expect(b.calls.every((call) => call.$1 == 'browse'), isTrue);
+      },
+    );
+  }
+
+  Json grid(String label, int page, int last) {
+    final name = '$label$page';
+    final result = _page(name, count: 7, end: page == last)
+      ..['collectionId'] = label
+      ..['page'] = page
+      ..['nextPage'] = page < last ? page + 1 : null;
+    if (page > 0) {
+      result['previousId'] = 'ui:$name:previous';
+      result['requestedParent'] = 'ui:$label${page - 1}:scroll';
+    }
+    for (var i = 0; i < 7; i++) {
+      final index = page * 7 + i;
+      result['items'][i]['title'] = 'Playlist $index';
+      result['items'][i]['position'] = index;
+      result['items'][i]['rowKey'] = index.toRadixString(16).padLeft(32, '0');
+    }
+    return result;
+  }
+
+  for (final problem in ['none', 'replacement', 'stop']) {
+    test('Repair a visible playlist after 98 folders ($problem)', () async {
+      final b = _Bridge();
+      final r = Remote(b)..accept(apple(frame: grid('a', 0, 14)));
+      addTearDown(r.dispose);
+      await r.enterTab(1);
+      for (var page = 1; page <= 14; page++) {
+        await _append(r, grid('a', page, 14));
+        expect(
+          r.missingLibraryCovers,
+          page < 4
+              ? 4
+              : page < 8
+              ? 2
+              : 1,
+        );
+      }
+      expect(r.libraryRows.length, 105);
+      b.calls.clear();
+      final done = r.findLibraryCovers(r.listLocation!, visible: [102, 103]);
+      await _tick();
+      expect(b.calls.single.$2['section'], 'Playlists');
+      for (var page = 0; page <= 14; page++) {
+        if (page > 0) {
+          expect(b.calls.last.$2['parent'], 'ui:b${page - 1}:scroll');
+        }
+        final fresh = grid('b', page, 14);
+        if (page == 14 && problem == 'replacement') {
+          fresh['items'][4]['rowKey'] = 'a' * 32;
+        }
+        if (problem == 'stop' && page == 5) {
+          r.stopFindingCovers();
+          r.accept(apple(frame: fresh));
+          expect(await done, isNull);
+          expect(b.calls, hasLength(6));
+          return;
+        }
+        r.accept(apple(frame: fresh));
+        await _tick();
+      }
+      if (problem == 'replacement') {
+        expect(await done, isNull);
+        expect(b.calls, hasLength(15));
+      } else {
+        expect(b.calls.last.$2['parent'], 'ui:b14:4');
+        final detail = _page('new', section: '', parent: 'ui:b14:4')
+          ..['title'] = 'Playlist 102'
+          ..addAll({'thumbKey': hash, 'thumb': encoded});
+        r.accept(apple(frame: detail));
+        await _tick();
+        expect(b.calls.last.$2['section'], 'Playlists');
+        r.accept(apple(frame: grid('c', 0, 14)));
+        expect(await done, 1);
+        for (var page = 1; page <= 14; page++) {
+          await _append(r, grid('c', page, 14));
+        }
+        expect(r.thumbnail(r.libraryRows[102]), jpg);
+        expect(r.thumbnail(r.libraryRows[103]), isNull);
+      }
+      expect(b.calls.every((call) => call.$1 == 'browse'), isTrue);
+    });
+  }
+
   for (final issue in [
     'none',
     'no anchor',

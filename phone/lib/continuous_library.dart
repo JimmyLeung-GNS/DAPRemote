@@ -67,7 +67,84 @@ class _LibraryRun {
   int get end => _start + _live.length;
   bool get hasMore => !_exhausted && !expired && frame['nextPage'] is int;
   bool get canReturn => assisted && textValue(frame['previousId']).isNotEmpty;
+  // A final, shorter scroll can put the list on a different set of page
+  // boundaries. Reading back can expose previously obscured artwork. This
+  // is only for a completed, numbered list, never a local or filtered view.
+  bool get canReadEarlierCovers =>
+      fromBeginning &&
+      _exhausted &&
+      !expired &&
+      !filtering &&
+      !checkOnly &&
+      canReturn &&
+      page > 0 &&
+      _start > 0 &&
+      _controlId(frame['previousId']) &&
+      _at.length == rows.length &&
+      _positions.length == rows.length &&
+      frame['appleSongQuery'] == null &&
+      _first['appleSongQuery'] == null &&
+      frame['scopeSource'] == Remote.appleMusic &&
+      _first['scopeSource'] == Remote.appleMusic &&
+      textValue(frame['scopeEpoch']).isNotEmpty &&
+      frame['scopeEpoch'] == _first['scopeEpoch'];
+
+  // Never use the normal unpositioned alignment fallback for a cover pass.
+  // Every newly exposed row must be one of the already numbered rows, in
+  // order and with the same labels, key and action flags.
+  bool earlierCoverPage(Json next) {
+    if (!_sameCollection(next) ||
+        next['scopeSource'] != Remote.appleMusic ||
+        next['scopeEpoch'] != frame['scopeEpoch'] ||
+        next['revision'] == _first['revision'] ||
+        next['atEnd'] == true ||
+        next['nextPage'] == null ||
+        next['appleSongQuery'] != null) {
+      return false;
+    }
+    final items = objects(next['items']);
+    if (items.isEmpty) return false;
+    final start = _positions[items.first['position']];
+    if (start == null ||
+        start >= _start ||
+        start + items.length < _start ||
+        start + items.length > end ||
+        !_agrees(start, items)) {
+      return false;
+    }
+    final used = {
+      _first['parent'],
+      _first['backId'],
+      ...rows.map((row) => row['id']),
+      frame['parent'],
+      frame['previousId'],
+      frame['backId'],
+      ..._live.map((row) => row['id']),
+    };
+    for (final id in [
+      next['parent'],
+      next['backId'],
+      if (next['previousId'] != null) next['previousId'],
+    ]) {
+      if (!_controlId(id) || !used.add(id)) return false;
+    }
+    for (final (i, item) in items.indexed) {
+      final index = start + i;
+      if (_at[index] != item['position'] ||
+          _positions[item['position']] != index ||
+          !_controlId(item['id']) ||
+          !used.add(item['id'])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   int get page => frame['page'] as int;
+  // The live viewport can move back independently of the displayed rows.
+  // Reopening a folder may still require a trip to the furthest page.
+  int get furthestPage => _furthestPage ?? page;
+  int? _furthestPage;
   Json? live(int index) => !assisted
       ? rows[index]
       : index >= _start && index < end
@@ -831,6 +908,51 @@ class _LibraryRun {
     return true;
   }
 
+  // The last Playlists scroll can expose covers behind the mini player
+  // without adding a folder. Only accept a strict, fully numbered suffix of
+  // the current viewport with fresh controls. Never infer a match by title.
+  int? _finalPlaylists(Json next, List<Json> items) {
+    if (end != rows.length ||
+        _exhausted ||
+        frame['scopeSource'] != Remote.appleMusic ||
+        next['scopeSource'] != Remote.appleMusic ||
+        frame['scopeEpoch'] != next['scopeEpoch'] ||
+        frame['appleSection'] != 'Playlists' ||
+        frame['appleLayout'] != 'playlists' ||
+        frame['title'] != 'Playlists' ||
+        next['nextPage'] != null ||
+        next['parent'] != 'ui:current' ||
+        next['revision'] == _first['revision'] ||
+        items.length >= _live.length) {
+      return null;
+    }
+    final start = end - items.length;
+    if (!_agrees(start, items)) return null;
+    final used = {
+      frame['parent'],
+      frame['previousId'],
+      frame['backId'],
+      ...rows.map((row) => row['id']),
+      ..._live.map((row) => row['id']),
+    };
+    for (final id in [next['previousId'], next['backId']]) {
+      if (!_controlId(id) || !used.add(id)) return null;
+    }
+    for (final (i, row) in items.indexed) {
+      final p = row['position'];
+      if (row['browsable'] != true ||
+          row['playable'] != false ||
+          p is! int ||
+          _at[start + i] != p ||
+          _live[start - _start + i]['position'] != p ||
+          !_controlId(row['id']) ||
+          !used.add(row['id'])) {
+        return null;
+      }
+    }
+    return start;
+  }
+
   /// Backward scroll distances can vary with collapsing headers. Match a whole
   /// ordered viewport, or the exact intersection at an extending right edge.
   /// Never identify a track by a title alone or collapse repeats inside a page.
@@ -912,7 +1034,10 @@ class _LibraryRun {
       _exhausted = true;
       return true;
     }
-    final start = assisted ? _align(items, forward) : rows.length;
+    final start = assisted
+        ? _align(items, forward) ??
+              (forward ? _finalPlaylists(next, items) : null)
+        : rows.length;
     if (start == null || start + items.length > 10000) return false;
     if (next['nextPage'] == null && start + items.length < rows.length) {
       return false;
@@ -932,6 +1057,8 @@ class _LibraryRun {
     }
     final added = items.skip(rows.length - start).toList();
     if (added.isNotEmpty && (!forward || _exhausted)) return false;
+    final reached = next['page'] as int;
+    _furthestPage = reached > furthestPage ? reached : furthestPage;
     for (var i = 0; i < items.length && start + i < rows.length; i++) {
       if (items[i]['thumbKey'] case final String key) {
         rows[start + i]['thumbKey'] = key;
@@ -987,6 +1114,7 @@ class _PageRead {
     this.run,
     this.forward, {
     this.reopen = false,
+    this.earlierCovers = false,
     this.verifyPlaylist = false,
     this.checkBeforeScroll = false,
     this.playlistReturnIndex,
@@ -995,6 +1123,7 @@ class _PageRead {
   final _LibraryRun run;
   final bool forward;
   final bool reopen;
+  final bool earlierCovers;
   final bool verifyPlaylist;
   final bool checkBeforeScroll;
   final int? playlistReturnIndex;

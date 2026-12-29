@@ -3411,7 +3411,7 @@ class _PhoneShellState extends State<PhoneShell>
   // Reading player pages can wake the screen. Keep the confirmation bound
   // to the exact library view that was visible when the button was tapped.
   Widget? _libraryCoverAction() {
-    if (remote.findingCovers) return null;
+    if (remote.findingCovers || remote.savingSection) return null;
     final folders = remote.appleSection == 'Playlists';
     final songs = remote.appleSection == 'Songs';
     final total = remote.missingLibraryCovers;
@@ -3509,18 +3509,20 @@ class _PhoneShellState extends State<PhoneShell>
 
   Widget _sectionCovers() {
     final repair =
-        remote.appleSection == 'Playlists' || remote.appleSection == 'Songs'
+        remote.appleSection == 'Playlists' ||
+            remote.appleSection == 'Songs' ||
+            remote.appleSection.isEmpty
         ? _libraryCoverAction()
         : null;
+    // Keep the same SaveCovers state when a read hides the repair button,
+    // so its completion or Stop action never belongs to a discarded widget.
     final save = SaveCovers(
       key: ValueKey(remote.listLocation),
       remote: remote,
       ios: apple,
-      compact: repair != null,
+      compact: repair != null || remote.appleSection.isEmpty,
     );
-    return repair == null
-        ? save
-        : Row(mainAxisSize: MainAxisSize.min, children: [repair, save]);
+    return Row(mainAxisSize: MainAxisSize.min, children: [?repair, save]);
   }
 
   Widget libraryShortcuts(Object location, Widget? covers) =>
@@ -3962,7 +3964,7 @@ class _PhoneShellState extends State<PhoneShell>
       final sectionAction = location != null
           ? searchActions(location, queue: queue != null)
           : collection && remote.appleLibrary && remote.appleSection.isEmpty
-          ? _libraryCoverAction()
+          ? _sectionCovers()
           : browsing &&
                 _tab.value == 2 &&
                 remote.authorized &&

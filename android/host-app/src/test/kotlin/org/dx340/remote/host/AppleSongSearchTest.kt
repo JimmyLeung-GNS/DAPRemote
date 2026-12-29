@@ -1,6 +1,7 @@
 package org.dx340.remote.host
 
 import org.dx340.remote.host.AppleSongSearch.Action
+import org.dx340.remote.host.AppleSongSearch.Availability
 import org.dx340.remote.sources.AppleUiModel
 import org.dx340.remote.sources.UiNode
 import org.junit.Assert.*
@@ -78,6 +79,27 @@ class AppleSongSearchTest {
         assertFalse(available(results, false))
         assertFalse(available(results + full.single { it.id == id + "header_layout_parent" }))
         assertFalse(available(results.filter { it.id != id + "search_close_btn" }))
+    }
+
+    @Test fun aDisabledSongStopsSearchOnThisPageAndRechecksTheNextOne() {
+        fun status(nodes: List<UiNode>, prior: Availability? = null, filtered: Boolean = false) =
+            AppleSongSearch.availability(nodes, AppleUiModel.parse(nodes, true), filtered, prior)
+        val full = sample(false)
+        val ready = status(full)
+        assertEquals(Availability.READY, ready)
+        val gap = full.filter { it.path != "0.3.2.3.1" }
+        assertFalse(available(gap, false))
+        assertEquals(Availability.NONE, status(gap))
+        val blocked = status(gap, ready)
+        assertEquals(Availability.SUSPENDED, blocked)
+        assertEquals(blocked, status(gap, blocked))
+        assertEquals(Availability.READY, status(full, blocked))
+        assertEquals(Availability.NONE, status(full, Availability.NONE))
+        val unrelated = gap.filter { it.id != id + "search_view" }
+        assertEquals(Availability.NONE, status(unrelated, ready))
+        assertEquals(Availability.NONE, status(unrelated, blocked))
+        val filtered = sample(true).filter { it.path != "0.3.2.2.1" }
+        assertEquals(Availability.NONE, status(filtered, ready, true))
     }
 
     @Test fun onlyCompleteEmptyResultCanFinish() {

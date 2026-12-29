@@ -52,6 +52,7 @@ class AppleMusicAccessibilityService : AccessibilityService() {
     private var renewalRedraws = 0
     private var renewalLayout = "none"
     private var lastPreviews = JSONObject()
+    private var previewScrollMode = "none"
     private var lastReadMs = 0L
     private var pageReadRetries = 0
     private var lastPartialRead = "none"
@@ -94,9 +95,11 @@ class AppleMusicAccessibilityService : AccessibilityService() {
                              val page: Int, val first: AppleSectionReturn?,
                              val surface: ApplePageVisibility.Surface?, val renewed: Boolean = false,
                              val firstPlaylistRead: Boolean = false, val walkBefore: Int? = null,
-                             val searchable: Boolean = false, val songQuery: String? = null,
+                             val songSearch: AppleSongSearch.Availability = AppleSongSearch.Availability.NONE,
+                             val songQuery: String? = null,
                              val opening: ApplePlaylistControls? = null, val controls: ApplePlaylistControls? = null,
                              val checkOnly: Boolean = false) {
+        val searchable get() = songSearch == AppleSongSearch.Availability.READY
         fun songRows() = if (surface == ApplePageVisibility.Surface.SECTION &&
             first?.section == "Songs" && first.child == null)
             AppleSongWalk.rows(parsed, positions, page) else null
@@ -313,11 +316,17 @@ class AppleMusicAccessibilityService : AccessibilityService() {
         // A full-page advance can skip the images behind the title bar and
         // mini player. Ask the same live list for overlapping viewports where
         // it explicitly implements fractional scrolling. No gestures or retry.
-        val granular = previewScroll && (kind == "scroll" || kind == "previous") &&
+        val recognized = previewScroll && (kind == "scroll" || kind == "previous") &&
             live.className?.toString() == "androidx.recyclerview.widget.RecyclerView" &&
             live.viewIdResourceName in setOf("$PACKAGE:id/library_details_list", "$PACKAGE:id/recycler_view") &&
-            live.isScrollable && !live.isEditable && !live.isPassword &&
-            AccessibilityNodeInfoCompat.wrap(live).isGranularScrollingSupported
+            live.isScrollable && !live.isEditable && !live.isPassword
+        val granular = recognized && AccessibilityNodeInfoCompat.wrap(live).isGranularScrollingSupported
+        previewScrollMode = when {
+            granular -> "fraction"
+            recognized -> "page"
+            previewScroll -> "other"
+            else -> "none"
+        }
         val accepted = if (granular) live.performAction(action, android.os.Bundle().apply {
             putFloat(AccessibilityNodeInfoCompat.ACTION_ARGUMENT_SCROLL_AMOUNT_FLOAT, .58f)
         }) else live.performAction(action)
@@ -496,12 +505,14 @@ class AppleMusicAccessibilityService : AccessibilityService() {
             else -> null
         }
         val surface = ApplePageVisibility.surface(tree.nodes.filter { it.parent == "0" }.map { it.id to it.className })
-        val searchable = offlineContext && (section == "Songs" || continued?.searchable == true ||
-            origin?.parsed?.downloadedRoot == true && folder != null && origin.window == tree.window &&
-                origin.parsed.rows.any { it.path == folder.path && it.title == "Songs" }) &&
-            AppleSongSearch.view(tree.nodes, parsed, songQuery != null) != null
+        val songsOrigin = section == "Songs" || origin?.parsed?.downloadedRoot == true &&
+            folder != null && origin.window == tree.window &&
+            origin.parsed.rows.any { it.path == folder.path && it.title == "Songs" }
+        val songSearch = if (offlineContext && (songsOrigin || continued != null))
+            AppleSongSearch.availability(tree.nodes, parsed, songQuery != null, continued?.songSearch)
+        else AppleSongSearch.Availability.NONE
         if (songQuery != null) {
-            require(searchable) { "STALE_LIBRARY" }
+            require(songSearch == AppleSongSearch.Availability.READY) { "STALE_LIBRARY" }
             songField(tree, parsed, songQuery)
         }
         // Bind the pair only when a user actually opened a Downloaded
@@ -529,7 +540,7 @@ class AppleMusicAccessibilityService : AccessibilityService() {
         return Frame(revision, tree.window, parsed, actions, continued?.collection ?: session, positions,
             page, first, surface, renewed, firstPlaylistRead = initialScroll && page == 1 &&
                 continued?.page == 0 && continued.actions[parent]?.kind == "scroll",
-            searchable = searchable, songQuery = songQuery, opening = opening, controls = controls)
+            songSearch = songSearch, songQuery = songQuery, opening = opening, controls = controls)
             .also { last = it; coveredPage = null }
     }
     private fun result(frame: Frame, page: Int, end: Boolean = false): JSONObject {
@@ -1318,6 +1329,19 @@ class AppleMusicAccessibilityService : AccessibilityService() {
             lastPreviews = JSONObject().put("requested", known != null).put("known", known?.size ?: 0)
                 .put("gridReturn", gridReturn).put("navigationMs", elapsed)
                 .put("planned", plan.size).put("status", if (skipPreviews) "navigation" else "skipped")
+            if (known != null && !parsed.downloadedRoot &&
+                applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                // Reuse only the page already requested by the controller. These
+                // numbers go to the local debug probe, never into a BLE reply.
+                val range = scrollReport?.takeIf { it.window == read.window && it.time >= started &&
+                    value.positions.isNotEmpty() }
+                lastPreviews.put("page", page).put("rows", parsed.rows.size)
+                    .put("scrollMode", if (continued == null) "none" else previewScrollMode)
+                    .put("more", !end && parsed.scroll != null).put("end", end)
+                    .put("listCount", range?.count ?: -1)
+                    .put("positions", JSONArray(parsed.rows.map { it.index ?: value.positions[it.path] ?: -1 }))
+                    .put("plannedRows", JSONArray(plan.map { it.index }.filter { it >= 0 }))
+            }
             if (plan.isEmpty() || known == null) { finish(payload, null); return }
             val timeout = Runnable {
                 if (!finished) {
@@ -1355,6 +1379,11 @@ class AppleMusicAccessibilityService : AccessibilityService() {
                         .put("headerBytes", payload.optString("thumb").length)
                         .put("thumbnails", (0 until items.length()).count { items.getJSONObject(it).has("thumb") })
                         .put("references", (0 until items.length()).count { items.getJSONObject(it).has("thumbKey") })
+                    if (lastPreviews.has("plannedRows")) {
+                        lastPreviews.put("sentRows", JSONArray((0 until items.length()).filter {
+                            items.getJSONObject(it).has("thumbKey")
+                        }))
+                    }
                     if (stillAuthorized() && last === value) finish(payload, null) else finish(null, "STALE_LIBRARY")
                 }
             }
