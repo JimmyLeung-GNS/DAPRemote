@@ -412,6 +412,55 @@ void main() {
       );
 
       testWidgets(
+        '$platform $source a change of capitalization requires review and never auto-saves',
+        (t) async {
+          t.view.devicePixelRatio = 1;
+          t.view.physicalSize = const Size(375, 690);
+          addTearDown(t.view.resetDevicePixelRatio);
+          addTearDown(t.view.resetPhysicalSize);
+          final (bridge, r, store) = await reader(t, [
+            entry({'title': 'SIGNAL', 'album': 'Studio'}),
+            entry({
+              'title': 'signal',
+              'album': 'Acoustic',
+              'artist': 'Another artist',
+            }),
+            entry({'title': 'Signal (Live)', 'album': 'Tour'}),
+          ], phoneFirst: true);
+          await until(t, find.text('Review similar titles'));
+          expect(r.hasCaseMatches, isTrue);
+          expect(r.hasTitleMatches, isFalse);
+          expect(find.textContaining('Another artist'), findsNothing);
+          expect(find.text('First marker'), findsNothing);
+          expect(r.lyrics?['collection'], isNull);
+          await t.ensureVisible(find.text('Review similar titles'));
+          await t.pumpAndSettle();
+          await t.tap(find.text('Review similar titles'));
+          await t.pump();
+          await until(t, find.text('Studio'));
+          expect(find.textContaining('SIGNAL · Test artist'), findsOneWidget);
+          expect(
+            find.textContaining('signal · Another artist'),
+            findsOneWidget,
+          );
+          expect(find.text('Tour'), findsNothing);
+          expect(find.text('First marker'), findsNothing);
+          await t.ensureVisible(find.text('Studio'));
+          await t.pumpAndSettle();
+          await t.tap(find.text('Studio'));
+          await t.pump();
+          await until(t, find.text('First marker'));
+          expect(r.lyricSong.title, recording.title);
+          expect(await t.runAsync(store.count), 0);
+          final calls = bridge.calls.where((e) => e.$1 == 'lyrics');
+          expect(calls, hasLength(1));
+          expect(calls.single.$2['musicFile'], isTrue);
+          await t.pumpWidget(const SizedBox());
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
+
+      testWidgets(
         '$platform $source searches the current title across artists only on request',
         (t) async {
           t.view.devicePixelRatio = 1;

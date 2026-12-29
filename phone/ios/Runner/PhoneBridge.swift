@@ -40,6 +40,7 @@ import UniformTypeIdentifiers
     // Leave any pre-existing idle timer request alone.
     private var holdsArtworkScreen = false
     @objc private func releaseArtworkScreen() {
+        remote.artworkScreen(false)
         guard holdsArtworkScreen else { return }
         holdsArtworkScreen = false
         UIApplication.shared.isIdleTimerDisabled = false
@@ -229,6 +230,7 @@ import UniformTypeIdentifiers
         case "snapshot": result(snapshot()); return
         case "artworkScreen":
             if args["active"] as? Bool == true, UIApplication.shared.applicationState == .active {
+                remote.artworkScreen(true)
                 if !UIApplication.shared.isIdleTimerDisabled {
                     UIApplication.shared.isIdleTimerDisabled = true
                     holdsArtworkScreen = true

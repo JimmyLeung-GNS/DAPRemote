@@ -17,7 +17,7 @@ import unicodedata
 
 
 FORMAT = "dx340-lyrics-v1"
-MAX_SONGS = 2048
+MAX_SONGS = 4096
 MAX_SIZE = 8 * 1024 * 1024
 MAX_LRC = 65536
 AUDIO = {".flac", ".wav", ".m4a", ".mp3", ".aif", ".aiff", ".ogg", ".opus"}
@@ -555,7 +555,7 @@ def serialize(songs):
 
 def encode(songs):
     if not 1 <= len(songs) <= MAX_SONGS:
-        raise ValueError("choose a folder containing 1 to 2048 eligible recordings")
+        raise ValueError(f"choose a folder containing 1 to {MAX_SONGS} eligible recordings")
     data = serialize(songs)
     if len(data) > MAX_SIZE:
         raise ValueError("file exceeds 8 MiB, select a smaller folder")
@@ -600,6 +600,8 @@ def main():
         print(json.dumps(counts, sort_keys=True))
         data = encode(songs)
         print(f"Collection size {len(data):,} bytes")
+        if len(songs) > 2048:
+            print("Collections over 2,048 entries require Remote 33 or later on each phone.")
         if args.out is None:
             print("Dry run. No file written.")
         else:

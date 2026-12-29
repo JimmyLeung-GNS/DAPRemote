@@ -736,6 +736,23 @@ public final class Reassembler {
               (1...128).contains(host.utf8.count), key.utf8.count == 64,
               key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return 0 }
         let prefix = #"{"v":1,"id":"\#(id)","hostEpoch":"\#(host)","type":"RESULT","data":{"key":"\#(key)","#.utf8
+        return partialWaitMs(prefix, elapsedMs: elapsedMs)
+    }
+
+    /// Wait only for an in-order Apple UI result on the active request.
+    /// The prefix never supplies a row, an image or a navigation control.
+    func artworkPageWaitMs(id: String, host: String, elapsedMs: Int64) -> Int64 {
+        func valid(_ c: UInt8) -> Bool {
+            (48...57).contains(c) || (65...90).contains(c) || (97...122).contains(c) || c == 45
+        }
+        guard (20_000..<45_000).contains(elapsedMs), (1...64).contains(id.utf8.count),
+              (1...128).contains(host.utf8.count), id.utf8.allSatisfy(valid),
+              host.utf8.allSatisfy({ valid($0) || $0 == 95 }) else { return 0 }
+        let prefix = #"{"v":1,"id":"\#(id)","hostEpoch":"\#(host)","type":"RESULT","data":{"uiAssisted":true,"#.utf8
+        return partialWaitMs(prefix, elapsedMs: elapsedMs)
+    }
+
+    private func partialWaitMs(_ prefix: String.UTF8View, elapsedMs: Int64) -> Int64 {
         let time = now()
         for p in partials.values where p.pieces >= 2 && p.bytes.starts(with: prefix) {
             let idle = time - p.lastProgress

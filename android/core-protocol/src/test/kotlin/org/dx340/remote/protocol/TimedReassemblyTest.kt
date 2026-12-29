@@ -9,6 +9,61 @@ class TimedReassemblyTest {
     private val key = "b".repeat(64)
     private fun file() = """{"v":1,"id":"$id","hostEpoch":"$host","type":"RESULT","data":{"key":"$key","format":"music-lrc-zlib","zlib":"${"a".repeat(10_000)}","excerpt":false}}""".toByteArray()
 
+    @Test fun onlyAnArrivingArtworkPageCanUseTheExtraReplyWindow() {
+        var now = 20_000L
+        val link = Reassembler { now }
+        fun waitMs() = link.artworkPageWaitMs(id, host, now)
+        val json = """{"v":1,"id":"$id","hostEpoch":"$host","type":"RESULT","data":{"uiAssisted":true,"items":[],"padding":"${"a".repeat(1500)}"}}"""
+        val bytes = json.toByteArray()
+        val parts = Wire.frames(bytes, 200, 1)
+        assertEquals(0L, waitMs())
+        assertNull(link.acceptTimed(parts[0], 10_000))
+        assertEquals(0L, waitMs())
+        assertNull(link.acceptTimed(parts[1], 16_500))
+        assertEquals(6_500L, waitMs())
+        assertEquals(0L, link.artworkPageWaitMs(id, host, 19_999))
+        assertEquals(0L, link.artworkPageWaitMs("other", host, now))
+        assertEquals(0L, link.artworkPageWaitMs(id, "changed", now))
+        assertNull(link.acceptTimed(parts[2], 25_000))
+        now = 26_500
+        assertEquals(8_500L, waitMs())
+        assertNull(link.acceptTimed(parts[3], 33_000))
+        assertNull(link.acceptTimed(parts[4], 42_000))
+        now = 44_999
+        assertEquals(1L, waitMs())
+        now = 45_000
+        assertEquals(0L, waitMs())
+        for (part in parts.drop(5).dropLast(1)) assertNull(link.accept(part))
+        assertArrayEquals(bytes, link.accept(parts.last()))
+        assertEquals(0L, link.artworkPageWaitMs(id, host, 40_000))
+    }
+
+    @Test fun delayedAndUnrelatedTrafficCannotKeepAnArtworkPageAlive() {
+        var now = 20_000L
+        val link = Reassembler { now }
+        fun waitMs() = link.artworkPageWaitMs(id, host, now)
+        fun partial(serial: Int, type: String, first: String, start: Long) {
+            val json = """{"v":1,"id":"$id","hostEpoch":"$host","type":"$type","data":{$first,"padding":"${"z".repeat(700)}"}}"""
+            val frames = Wire.frames(json.toByteArray(), 190, serial)
+            assertNull(link.acceptTimed(frames[0], start))
+            assertNull(link.acceptTimed(frames[1], start + 100))
+        }
+        partial(1, "RESULT", """"uiAssisted":true""", 9_900)
+        assertEquals(0L, waitMs()) // ten seconds idle
+        partial(2, "ACCEPTED", """"uiAssisted":true""", 17_000)
+        partial(3, "RESULT", """"uiAssisted":false""", 18_000)
+        partial(4, "RESULT", """"other":true""", 19_000)
+        assertEquals(0L, waitMs())
+        link.clear()
+        partial(5, "RESULT", """"uiAssisted":true""", 19_300)
+        assertTrue(waitMs() > 0)
+        link.clear()
+        assertEquals(0L, waitMs())
+        val short = Wire.frames(file(), 20, 20)
+        short.take(3).forEach { assertNull(link.accept(it)) }
+        assertEquals(0L, waitMs())
+    }
+
     @Test fun onlyAnActiveMatchingFileMayFinishBeyondThirtySeconds() {
         var now = 0L
         val link = Reassembler { now }

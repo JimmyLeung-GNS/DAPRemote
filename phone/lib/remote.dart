@@ -379,8 +379,14 @@ class Remote extends ChangeNotifier {
   bool _collectionAvailable = false;
   bool _collectionTitles = false;
   bool _otherCredits = false;
+  bool _otherSpellings = false;
   bool get hasTitleMatches =>
       canSearchCollectionByTitle && _otherCredits && otherEditions.isEmpty;
+  bool get hasCaseMatches =>
+      canSearchCollectionByTitle &&
+      _otherSpellings &&
+      !_otherCredits &&
+      otherEditions.isEmpty;
   bool get canSearchCollectionByTitle =>
       canSearchCollection && _collectionTitles;
   Object? _editionSearch;
@@ -399,6 +405,7 @@ class Remote extends ChangeNotifier {
     String title,
     String artist, {
     bool titleOnly = false,
+    bool checkCaseVariants = false,
   }) async {
     final currentKey = _exactLyricKey;
     if (_disposed ||
@@ -423,6 +430,7 @@ class Remote extends ChangeNotifier {
       textValue(state['source']),
       listOnly: true,
       titleOnly: titleOnly,
+      checkCaseVariants: checkCaseVariants,
     );
     if (_disposed ||
         session != _lyricRequest ||
@@ -542,6 +550,7 @@ class Remote extends ChangeNotifier {
     _hasCollection = false;
     _collectionTitles = false;
     _otherCredits = false;
+    _otherSpellings = false;
     _editionSearch = null;
     _searchResults = const [];
     if (notify && !_disposed) {
@@ -585,6 +594,7 @@ class Remote extends ChangeNotifier {
     _collectionAvailable = result.lyrics == null;
     _collectionTitles = result.titleSearch;
     _otherCredits = result.otherCredits;
+    _otherSpellings = result.otherSpellings;
     _otherEditions = result.versions;
     _searchResults = const [];
     _editionSearch = null;
@@ -617,6 +627,7 @@ class Remote extends ChangeNotifier {
     _hasCollection = false;
     _collectionTitles = false;
     _otherCredits = false;
+    _otherSpellings = false;
     _editionSearch = null;
     _searchResults = const [];
     notifyListeners();
@@ -817,7 +828,13 @@ class Remote extends ChangeNotifier {
   _CoverBatch? _coverBatchRead;
   _ArtworkSync? _artworkSync;
   _ArtworkSync? _pausedSync;
-  ({String player, ArtworkBookmark mark, bool temporary})? _artworkResult;
+  ({
+    String player,
+    ArtworkBookmark mark,
+    bool temporary,
+    bool progressTemporary,
+  })?
+  _artworkResult;
   void _notifyCoverResult() {
     if (!_disposed) notifyListeners();
   }
@@ -3324,10 +3341,13 @@ class Remote extends ChangeNotifier {
     final gesture = _finding;
     read.requestGesture = gesture;
     _reading = read;
-    // Allow the native timer (20 s for confirmed artwork pages, otherwise
-    // 12 s) to retire the request first. Never repeat a lost scroll.
+    // Native owns the deadline and has the fragment progress. Never repeat
+    // a lost scroll if the bridge itself fails to report the result.
     final sync = _artworkSync;
-    read.deadline = Timer(Duration(seconds: sync == null ? 13 : 21), () {
+    final timeout = sync == null
+        ? const Duration(seconds: 13)
+        : _ArtworkSync.bridgeLimit;
+    read.deadline = Timer(timeout, () {
       if (!identical(_reading, read)) return;
       if (sync != null && identical(_artworkSync, sync)) {
         sync.pauseReason = _ArtworkSync.latePage;

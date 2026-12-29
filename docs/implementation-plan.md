@@ -1,5 +1,7 @@
 # DAP Remote implementation plan
 
+**30 December 2026 · 00:18 HKT · Windows.** [Windows artwork and lyric checks](test-results/2026-12-30-windows-artwork-retry.md). The second attempt paused at 4,436 checked and 906 missing. The Pixel still has 32. Keep the scan paused pending authorization for 33. Compare the same rows across a cold offline restart and check timed lyrics on both phones. Count playlist headers, song positions, playlist interiors and actual saved images separately. The 600 added lyric rows have all been checked for indicators. Do not recopy.
+
 **29 December 2026.** [Multi-player selection and preview recovery](test-results/2026-12-29-dap-remote.md) separate the selected Bluetooth player from the supported apps on it. The shared phone can look for another DAP during a live session. The DX340 remains the only physical DAP qualified so far. Run the [per-model checklist](distribution-and-player-compatibility.md#player-compatibility) before extending the compatibility list.
 
 **28 December 2026 · 16:06 HKT.** The [600-file transfer](test-results/2026-12-28-lyric-transfer.md) is verified. Retain the 2,081 files. Finish checking 554 more Pixel rows and verify actual newly added timed lyrics on both sources when matching recordings are available. Keep the Windows lookup replay separate.

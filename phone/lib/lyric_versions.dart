@@ -380,12 +380,15 @@ class _EditionsState extends State<LyricEditionsOnPhone> {
   @override
   void initState() {
     super.initState();
-    // Only opening Review title matches asks to list the other artists.
+    // Only the explicit review actions can ask to list other artists.
     // Never open a lyric or start a new search on an ordinary rebuild.
-    if (widget.remote.hasTitleMatches) {
+    if (widget.remote.hasTitleMatches || widget.remote.hasCaseMatches) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.remote.lyricSession == widget.session) {
-          _search(titleOnly: true);
+          _search(
+            titleOnly: true,
+            checkCaseVariants: widget.remote.hasCaseMatches,
+          );
         }
       });
     }
@@ -399,7 +402,10 @@ class _EditionsState extends State<LyricEditionsOnPhone> {
     super.dispose();
   }
 
-  Future<void> _search({bool titleOnly = false}) async {
+  Future<void> _search({
+    bool titleOnly = false,
+    bool checkCaseVariants = false,
+  }) async {
     if (_searching || !_editing) return;
     FocusScope.of(context).unfocus();
     final remote = widget.remote;
@@ -423,6 +429,7 @@ class _EditionsState extends State<LyricEditionsOnPhone> {
       title,
       artist,
       titleOnly: titleOnly,
+      checkCaseVariants: checkCaseVariants,
     );
     if (!mounted || widget.session != remote.lyricSession) return;
     setState(() {
@@ -510,7 +517,7 @@ class _EditionsState extends State<LyricEditionsOnPhone> {
           ),
           const SizedBox(height: 10),
           const Text(
-            'Use the exact spelling in your files, including capital letters. Only this phone is searched.',
+            'Search this phone using the spelling in your files. A title-only search also checks common capitalizations.',
             style: TextStyle(color: Colors.white70, height: 1.4, fontSize: 16),
           ),
           const SizedBox(height: 20),
@@ -528,7 +535,9 @@ class _EditionsState extends State<LyricEditionsOnPhone> {
           ),
           if (widget.remote.canSearchCollectionByTitle)
             TextButton(
-              onPressed: _searching ? null : () => _search(titleOnly: true),
+              onPressed: _searching
+                  ? null
+                  : () => _search(titleOnly: true, checkCaseVariants: true),
               child: const Text('Search by title only'),
             ),
           if (widget.remote.otherEditions.isNotEmpty)
@@ -574,11 +583,9 @@ class _EditionsState extends State<LyricEditionsOnPhone> {
           ),
         ),
         const SizedBox(height: 16),
-        if (_found != null)
+        if (_found != null && !_byTitle)
           Text(
-            _byTitle
-                ? versions.first.title
-                : '${versions.first.title} · ${versions.first.artist}',
+            '${versions.first.title} · ${versions.first.artist}',
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
           ),
         Align(
@@ -609,7 +616,7 @@ class _EditionsState extends State<LyricEditionsOnPhone> {
               item == _unavailable
                   ? 'This file is no longer available.'
                   : _byTitle
-                  ? '${item.artist} · ${recordingLength(item.durationMs)}'
+                  ? '${item.title} · ${item.artist} · ${recordingLength(item.durationMs)}'
                   : recordingLength(item.durationMs),
             ),
             trailing: item == _loading

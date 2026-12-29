@@ -156,6 +156,10 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     private struct BrowseLocation { let source: String; let epoch: String; let parent: String? }
     private var browseLocations: [String: BrowseLocation] = [:]
     private var activeBrowseId: String?
+    private var artworkPassActive = false
+    func artworkScreen(_ active: Bool) {
+        artworkPassActive = active && visible && canReopenAppleLibrary && can("canReadCovers")
+    }
     private struct QueueLocation { let source: String; let epoch: String; let offset: Int; let revision: String? }
     private var queueLocations: [String: QueueLocation] = [:]
     private var activeQueueId: String?
@@ -482,6 +486,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         for request in unfinished.values { request.ready(nil) }
         if library["loading"] as? Bool == true { library = [:] }
         stateCheck.clear(); actionCheck.clear(); requestSequence.clear(); stateSampleId = ""
+        artworkPassActive = false
         rx = nil; tx = nil; writes.clear(); pending = [:]; browseLocations = [:]; queueLocations = [:]
         activeBrowseId = nil; activeQueueId = nil; hostEpoch = ""; assembler.clear()
     }
@@ -908,6 +913,17 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             let started = setupNowMs
             Task {
                 try? await Task.sleep(for: .milliseconds(replyBudget), clock: .continuous)
+                while !Task.isCancelled, artworkSync, artworkPassActive, visible,
+                      type == "BROWSE", pending[id] == type, id == activeBrowseId,
+                      canReopenAppleLibrary, can("canReadCovers"),
+                      let location = browseLocations[id], !location.epoch.isEmpty,
+                      location.source == state["source"] as? String,
+                      location.epoch == state["sourceEpoch"] as? String {
+                    let delay = assembler.artworkPageWaitMs(id: id, host: hostEpoch,
+                                                           elapsedMs: setupNowMs - started)
+                    guard delay > 0 else { break }
+                    try? await Task.sleep(for: .milliseconds(delay), clock: .continuous)
+                }
                 while !Task.isCancelled, type == "GET_LYRICS", pending[id] == type, authorized,
                       let read = lyricsRequest, read.id == id, read.field == "musicLyricsKey",
                       read.version != "list", state[read.field] as? String == read.key {

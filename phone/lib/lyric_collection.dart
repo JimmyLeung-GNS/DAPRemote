@@ -24,6 +24,7 @@ typedef CollectionMatch = ({
   List<CollectionEdition> versions,
   bool titleSearch,
   bool otherCredits,
+  bool otherSpellings,
 });
 
 typedef _CollectedSong = ({
@@ -41,7 +42,7 @@ typedef _CollectedSong = ({
 class LyricCollection {
   LyricCollection._(this.id, this._entries, this.skipped);
   static const maxBytes = 8 * 1024 * 1024;
-  static const maxSongs = 2048;
+  static const maxSongs = 4096;
   static const _format = 'dx340-lyrics-v1';
   static final _header = RegExp(
     r'^\[(ti|title|ar|artist|al|album)\s*:\s*([^\]]*)\]$',
@@ -155,6 +156,27 @@ class LyricCollection {
   // No separate song titles, player identifiers or file paths on disk.
   static String _titleKey(String id, String title) =>
       sha256.convert(utf8.encode(jsonEncode([id, title]))).toString();
+
+  // Older indexes contain only exact title hashes. A few bounded queries
+  // can find a different capitalization without storing or listing titles.
+  // Never use a spelling as a recording key or discard edition qualifiers.
+  static Map<String, String> _spellings(String id, String title) {
+    final lower = title.toLowerCase();
+    String capital(Match m) => m[0]!.toUpperCase();
+    return {
+      for (final variant in {
+        lower,
+        title.toUpperCase(),
+        lower.replaceFirstMapped(RegExp(r'^.', unicode: true), capital),
+        lower.replaceAllMapped(RegExp(r'(?:^|\s)\S', unicode: true), capital),
+      })
+        if (variant != title &&
+            variant.toLowerCase() == lower &&
+            SongQuery.valid(variant))
+          _titleKey(id, variant): variant,
+    };
+  }
+
   static String _group(String id, SongQuery q) => sha256
       .convert(utf8.encode(jsonEncode([id, q.title, q.artist])))
       .toString();
@@ -259,6 +281,7 @@ class LyricCollection {
       List<CollectionEdition> versions,
       bool titleSearch,
       bool otherCredits,
+      bool otherSpellings,
     })?
   >
   _inspect(
@@ -267,6 +290,7 @@ class LyricCollection {
     String? key, {
     String? expectedDigest,
     bool titleOnly = false,
+    bool checkCaseVariants = false,
     SongQuery? alternativesFor,
     String? player,
     String? source,
@@ -294,6 +318,7 @@ class LyricCollection {
       if (titleOnly && (!titleSearch || key != null)) return null;
       final versions = <CollectionEdition>[];
       var otherCredits = false;
+      var otherSpellings = false;
       String? lyric;
       var lookup = key;
       if (lookup != null &&
@@ -337,6 +362,9 @@ class LyricCollection {
         final song = alternativesFor;
         final group = _group(id, song);
         final titleKey = titleSearch ? _titleKey(id, song.title) : null;
+        final alternatives = titleSearch && (!titleOnly || checkCaseVariants)
+            ? _spellings(id, song.title)
+            : const <String, String>{};
         // On a miss the existing title hashes can tell us whether to
         // offer a search. Only a tap may read different artist labels.
         final choices =
@@ -346,6 +374,7 @@ class LyricCollection {
                 int count,
                 String digest,
                 String key,
+                String title,
                 int albumLength,
                 int duration,
                 int artistLength,
@@ -361,12 +390,13 @@ class LyricCollection {
             final int duration,
             ...final tail,
           ]) {
-            final sameTitle =
-                titleKey != null &&
-                tail.length == 2 &&
-                tail.first == titleKey &&
-                tail.last is int;
-            if (titleOnly ? !sameTitle : other != group && !sameTitle) {
+            final named =
+                titleKey != null && tail.length == 2 && tail.last is int;
+            final sameTitle = named && tail.first == titleKey;
+            final alternate = named ? alternatives[tail.first] : null;
+            if (titleOnly
+                ? !sameTitle && alternate == null
+                : other != group && !sameTitle && alternate == null) {
               continue;
             }
             final checkArtist = titleOnly || other != group;
@@ -387,10 +417,12 @@ class LyricCollection {
               continue;
             }
             if (!titleOnly && other != group) {
-              otherCredits = true;
+              if (sameTitle) otherCredits = true;
+              if (alternate != null) otherSpellings = true;
               continue;
             }
             choices.add((
+              title: alternate ?? song.title,
               start: start,
               count: count,
               digest: digest,
@@ -423,7 +455,7 @@ class LyricCollection {
             artist = utf8.decode(bytes);
           }
           final candidate = SongQuery(
-            song.title,
+            choice.title,
             artist,
             album,
             choice.duration,
@@ -436,7 +468,7 @@ class LyricCollection {
             CollectionEdition._(
               choice.key,
               choice.digest,
-              song.title,
+              choice.title,
               artist,
               album,
               choice.duration,
@@ -450,6 +482,7 @@ class LyricCollection {
         versions: versions,
         titleSearch: titleSearch,
         otherCredits: otherCredits,
+        otherSpellings: otherSpellings,
       );
     } finally {
       await input.close();
@@ -553,6 +586,7 @@ extension Collections on LyricStore {
     CollectionEdition? version,
     bool listOnly = false,
     bool titleOnly = false,
+    bool checkCaseVariants = false,
     bool exactOnly = false,
   }) {
     final id = LyricCollection.identity(player, source);
@@ -566,6 +600,7 @@ extension Collections on LyricStore {
             (listOnly || version != null || song.album.trim().isEmpty)) ||
         (listOnly && version != null) ||
         (titleOnly && !listOnly) ||
+        (checkCaseVariants && !titleOnly) ||
         song.storageKey(player, source) == null ||
         (version != null && version._key != key)) {
       return Future.value();
@@ -586,6 +621,7 @@ extension Collections on LyricStore {
         source: source,
         expectedDigest: version?._digest,
         titleOnly: titleOnly,
+        checkCaseVariants: checkCaseVariants,
       );
       if (row == null) return null;
       final raw = row.lyric;
@@ -594,6 +630,7 @@ extension Collections on LyricStore {
           lyrics: null,
           titleSearch: row.titleSearch,
           otherCredits: row.otherCredits,
+          otherSpellings: row.otherSpellings,
           versions: List<CollectionEdition>.unmodifiable(row.versions),
         );
       }
@@ -607,6 +644,7 @@ extension Collections on LyricStore {
         lyrics: SavedLyrics(doc, 'import'),
         titleSearch: row.titleSearch,
         otherCredits: false,
+        otherSpellings: false,
         versions: const <CollectionEdition>[],
       );
     });

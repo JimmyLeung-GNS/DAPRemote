@@ -4,6 +4,9 @@ part of 'remote.dart';
 // clearing a Downloads search. Retain display slots for complete, verified
 // viewports across restarts. Never infer positions for alignment or taps.
 class _PreviewPages {
+  // Both display chains must cover the same prefix on Sync and ordinary
+  // visits. The small, manually requested repair has its own lower limits.
+  static const prefixLimit = 2048;
   Object? _location;
   CoverStore? _store;
   final _restored = <String, ({String view, int index, int size, int row})>{};
@@ -105,7 +108,7 @@ class _PreviewPages {
         run.page == _page + 1 &&
         _prefix.isNotEmpty &&
         run.end == run.rows.length &&
-        run.end <= 2048 &&
+        run.end <= prefixLimit &&
         overlap >= 1 &&
         overlap < rows.length &&
         !slots.keys.skip(overlap).any(_seen.contains) &&
@@ -237,7 +240,7 @@ class _PlaylistPreviews {
     if (run.expired ||
         run.page != _page + 1 ||
         live.length < 2 ||
-        run.rows.length > 350 ||
+        run.rows.length > _PreviewPages.prefixLimit ||
         run.end != run.rows.length ||
         run.end <= prefix) {
       return;
@@ -362,7 +365,9 @@ mixin _CoverReads {
       return false;
     }
     final ok = await arrival.future.timeout(
-      const Duration(seconds: 22),
+      this is _ArtworkSync
+          ? _ArtworkSync.bridgeLimit
+          : const Duration(seconds: 22),
       onTimeout: () => false,
     );
     _pending = null;

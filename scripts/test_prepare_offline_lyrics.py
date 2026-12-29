@@ -289,6 +289,17 @@ class OfflineLyrics(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tool.encode(rows)
 
+    def test_large_personal_collection_keeps_every_entry_within_the_byte_limit(self):
+        rows = [dict(title=f"Recording {i}", artist="Artist", album="Album", durationMs=5000, lrc=CUES)
+                for i in range(4096)]
+        for count in (2081, 4096):
+            data = tool.encode(rows[:count])
+            self.assertEqual(json.loads(data)["songs"], rows[:count])
+        with self.assertRaisesRegex(ValueError, '4096'):
+            tool.encode(rows + rows[:1])
+        with self.assertRaisesRegex(ValueError, '8 MiB'):
+            tool.encode([dict(row, lrc=CUES * 60) for row in rows])
+
 
 if __name__ == "__main__":
     unittest.main()

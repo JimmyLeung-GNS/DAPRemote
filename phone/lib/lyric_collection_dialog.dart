@@ -128,7 +128,7 @@ Future<void> manageLyricCollection(
     if (await ask(
           previous == 0 ? 'Import timed lyrics?' : 'Check another file?',
           previous == 0
-              ? 'Choose a local .dx340-lyrics.json file prepared from your LRC files. Remote checks the song, artist, album and duration. Up to 2,048 recordings and 8 MB.'
+              ? 'Choose a local .dx340-lyrics.json file prepared from your LRC files. Remote checks the song, artist, album and duration. Up to 4,096 recordings and 8 MB.'
               : 'Choose a local .dx340-lyrics.json file. Review additions and changes before saving. Songs missing from the new file stay on this phone.',
           'Choose file',
         ) !=
@@ -183,7 +183,7 @@ Future<void> manageLyricCollection(
       final update = change > 0 && review.canApply(replaceChanged: true);
       if (!keep && !update) {
         message(
-          'The combined collection exceeds 2,048 recordings or 8 MB. Choose a smaller set. Nothing changed.',
+          'The combined collection exceeds 4,096 recordings or 8 MB. Choose a smaller set. Nothing changed.',
         );
         return;
       }

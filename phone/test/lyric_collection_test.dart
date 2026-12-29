@@ -345,7 +345,7 @@ void main() {
         collection([]),
         collection([entry()], 'v0'),
         Uint8List(LyricCollection.maxBytes + 1),
-        collection(List.filled(2049, null)),
+        collection(List.filled(LyricCollection.maxSongs + 1, null)),
         utf8.encode('{"format":"dx340-lyrics-v1","songs":{}}'),
       ]) {
         expect(await LyricCollection.prepare(bytes, player, mango), isNull);
@@ -708,6 +708,104 @@ void main() {
     },
   );
 
+  for (final source in [apple, mango]) {
+    test(
+      '$source only offers different capitals for a deliberate preview',
+      () async {
+        final plan = await LyricCollection.prepare(
+          collection([
+            entry({'title': 'SIGNAL'}),
+            entry({
+              'title': 'signal',
+              'artist': 'Other singer',
+              'durationMs': 62000,
+            }),
+            entry({'title': 'Signal (Live)'}),
+            entry({'title': 'Signal 2'}),
+          ]),
+          player,
+          source,
+        );
+        expect(
+          await store.installCollection(plan!, includeArtists: true),
+          isTrue,
+        );
+        final match = await store.lookupCollection(recording, player, source);
+        expect(match!.lyrics, isNull);
+        expect(match.versions, isEmpty);
+        expect(match.otherCredits, isFalse);
+        expect(match.otherSpellings, isTrue);
+        final fresh = LyricStore(() async => tmp.path);
+        expect(
+          await fresh.lookupCollection(
+            recording,
+            player,
+            source,
+            checkCaseVariants: true,
+          ),
+          isNull,
+        );
+        final exact = await fresh.lookupCollection(
+          recording,
+          player,
+          source,
+          listOnly: true,
+          titleOnly: true,
+        );
+        expect(exact!.versions, isEmpty);
+        final choices = await fresh.lookupCollection(
+          recording,
+          player,
+          source,
+          listOnly: true,
+          titleOnly: true,
+          checkCaseVariants: true,
+        );
+        expect(choices!.lyrics, isNull);
+        expect(choices.versions.map((v) => v.title), ['SIGNAL', 'signal']);
+        expect(choices.versions.last.artist, 'Other singer');
+        final item = choices.versions.first;
+        expect(
+          await fresh.lookupCollection(
+            recording,
+            player,
+            source,
+            version: item,
+          ),
+          isNull,
+        );
+        final q = SongQuery(
+          item.title,
+          item.artist,
+          item.album,
+          item.durationMs,
+        );
+        final picked = await fresh.lookupCollection(
+          q,
+          player,
+          source,
+          version: item,
+        );
+        expect(picked!.lyrics!.document.timed, isTrue);
+        expect(await fresh.fromCollection(recording, player, source), isNull);
+        expect(
+          await fresh.lookupCollection(q, 'f' * 32, source, version: item),
+          isNull,
+        );
+        expect(
+          await fresh.lookupCollection(
+            q,
+            player,
+            source == mango ? apple : mango,
+            version: item,
+          ),
+          isNull,
+        );
+        expect(await store.count(), 0);
+      },
+    );
+  }
+
   test('orders nearest recordings before limiting title suggestions', () async {
     final plan = await LyricCollection.prepare(
       collection([
@@ -877,12 +975,12 @@ void main() {
     () async {
       final plan = await LyricCollection.prepare(
         collection([
-          for (var i = 0; i < 2048; i++) entry({'title': 'Recording $i'}),
+          for (var i = 0; i < 4096; i++) entry({'title': 'Recording $i'}),
         ]),
         player,
         apple,
       );
-      expect(plan!.count, 2048);
+      expect(plan!.count, 4096);
       final key = recording.storageKey(player, apple)!;
       final expected = SavedLyrics(
         LyricDocument.parse('[00:01]Prior choice')!,
@@ -901,7 +999,7 @@ void main() {
       expect((await store.read(key))!.offsetMs, 750);
       expect(
         (await store.fromCollection(
-          const SongQuery('Recording 2047', 'Test artist', 'Album #1', 58001),
+          const SongQuery('Recording 4095', 'Test artist', 'Album #1', 58001),
           player,
           apple,
         ))!.document.timed,
@@ -914,7 +1012,7 @@ void main() {
       );
       expect(await store.installCollection(plan), isTrue);
       expect(await store.clear(), isTrue);
-      expect(await store.collectionCount(plan.id), 2048);
+      expect(await store.collectionCount(plan.id), 4096);
     },
   );
   test(

@@ -1003,6 +1003,7 @@ class _LyricsPageState extends State<_LyricsPage> {
   String get _emptyTitle => switch (textValue(_received?['code'])) {
     _ when r.otherEditions.isNotEmpty => 'Other recordings found',
     _ when r.hasTitleMatches => 'Same title, different artist',
+    _ when r.hasCaseMatches => 'Title found with different capitals',
     'INVALID_LYRICS' => 'Couldn’t read lyrics',
     'SOURCE_TIMEOUT' => 'Lyrics check timed out',
     'UI_BUSY' || 'SOURCE_BUSY' => 'Player busy',
@@ -1019,6 +1020,8 @@ class _LyricsPageState extends State<_LyricsPage> {
       'Your offline collection has lyrics for this song on another album or with a different length. Preview a recording to check the timing.',
     _ when r.hasTitleMatches =>
       'A title in your offline collection matches. The artist may use another name, or it may be a different song.',
+    _ when r.hasCaseMatches =>
+      'Your phone has a similar title. Check the artist, album and timing before saving.',
     _ when r.canSearchCollectionByTitle =>
       'No exact match on this phone. Search by title alone if the artist name differs in your files.',
     _ when r.canSearchCollection =>
@@ -1076,11 +1079,13 @@ class _LyricsPageState extends State<_LyricsPage> {
     CupertinoIcons.music_albums,
     r.hasTitleMatches
         ? 'Review title matches'
+        : r.hasCaseMatches
+        ? 'Review similar titles'
         : r.otherEditions.isEmpty
         ? 'Search offline collection'
         : 'Other recordings on this phone',
     live || _busy || !current ? null : () => _open(_Panel.editions),
-    hint: r.hasTitleMatches
+    hint: r.hasTitleMatches || r.hasCaseMatches
         ? 'Compare artists, albums and song lengths on this phone.'
         : r.otherEditions.isEmpty
         ? 'Try the title and artist as written in your files.'

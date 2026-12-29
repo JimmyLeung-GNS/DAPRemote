@@ -440,6 +440,69 @@ void main() {
   );
 
   group('Returning to playlist tracks without positions', () {
+    test(
+      'a long playlist can fill a clipped row past the small repair limit',
+      () async {
+        // At the end of this list every row after the opening view is
+        // unnumbered. Only the last step back reveals the missing picture.
+        final dir = await Directory.systemTemp.createTemp('long-playlist');
+        addTearDown(() => dir.delete(recursive: true));
+        Future<void> check({required bool cold}) async {
+          final b = _Bridge(dir.path);
+          final r = await _start(b);
+          int reads = 0;
+          int rev = 0;
+          int? atEnd;
+          b.reply = (request) {
+            final section = request['section'];
+            if (section != null) {
+              r.accept(
+                apple(
+                  frame: _frame(section, 'list${rev++}', [
+                    if (section == 'Playlists') 0,
+                  ]),
+                ),
+              );
+              return;
+            }
+            final read = reads++;
+            final reverse = read == 20;
+            final page = reverse ? 18 : read;
+            final positions = List.generate(21, (i) => 1 + page * 20 + i);
+            if (reverse) atEnd = r.artworkProgress?.gaps;
+            final data = _frame(
+              '',
+              'detail$read',
+              positions,
+              from: request['parent'] as String,
+              page: page,
+              more: page != 19,
+              gaps: {if (!reverse) 367},
+              playlist: 'Track 0',
+            );
+            if (page == 0) {
+              data.addAll(_image(828));
+            } else {
+              for (final row in data['items'] as List<Json>) {
+                row.remove('position');
+              }
+            }
+            r.accept(apple(frame: data));
+          };
+          expect(await r.syncArtwork(r.artworkGesture), isTrue);
+          expect(r.artworkProgress?.total, 402);
+          expect(r.artworkProgress?.gaps, 0);
+          expect(r.artworkTemporary, isFalse);
+          expect(atEnd, cold ? isNull : 1);
+          expect(reads, cold ? 20 : 21);
+          _readOnly(b);
+        }
+
+        await check(cold: false);
+        await check(cold: true);
+      },
+    );
+
     // These visibility masks and viewport boundaries were measured on the
     // player. The row labels, identities and JPEGs are all synthetic.
     const forward = [
@@ -984,6 +1047,7 @@ void main() {
 
   for (final reply in [
     'slow',
+    'arriving',
     'timeout',
     'native timeout',
     'changed',
@@ -1005,8 +1069,11 @@ void main() {
       await t.pump(const Duration(seconds: 18));
       expect(r.syncingArtwork, isTrue);
       expect(b.requests, hasLength(3));
-      if (reply == 'timeout') {
-        await t.pump(const Duration(seconds: 4));
+      if (reply == 'arriving' || reply == 'timeout') {
+        await t.pump(const Duration(seconds: 26));
+        expect(r.syncingArtwork, isTrue);
+        expect(b.requests, hasLength(3));
+        if (reply == 'timeout') await t.pump(const Duration(seconds: 3));
       } else if (reply == 'native timeout') {
         r.accept(
           apple(frame: {})
@@ -1025,7 +1092,7 @@ void main() {
       );
       r.accept(apple(frame: next));
       await t.pump();
-      if (reply == 'slow') {
+      if (reply == 'slow' || reply == 'arriving') {
         expect(r.artworkProgress?.total, 4);
         expect(b.requests.last['section'], 'Albums');
         expect(b.requests, hasLength(4));
@@ -1089,6 +1156,52 @@ void main() {
         apple(frame: _frame('Songs', 'c', [7], from: 'ui:b:scroll', page: 2)),
       );
       expect(await resume, isFalse);
+      _readOnly(b);
+    },
+  );
+
+  test(
+    'Stop warns about a failed receipt and Resume retries without losing pictures',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('cover-receipt');
+      addTearDown(() => dir.delete(recursive: true));
+      final blocked = Directory.fromUri(
+        dir.uri.resolve('artwork-progress-v1.json.tmp'),
+      );
+      await blocked.create();
+      final b = _Bridge(dir.path);
+      final r = await _start(b);
+      final saves = <bool>[];
+      r.addListener(() {
+        if (r.syncingArtwork) saves.add(r.artworkProgressTemporary);
+      });
+      b.reply = (q) {
+        if (q['section'] == 'Playlists') {
+          r.accept(apple(frame: _frame('Playlists', 'first', [])));
+        } else {
+          r.stopArtworkSync();
+        }
+      };
+      expect(await r.syncArtwork(r.artworkGesture), isFalse);
+      await r.covers.settled;
+      expect(saves, contains(true));
+      expect(r.artworkPaused, isTrue);
+      expect(r.artworkProgressTemporary, isTrue);
+      expect(r.artworkTemporary, isFalse);
+      expect(r.artworkBookmark?.stage, ArtworkStage.songs);
+      final restarted = await _start(_Bridge(dir.path));
+      await restarted.covers.start();
+      expect(restarted.artworkBookmark, isNull);
+      await blocked.delete();
+      b.reply = (q) => r.stopArtworkSync();
+      expect(await r.syncArtwork(r.artworkGesture), isFalse);
+      await r.covers.settled;
+      expect(r.artworkPaused, isTrue);
+      expect(r.artworkProgressTemporary, isFalse);
+      final saved = await _start(_Bridge(dir.path));
+      await saved.covers.start();
+      expect(saved.artworkBookmark?.stage, ArtworkStage.songs);
+      expect(saved.artworkProgressTemporary, isFalse);
       _readOnly(b);
     },
   );
@@ -1254,6 +1367,10 @@ void main() {
         await t.pump();
         await t.pump(const Duration(milliseconds: 500));
         expect(b.requests.single['section'], 'Playlists');
+        final stop = find.text('Stop');
+        final initialStop = t.getCenter(stop);
+        expect(find.text('Stage 1 of 6 · Playlists'), findsOneWidget);
+        expect(find.textContaining('Keep the app open.'), findsOneWidget);
         r.accept(
           apple(
             frame: _frame('Playlists', 'test', [0, 1], gaps: {1}, more: true),
@@ -1261,6 +1378,16 @@ void main() {
         );
         await t.pump();
         expect(find.text('2 checked · 1 missing'), findsOneWidget);
+        expect(find.text('1 row with artwork'), findsOneWidget);
+        expect(t.getCenter(stop), initialStop);
+        t.view.physicalSize = const Size(710, 320);
+        t.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        await t.pump();
+        expect(stop.hitTestable(), findsOneWidget);
+        t.view.physicalSize = const Size(320, 710);
+        t.platformDispatcher.clearTextScaleFactorTestValue();
+        await t.pump();
         expect(find.text('Stop').hitTestable(), findsOneWidget);
         await t.tap(find.text('Stop'));
         await t.pump();
@@ -1277,6 +1404,10 @@ void main() {
         );
         await t.pumpAndSettle();
         expect(find.textContaining('Artwork sync paused'), findsOneWidget);
+        expect(
+          find.textContaining('Resume before closing the app.'),
+          findsOneWidget,
+        );
         expect(find.text('Resume').hitTestable(), findsOneWidget);
         await press('Resume');
         expect(find.text('Resume artwork sync?'), findsOneWidget);

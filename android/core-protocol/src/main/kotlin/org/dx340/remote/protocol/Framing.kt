@@ -46,6 +46,19 @@ class Reassembler(private val now: () -> Long = { System.nanoTime() / 1_000_000 
         if (elapsedMs !in 30_000L until 45_000L || id.isEmpty() || host.isEmpty() ||
             id.length > 64 || host.length > 128 || !key.matches(Regex("[0-9a-f]{64}"))) return 0L
         val prefix = """{"v":1,"id":"$id","hostEpoch":"$host","type":"RESULT","data":{"key":"$key",""".toByteArray()
+        return partialWaitMs(prefix, elapsedMs, 45_000L)
+    }
+
+    // No page body or control is used before normal complete-message
+    // validation. Only a matching Apple UI result can earn extra time.
+    fun artworkPageWaitMs(id: String, host: String, elapsedMs: Long): Long {
+        if (elapsedMs !in 20_000L until 45_000L || !id.matches(Regex("[A-Za-z0-9-]{1,64}")) ||
+            !host.matches(Regex("[A-Za-z0-9_-]{1,128}"))) return 0L
+        val prefix = """{"v":1,"id":"$id","hostEpoch":"$host","type":"RESULT","data":{"uiAssisted":true,""".toByteArray()
+        return partialWaitMs(prefix, elapsedMs, 45_000L)
+    }
+
+    private fun partialWaitMs(prefix: ByteArray, elapsedMs: Long, limitMs: Long): Long {
         val time = now()
         for (p in partials.values) {
             val idle = time - p.lastProgress
@@ -56,7 +69,7 @@ class Reassembler(private val now: () -> Long = { System.nanoTime() / 1_000_000 
                 val n = minOf(piece.size, prefix.size - i)
                 if ((0 until n).any { piece[it] != prefix[i + it] }) break
                 i += n
-                if (i == prefix.size) return minOf(45_000L - elapsedMs, 10_000L - idle)
+                if (i == prefix.size) return minOf(limitMs - elapsedMs, 10_000L - idle)
             }
         }
         return 0L

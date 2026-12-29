@@ -42,6 +42,13 @@ extension ArtworkSync on Remote {
   bool get artworkTemporary =>
       _artworkResult?.player == _coverScope &&
       _artworkResult?.temporary == true;
+  bool get artworkProgressTemporary {
+    final job = _artworkSync ?? (artworkPaused ? _pausedSync : null);
+    if (job != null) return job.player == _coverScope && job.progressTemporary;
+    return _artworkResult?.player == _coverScope &&
+        _artworkResult?.progressTemporary == true;
+  }
+
   String get artworkActivity => _artworkSync?.activity ?? '';
   Iterable<Uint8List> get recentArtwork =>
       _artworkSync?.recent ?? const <Uint8List>[];
@@ -75,7 +82,23 @@ extension ArtworkSync on Remote {
     // loading the existing receipt. Never overwrite it with page zero.
     if (!job.prepared) return;
     _pausedSync = job;
-    unawaited(covers.markArtwork(job.player, job.mark));
+    // The receipt is already available in memory. Only this exact Stop
+    // may publish a later disk failure. A fresh Resume owns its own write.
+    unawaited(
+      covers.markArtwork(job.player, job.mark).then((saved) {
+        if (_disposed ||
+            !identical(_pausedSync, job) ||
+            syncingArtwork ||
+            _coverScope != job.player ||
+            !artworkPaused) {
+          return;
+        }
+        if (job.progressTemporary != !saved) {
+          job.progressTemporary = !saved;
+          _notifyCoverResult();
+        }
+      }),
+    );
   }
 
   void stopArtworkSync() {
@@ -109,7 +132,8 @@ extension ArtworkSync on Remote {
       _artworkResult = (
         player: player,
         mark: job.mark,
-        temporary: !ok || covers.hasTemporary,
+        temporary: covers.hasTemporary,
+        progressTemporary: !ok,
       );
       _artworkSync = null;
       _libraryIntent = false;
@@ -421,6 +445,9 @@ class _ArtworkSync with _CoverReads {
   @override
   int get pageLimit => 10000;
   static const _maxDuration = Duration(hours: 8);
+  // Native still times out a silent page at 20 s. The exact matching
+  // in-flight result can take up to 45 s, plus bridge delivery time.
+  static const bridgeLimit = Duration(seconds: 47);
   ArtworkStage stage = ArtworkStage.playlists;
   int checked = 0, missing = 0, skipped = 0, index = 0;
   String order = '';
@@ -429,6 +456,7 @@ class _ArtworkSync with _CoverReads {
       'This page took too long. Saved pictures are safe. Resume to recheck the list.';
   String pauseReason = '';
   bool prepared = false;
+  bool progressTemporary = false;
   int _count = 0;
   final _gaps = <int>{};
   final recent = <Uint8List>[];
@@ -501,7 +529,12 @@ class _ArtworkSync with _CoverReads {
 
   Future<bool> _save(Remote r) async {
     if (!active(r)) return false;
-    await r.covers.markArtwork(player, mark);
+    final saved = await r.covers.markArtwork(player, mark);
+    if (!active(r)) return false;
+    if (progressTemporary != !saved) {
+      progressTemporary = !saved;
+      r._notifyCoverResult();
+    }
     return active(r);
   }
 

@@ -24,6 +24,9 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
     private var visible = false
     private var holdsArtworkScreen = false
     private fun artworkScreen(active: Boolean) {
+        if (connectionService?.onRadioReady === resumeSaved) {
+            model?.artworkScreen(active && visible)
+        }
         val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (active && visible) {
             if (window.attributes.flags and flag == 0) {
@@ -333,6 +336,7 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
         super.onPause()
     }
     override fun onDestroy() {
+        artworkScreen(false)
         documentReply?.success(null); documentReply = null
         permissionReply?.error("ACTIVITY_CLOSED", "Permission request interrupted.", null); permissionReply = null
         if (connectionService?.onRadioReady === resumeSaved) {

@@ -152,6 +152,11 @@ class RemoteModel(private val context: Context) {
             ?.takeIf { it.bondState == BluetoothDevice.BOND_BONDED }
     }.getOrNull()
 
+    fun artworkScreen(active: Boolean) {
+        ble.artworkScreen(active && canReopenAppleLibrary &&
+            state.optJSONObject("capabilities")?.opt("canReadCovers") == true)
+    }
+
     fun remoteVisibilityChanged(visible: Boolean) {
         mangoTimer.visible = visible
         ble.remoteVisibilityChanged(visible)
@@ -512,6 +517,16 @@ class RemoteModel(private val context: Context) {
         }
         fun checkTimeout() {
             if (pending[id] != type) return
+            if (artworkSync && type == "BROWSE" && id == activeBrowseId && canReopenAppleLibrary &&
+                state.optJSONObject("capabilities")?.opt("canReadCovers") == true &&
+                browseLocations[id]?.let { it.source == state.optString("source") &&
+                    it.epoch.isNotEmpty() && it.epoch == state.optString("sourceEpoch") } == true) {
+                val remaining = ble.artworkPageWaitMs(id, epoch, android.os.SystemClock.elapsedRealtime() - started)
+                if (remaining > 0L) {
+                    main.postDelayed(::checkTimeout, remaining)
+                    return
+                }
+            }
             val read = lyricsRequest
             if (type == "GET_LYRICS" && authorized && read?.id == id && read.field == "musicLyricsKey" &&
                 read.version != "list" && state.opt(read.field) == read.key) {
@@ -541,9 +556,11 @@ class RemoteModel(private val context: Context) {
             caps.opt("canReadQueueCovers") == true &&
             (caps.opt("browseMode") == "ui-assisted" || parent?.startsWith("mango-ui:") == true))
             args.put("queueCovers", true)
-        // Local reply budget only. Never put a sync flag on the wire.
-        send("BROWSE", args, artworkSync = artworkSync && knownCovers != null &&
-            canReopenAppleLibrary && caps?.opt("canReadCovers") == true)
+        // Both the reply window and the connection hint stay local.
+        val syncing = artworkSync && knownCovers != null &&
+            canReopenAppleLibrary && caps?.opt("canReadCovers") == true
+        if (syncing) ble.artworkPage()
+        send("BROWSE", args, artworkSync = syncing)
     }
     private fun retireAssistedPage(id: String, renewal: JSONObject? = null) {
         if (!assistedPageUse.finish(id, state.optString("source"), state.optString("sourceEpoch"), library.optString("revision"))) return

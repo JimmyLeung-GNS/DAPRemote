@@ -2,6 +2,66 @@ import XCTest
 @testable import DXProtocol
 
 final class FramingTests: XCTestCase {
+    func testArtworkWaitRequiresMatchingPendingPageAndExpires() throws {
+        var now = 0.0
+        let link = Reassembler(now: { now })
+        let id = "dx1-" + String(repeating: "1", count: 32) + "-12"
+        let host = "ABEiM0RVZneImaq7zN3u_w"
+        let json = #"{"v":1,"id":"\#(id)","hostEpoch":"\#(host)","type":"RESULT","data":{"uiAssisted":true,"items":[],"padding":"\#(String(repeating: "a", count: 1500))"}}"#
+        let bytes = Data(json.utf8)
+        let parts = try Wire.frames(bytes, capacity: 200, id: 1)
+        func wait(_ elapsed: Int64) -> Int64 {
+            link.artworkPageWaitMs(id: id, host: host, elapsedMs: elapsed)
+        }
+        XCTAssertEqual(wait(20_000), 0)
+        now = 10
+        XCTAssertNil(try link.accept(parts[0]))
+        XCTAssertEqual(wait(20_000), 0)
+        now = 16.5
+        XCTAssertNil(try link.accept(parts[1]))
+        now = 20
+        XCTAssertEqual(wait(19_999), 0)
+        XCTAssertEqual(wait(20_000), 6_500)
+        XCTAssertEqual(link.artworkPageWaitMs(id: "other", host: host, elapsedMs: 20_000), 0)
+        XCTAssertEqual(link.artworkPageWaitMs(id: id, host: "other", elapsedMs: 20_000), 0)
+        now = 25
+        XCTAssertNil(try link.accept(parts[2]))
+        now = 26.5
+        XCTAssertEqual(wait(26_500), 8_500)
+        now = 33
+        XCTAssertNil(try link.accept(parts[3]))
+        now = 42
+        XCTAssertNil(try link.accept(parts[4]))
+        now = 44.999
+        XCTAssertEqual(wait(44_999), 1)
+        XCTAssertEqual(wait(45_000), 0)
+        for frame in parts.dropFirst(5).dropLast() { XCTAssertNil(try link.accept(frame)) }
+        XCTAssertEqual(try link.accept(parts.last!), bytes)
+        XCTAssertEqual(wait(44_999), 0)
+
+        for wrong in [json.replacingOccurrences(of: "RESULT", with: "ACCEPTED"),
+                      json.replacingOccurrences(of: "true", with: "false"),
+                      json.replacingOccurrences(of: "uiAssisted", with: "other")] {
+            link.clear()
+            now = 17
+            for frame in try Wire.frames(Data(wrong.utf8), capacity: 190, id: 2).prefix(2) {
+                XCTAssertNil(try link.accept(frame))
+            }
+            now = 20
+            XCTAssertEqual(wait(20_000), 0)
+        }
+        link.clear()
+        now = 10
+        for frame in parts.prefix(2) { XCTAssertNil(try link.accept(frame)) }
+        now = 20
+        XCTAssertEqual(wait(20_000), 0)
+        link.clear()
+        for frame in parts.prefix(2) { XCTAssertNil(try link.accept(frame)) }
+        XCTAssertGreaterThan(wait(20_000), 0)
+        link.clear()
+        XCTAssertEqual(wait(20_000), 0)
+    }
+
     func testLargeReplyFinishesOnlyWhileTheRequestedMusicFileMakesProgress() throws {
         var now = 0.0
         let link = Reassembler(now: { now })

@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import org.dx340.remote.protocol.Reassembler
+import org.dx340.remote.protocol.ArtworkTransfer
 import org.dx340.remote.protocol.AcknowledgedWriteQueue
 import org.dx340.remote.protocol.LinkRetirement
 import org.dx340.remote.protocol.LinkRetirement.Pause
@@ -59,6 +60,20 @@ class BleCentral(private val context: Context, private val status: (String) -> U
     fun musicFileWaitMs(id: String, host: String, key: String, elapsedMs: Long): Long =
         if (established) assembler.musicFileWaitMs(id, host, key, elapsedMs) else 0L
 
+    // A transient GATT request only. Never change adapter settings or
+    // depend on the central or peripheral granting a faster connection.
+    private val artwork = ArtworkTransfer { high ->
+        gatt?.requestConnectionPriority(if (high) BluetoothGatt.CONNECTION_PRIORITY_HIGH
+            else BluetoothGatt.CONNECTION_PRIORITY_BALANCED) == true
+    }
+    fun artworkScreen(active: Boolean) {
+        artwork.visible(active && remoteVisible && established && approvedLink)
+    }
+    fun artworkPage() { artwork.beginPage() }
+    fun artworkPageWaitMs(id: String, host: String, elapsedMs: Long): Long =
+        if (artwork.active && established && approvedLink && remoteVisible)
+            assembler.artworkPageWaitMs(id, host, elapsedMs) else 0L
+
     private var activeScan: ScanCallback? = null
     private var scanExpiry: Runnable? = null
     val connectedDevice get() = gatt?.device
@@ -72,6 +87,7 @@ class BleCentral(private val context: Context, private val status: (String) -> U
                 return@post
             }
             serviceReturn.changed(approvedLink && desired == g.device && stillBonded(g.device))
+            artwork.visible(false)
             approvedLink = false
             val wasEstablished = established
             established = false; rx = null; tx = null; writeGeneration++
@@ -265,6 +281,7 @@ class BleCentral(private val context: Context, private val status: (String) -> U
      * connection, the ordinary bounded retries or the next launch intent. */
     fun remoteVisibilityChanged(visible: Boolean) {
         remoteVisible = visible
+        if (!visible) artwork.visible(false)
         if (!visible && visibleWait) fail("Open Remote to reconnect.")
     }
 
@@ -415,6 +432,7 @@ class BleCentral(private val context: Context, private val status: (String) -> U
     }
     fun handshakeFailed() { if (established) fail("Approval check interrupted. Tap Connect to try again.") }
     fun pauseReconnection() {
+        artwork.visible(false)
         approvedLink = false; serviceReturn.clear()
         desired = null; recovery.begin(false); stopScan()
         reconnect?.let(main::removeCallbacks); reconnect = null; retirement.cancelWaiting()
@@ -425,6 +443,7 @@ class BleCentral(private val context: Context, private val status: (String) -> U
     }
     private fun clearLink(alreadyDisconnected: Boolean = false, pause: Pause = Pause.NONE) {
         visibleWait = false
+        artwork.visible(false)
         approvedLink = false; serviceReturn.clear()
         val old = gatt; gatt = null; rx = null; tx = null; established = false; linkConnected = false
         capacity = 20; mtuKnown = false; setupGeneration++; writeGeneration++
