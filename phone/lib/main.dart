@@ -2716,7 +2716,7 @@ class _PhoneShellState extends State<PhoneShell>
               'Open Queue to save covers for offline use. Hold a blank Library or Queue cover to add your own. Hold a temporary Player picture in a list and choose Keep cover.',
             ),
             label(
-              'Up to ${CoverStore.imageLimit} pictures. M4A previews only. Find missing covers may wake the player. Disable previews in Companion.',
+              'Remote keeps up to ${CoverStore.imageLimit} previews within 16 MiB of picture data. New pictures can replace older ones. Find missing covers may wake the player. Turn off previews in Companion.',
             ),
             action(
               'Clear saved covers',

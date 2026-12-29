@@ -222,7 +222,9 @@ void main() {
     () async {
       final c = CoverStore(() async => dir.path);
       await c.start();
-      expect(CoverStore.imageLimit, greaterThan(1024));
+      // One real Downloads scan had 4,339 song positions and 108 headers
+      // before playlist interiors, albums, Music or a second player.
+      expect(CoverStore.imageLimit, greaterThan(4339 + 108));
       // Fill the cache and repeat half the images on another list.
       String playlist(int n) =>
           CoverStore.slot('Playlists', {'position': n, 'rowKey': '3' * 32});
@@ -234,6 +236,7 @@ void main() {
       final reopened = CoverStore(() async => dir.path);
       await reopened.start();
       expect(reopened.savedCount, CoverStore.imageLimit);
+      expect(reopened.nearCapacity, isTrue);
       expect(reopened.length, CoverStore.imageLimit * 3 ~/ 2);
       expect(reopened.hasTemporary, isFalse);
       for (int i = 0; i < CoverStore.imageLimit; i++) {
@@ -246,10 +249,13 @@ void main() {
       }
       expect(reopened.known(player), hasLength(96));
       await reopened.clear();
+      expect(reopened.nearCapacity, isFalse);
       expect(reopened.known(player), isEmpty);
       expect(dir.listSync(), isEmpty);
     },
-    timeout: const Timeout(Duration(minutes: 3)),
+    // The full cache exercises 12,288 real file writes, a cold read of
+    // every JPEG and a verified clear, including on Windows.
+    timeout: const Timeout(Duration(minutes: 8)),
   );
 
   test(

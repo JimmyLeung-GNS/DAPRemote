@@ -365,6 +365,25 @@ void main() {
       expect(await preparePersonalCover(invalid), isNull);
     }
   });
+  test(
+    'Saving a personal cover finishes its view before an immediate restart',
+    () async {
+      final r = await boot(_testPage('Playlists'));
+      final image = (await preparePersonalCover(jpg))!;
+      final selected = r.personalTarget(r.libraryRows.first)!;
+      expect(await r.setPersonalCover(selected, image), isTrue);
+      // Do not drain a second queue here. The save receipt must suffice.
+      final files = dir.listSync().map((f) => f.uri.pathSegments.last).toList();
+      expect(files, contains('cover-views-v1.json'));
+      expect(files.where((name) => name.endsWith('.tmp')), isEmpty);
+      final next = await boot(_testPage('Playlists', revision: '2'));
+      expect(next.thumbnail(next.libraryRows.first), image);
+      await next.clearCovers();
+      await r.covers.settled;
+      expect(dir.listSync(), isEmpty);
+    },
+  );
+
   for (final section in ['Music', 'Playlists', 'Songs', 'Artists', 'Albums']) {
     test(
       '$section reopens a personal thumbnail for only the exact row and never sends it to the player',

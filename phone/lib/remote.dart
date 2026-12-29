@@ -3250,6 +3250,8 @@ class Remote extends ChangeNotifier {
           _run = replacement;
         } else if (read.artworkWindow case final verify?) {
           if (read.forward || !verify(next)) {
+            _artworkSync?.pauseReason =
+                'Couldn’t match the earlier rows. Resume to verify the list again.';
             _expireList();
             return;
           }
@@ -3257,7 +3259,18 @@ class Remote extends ChangeNotifier {
           // artwork pass has its own display-only index of verified rows.
           _run = _LibraryRun(scope, next);
         } else if (read.earlierCovers && !run.earlierCoverPage(next) ||
-            !run.move(next, read.forward)) {
+            !run.move(
+              next,
+              read.forward,
+              artworkPlaylist:
+                  _artworkSync?.checkingPlaylist(this, run) == true,
+            )) {
+          final sync = _artworkSync;
+          if (sync != null && sync.checkingPlaylist(this, run)) {
+            sync.pauseReason = next['nextPage'] == null
+                ? 'Couldn’t verify the last playlist page. Resume to recheck it.'
+                : 'Couldn’t verify the playlist rows. Resume to recheck them.';
+          }
           _expireList();
           return;
         }

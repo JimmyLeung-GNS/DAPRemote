@@ -15,10 +15,12 @@ class ArtworkSyncControls extends StatelessWidget {
   final Remote remote;
   final bool ios;
 
-  Future<void> _confirm(BuildContext context) async {
+  Future<void> _confirm(BuildContext context, {int? skipPlaylist}) async {
     if (!remote.canSyncArtwork) return;
     final gesture = remote.artworkGesture;
     final paused = remote.artworkPaused;
+    final skip = skipPlaylist != null;
+    if (skip && remote.pausedArtworkPlaylist != skipPlaylist) return;
     if (remote.listLocation case final location?) {
       remote.pauseLibraryPaging(location);
     }
@@ -35,9 +37,19 @@ class ArtworkSyncControls extends StatelessWidget {
 
         return AlertDialog.adaptive(
           scrollable: true,
-          title: Text(paused ? 'Resume artwork sync?' : 'Sync all artwork?'),
+          title: Text(
+            skip
+                ? 'Skip playlist $skipPlaylist?'
+                : paused
+                ? 'Resume artwork sync?'
+                : 'Sync all artwork?',
+          ),
           content: Text(
-            '${paused ? 'Saved pictures stay on this phone. An unfinished list may be checked again.\n\n' : ''}'
+            '${skip
+                ? 'Keep its saved pictures and leave its rows out of the totals. Remote will check the playlist order before continuing.\n\n'
+                : paused
+                ? 'Saved pictures stay on this phone. An unfinished list may be checked again.\n\n'
+                : ''}'
             'This can wake the player, scroll downloaded playlists, songs, albums and artists, '
             'and search within downloaded songs for missing covers. It won’t play music.\n\n'
             'Large libraries can take hours. Keep the app open and the player nearby. '
@@ -45,8 +57,14 @@ class ArtworkSyncControls extends StatelessWidget {
           ),
           actions: [
             option('Cancel'),
-            if (paused) option('Start over'),
-            option(paused ? 'Resume' : 'Sync'),
+            if (paused && !skip) option('Start over'),
+            option(
+              skip
+                  ? 'Skip and continue'
+                  : paused
+                  ? 'Resume'
+                  : 'Sync',
+            ),
           ],
         );
       },
@@ -58,7 +76,11 @@ class ArtworkSyncControls extends StatelessWidget {
         !remote.canSyncArtwork) {
       return;
     }
-    await remote.syncArtwork(gesture, restart: answer == 'Start over');
+    await remote.syncArtwork(
+      gesture,
+      restart: answer == 'Start over',
+      skipPlaylist: skipPlaylist,
+    );
   }
 
   @override
@@ -67,6 +89,7 @@ class ArtworkSyncControls extends StatelessWidget {
     if (!working && !remote.offersArtworkSync) return const SizedBox.shrink();
     final mark = remote.artworkProgress;
     final paused = remote.artworkPaused;
+    final number = remote.pausedArtworkPlaylist;
     final theme = Theme.of(context).textTheme;
     final action = working
         ? remote.stopArtworkSync
@@ -93,8 +116,15 @@ class ArtworkSyncControls extends StatelessWidget {
     final totals = mark == null
         ? ''
         : '${mark.total} checked · ${mark.gaps} missing'
-              '${mark.skipped > 0 ? ' · ${mark.skipped} playlists skipped' : ''}';
+              '${mark.skipped == 1
+                  ? ' · 1 playlist skipped'
+                  : mark.skipped > 1
+                  ? ' · ${mark.skipped} playlists skipped'
+                  : ''}';
     final reason = remote.artworkPauseReason;
+    final capacity = remote.covers.nearCapacity
+        ? 'Preview storage is full or nearly full. New pictures can replace older ones. Counts show what was found during the scan.'
+        : '';
     if (working && mark != null) {
       final pictures = remote.recentArtwork;
       final found = mark.total - mark.gaps;
@@ -156,7 +186,9 @@ class ArtworkSyncControls extends StatelessWidget {
             Text(totals, textAlign: TextAlign.center, style: theme.bodyMedium),
             const SizedBox(height: 12),
             Text(
-              'The same song can count in several lists. More covers may appear as pages are rechecked.',
+              capacity.isEmpty
+                  ? 'The same song can count in several lists. More covers may appear as pages are rechecked.'
+                  : capacity,
               textAlign: TextAlign.center,
               style: theme.bodySmall,
             ),
@@ -216,13 +248,27 @@ class ArtworkSyncControls extends StatelessWidget {
               liveRegion: true,
               child: Text(
                 '${paused ? (remote.libraryLoading ? 'Finishing this page…' : 'Artwork sync paused') : 'Artwork checked'}\n$totals'
+                '${number == null ? '' : '\nPaused at playlist $number'}'
                 '${reason.isNotEmpty ? '\n$reason' : ''}'
+                '${capacity.isNotEmpty ? '\n$capacity' : ''}'
                 '${remote.artworkProgressTemporary ? (paused ? '\nProgress couldn’t be saved. Resume before closing the app.' : '\nAn older progress marker may return after restart.') : ''}'
                 '${remote.artworkTemporary ? '\nSome pictures couldn’t be saved.' : ''}',
                 style: theme.bodyMedium,
               ),
             ),
           button,
+          if (number != null && remote.canSyncArtwork)
+            if (ios)
+              CupertinoButton(
+                padding: EdgeInsets.zero,
+                onPressed: () => _confirm(context, skipPlaylist: number),
+                child: Text('Skip playlist $number'),
+              )
+            else
+              TextButton(
+                onPressed: () => _confirm(context, skipPlaylist: number),
+                child: Text('Skip playlist $number'),
+              ),
         ],
       ),
     );

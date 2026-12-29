@@ -1,4 +1,4 @@
-# Remote 32 artwork retry and Remote 33 checks
+# Apple Music artwork checks on Remote 32, 33 and 34
 
 30 December 2026, HKT. Windows 11, Pixel 9a on Android 17 and iBasso DX340 on Android 13. Continue the [29 December Windows record](2026-12-29-windows-artwork-sync.md#remote-32-on-the-pixel). Times below are local to the test desk. All raw library observations stay in ignored local files.
 
@@ -53,8 +53,63 @@ At 00:23 HKT on 30 December, both remote tips matched [2418adcf1a051d5613b35c66f
 
 Each branch passed 127 Swift tests, 2,454 shared tests and 65 preparation tests. Verified unsigned iOS Remote and LyricsLive build 32 and Watch build 15. These were hosted checks, including simulations. They do not establish physical device performance or validate the later 33 changes.
 
+## Authorized in-place Remote 33 check on the Pixel
+
+Pixel 9a on Android 17 and DX340 on Android 13, 30 December 2026 HKT. The owner authorized updating the Pixel after the second 20-second pause. Before installing, rechecked the paused screen and card showing 4,436 checked and 906 missing. The installed Remote 32 and the candidate both matched the original Pixel signer, package, launch activity, declared permissions and device features. In-place installation with `adb install --no-incremental -r` succeeded. The installed APK read back as Remote 0.2.0 (33), SHA-256 `6202cf233810ab75e71b01538443307fbce39631f6df69bb34337ddb8f116e2c`. First-install and data markers, all seven recorded permission flags, bond count and radio settings were unchanged. The DX340 kept Companion `30d028ed249e…`.
+
+At 00:27 the Pixel showed **Connected to DX340** and **2,279 previews saved on this phone** in Setup, 637 more than after the update to 32. This count covers distinct files across the phone. It is separate from the number of rows. Entering Library for Resume opened the Playlists landing page. The restored card still showed 4,436 checked and 906 missing. Sync stayed paused until Resume and its separate confirmation at 00:28:22. The first screen kept the 108 playlist headers with zero gaps and rechecked the unfinished Songs list from the beginning. At 00:29:15, Stage 3 of 6, page 16 showed 252 checked, 46 missing and 206 rows with artwork, with Stop visible. Network settings stayed as found. No playback or volume requests, player installation, online lyric lookups, or lyrics panel reads.
+
+### Remote 33 live artwork sync over Bluetooth
+
+| HKT | Pixel observation | Rows checked | Missing |
+| --- | --- | ---: | ---: |
+| 00:51:19 | Songs, page 449 | 4,433 | 906 |
+| 00:51:21 | First return, page 448 | 4,436 | 906 |
+| 00:53:59 | Return reached page 400 and continued through 399 | 4,436 | 906 |
+| 01:02:40 | Return passed page 268 and reached 267 | 4,446 | 903 |
+| 01:22:00 | Return, page 2 | 4,447 | 2 |
+| 01:22:05 | Finished Songs | 4,447 | 0 |
+| 01:22:55 | Playlist 1 of 108 after confirming order | 4,447 | 0 |
+| 01:23:06 | Playlist 2 of 108 | 4,454 | 0 |
+| 01:28:27 | Playlist 3 of 108 | 5,445 | 281 |
+| 01:28:58 | Paused after page 6 and a request for page 7 | 5,515 | 293 |
+| 01:30:05 | Resume confirmed, playlist 3 reopened after checking order | 5,445 | 281 |
+| 01:30:31 | Paused at the same place again | 5,515 | 293 |
+
+**Verified on the Pixel.** The return passed both places where Remote 32 stopped. Of the initial 4,328 Songs positions, 3,422 showed pictures at the turn. The return added 11 more positions. The final zero-gap count comprises the prior 108 playlist headers and 4,339 song positions with an available image at scan time. A sample of the three recent thumbnails on the Pixel matched three consecutive images from the earlier player inventory on one page. A later sample was inconclusive. The count cannot prove correct artwork on every row, unique JPEGs, or cold offline retention. The Pixel recorded 449 intervals between browse submissions up to the turn, with a median of 3.029 seconds and a maximum of 4.449 seconds. These are submission intervals, not isolated transfer timings.
+
+**Defects retained.** Checking playlist order briefly increased the total to 4,555, then restored 4,447. Playlist 1 had 7 of 7 rows with pictures. Playlist 2 exposed 991 rows over 76 pages and finished with 710 images and 281 gaps. The first 70 rows of playlist 3 accounted for 58 available pictures and 12 gaps on both visits. Neither visit completed. The Pixel displayed “List changed” and “Couldn’t verify this page.” The existing Companion’s last-request counters showed nine unnumbered rows on zero-based page 6, no more pages, stable layout and labels, and eight references to known pictures without new JPEG bytes. This is consistent with a small final scroll that reveals no new row. The counters alone do not prove exact row identity. No automatic retry. Playlists 4–108, Albums and Artists were not reached on this run.
+
+Ignored records are in `artifacts/dec29-sync/return-check/`. Preserve the earlier independent `artifacts/dec29-library/` inventory. No player screenshot, song name, raw library listing, lyric text or signing material belongs in this report.
+
+## Hosted verification of Remote 33
+
+At 02:07 HKT GitHub returned both branch tips at [f7b91937b934caea4f77783e5e760ef95b9eff26](https://github.com/JimmyLeung-GNS/DAPRemote/commit/f7b91937b934caea4f77783e5e760ef95b9eff26). Verified the jobs and artifact digests for that revision.
+
+| Branch | Native Apple | Apple preparation | Shared phone |
+| --- | --- | --- | --- |
+| `codex/source-recovery-checkpoint` | [Passed](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52563085793) | [Passed](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52563085765) | [Passed](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52563085775) |
+| `main` | [Passed](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52569535281) | [Passed on retry](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52569535128/attempts/2) | [Passed](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52569535292) |
+
+The [first preparation attempt](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52569535128/attempts/1) on main showed a status bar with a blank simulator body despite a live process on both launches. The failed capture was retained. The retry passed the same checks on the same commit. The hosted suites passed 128 Swift, 86 preparation and 2,463 shared tests. Unsigned Remote and LyricsLive 33 and Watch 15 were checked on hosted Apple tools. The signed Apple devices were not updated.
+
+## Remote 34 on Windows
+
+- Added a read-only final-window check for the confirmed playlist artwork pass. An exact, shorter suffix with unique matching row identities and fresh controls can add missing images without counting the rows twice. A changed collection, source or order, missing proof or reused control blocks this match. Ordinary library navigation has no such exception.
+- The same active scan can use a verified picture from the Songs pass when exactly one song in each list has the same full-label hash, title and artist, with a trusted destination. No name-only matching, personal pictures, playback IDs, new reads or persistent song directory. Duplicates in a playlist no longer prevent unrelated verified rows from recovering an image on return. The temporary index survives a same-session Resume for that player and source. A cold Resume or Start over cannot reuse the old index.
+- Paused playlist sync has a separate **Skip playlist** confirmation. Resume remains the default. It verifies the entire saved order before continuing, excludes incomplete rows from totals, counts skipped playlists, keeps existing images and never remembers permission to skip. Rechecking order no longer reports a second copy of the playlist headings.
+- Increased distinct JPEG capacity from 4,096 to 8,192 inside the previous 16 MiB picture-data budget, separate from 32,768 scoped links. Up to 12,288 row files preserve older cache layouts. The UI warns at capacity. The save result for a chosen personal cover now waits for its associated view index to finish writing.
+
+### Local verification of Remote 34
+
+- The new cold-reopen test initially lost all eight newly revealed pictures on a synthetic nine-row final page. After the fix the same test finds all eight from the prior visit before the terminal page is supplied again. Changed rows, stale controls, duplicated identities and reordered frames are rejected. The 103 sync tests include small-screen iOS and Android confirmation and cancellation, Resume, changed order, and fresh versus cold matching.
+- A stricter simulation assigned **different** synthetic JPEGs to all 4,339 rows using the earlier 449-page geometry. The previous fixture above reused pictures. With one distinct image per row, Remote 33 showed 158 gaps at completion and the cold cache lacked 243 images. Remote 34 completed the 900-request simulated run including a Stop, a cold Resume and 448 return pages, then restored 4,339 correct images, 0 missing, 0 mismatched and 0 shared with the second player. This test supplies pictures the source may not show in reality.
+- The first full run exposed two failures when reopening and clearing personal covers during the preceding view write, for Playlists and Albums. Fixed the save sequence and added an immediate-restart test. The focused personal-cover and storage suites passed all 66 checks. The full-size cache test keeps the complete row count and now has an eight-minute budget for file I/O including cleanup.
+- Flutter 3.41.4 on Windows. `flutter analyze --no-pub` reported no issues. `flutter test --no-pub --reporter expanded --concurrency 3 --timeout 5m` passed all **2,496** tests after the fixes. Offline Gradle with `--rerun-tasks` passed 920 tests (182 protocol, 31 controller, 260 host, 447 adapters), no failures, errors or skips. The portable Swift runner passed 116 tests. The Apple preparation workflow’s Python block passed all 86 checks.
+- `flutter build apk --release --no-pub` produced Remote 0.2.0 (34), SHA-256 `529662989e1be56ac9b15da784eae399846af1e94afb2c11d83f506d42652308`. Both the installed 33 and the candidate matched the original Pixel signer. Verified package, launch activity, device features and declared permissions. The original data markers, grants and bond count for 33 were unchanged. At 02:24 HKT the phone was still on 33, paused at 5,515 rows and 293 gaps. No 34 install or physical 34 results at this checkpoint.
+
 ## Remaining evidence
 
-- Check the actual Pixel sync and the same rows after a cold offline restart. Keep headers, tracks inside each playlist, Songs, Albums, Artists, generic music notes and stored image counts separate. Preserve `artifacts/dec29-library/`. A completed header pass cannot establish coverage of all 108 playlist interiors.
+- If the owner authorizes the next Pixel update, verify the paused state and signer again before an in-place install. Confirm the requested action on the phone. A new full pass can revisit the 281 gaps in playlist 2 and build a fresh Songs index. A cold Resume starts at playlist 3. Check the same rows after a cold offline restart. Keep headers, tracks inside each playlist, Songs, Albums, Artists, generic music notes and stored image counts separate. Preserve `artifacts/dec29-library/`. A completed header pass cannot establish coverage of all 108 playlist interiors.
 - Recover.Me and LyricsLive were last physically verified at build 30, Watch and launcher at 15. Use a Mac for personal signing, in-place installation and direct iPhone and Watch tests. Confirm identical rows, saved timed lyrics, translations, automatic rollover, elapsed time and stale readings on real screens when authorized.
 - Preserve both apps, data, pairings, approvals, permissions, Mango, Apple Music SD downloads, concert backups, volume and all existing lyric files. No playback or volume tests, additional source reads outside the approved artwork pass, store uploads or online lyric searches.

@@ -14,6 +14,7 @@ class _CoverLinks {
   bool _compact = false;
   int _length = 0;
   bool get dirty => _pending.isNotEmpty;
+  bool get full => _entries.length >= _limit;
 
   static File file(Directory dir) =>
       File.fromUri(dir.uri.resolve('cover-links-v1.dat'));

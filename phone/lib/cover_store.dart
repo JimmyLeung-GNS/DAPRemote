@@ -31,10 +31,11 @@ Future<void> _replaceCoverIndex(File target, List<int> data) async {
 class CoverStore {
   CoverStore(this.directory, {this.previousDirectory, this.limit = imageLimit})
     : assert(limit > 0);
-  // One Downloaded library can exceed a thousand distinct thumbnails
-  // before counting playlist headers or a second player. Only compact JPEGs
-  // (at most 4 KiB per file) live here. Decoded pictures are not retained.
-  static const imageLimit = 4096;
+  // A full Songs pass can exceed 4,096 pictures before reaching playlists.
+  // Allow more small thumbnails inside the old worst-case compressed JPEG
+  // budget. No decoded pictures live here. Count each scoped JPEG only once.
+  static const imageLimit = 8192;
+  static const imageBytesLimit = 16 * 1024 * 1024;
   static const linkLimit = 32768;
   final Future<String?> Function() directory;
   final Future<String?> Function()? previousDirectory;
@@ -44,7 +45,7 @@ class CoverStore {
   // the old file format preserves existing previews and isolates corruption.
   // Retain older duplicate slot files on upgrade as well as the shared
   // content-addressed files used by new playlist and song associations.
-  int get _rowLimit => max(limit, min(limit * 4, imageLimit * 2));
+  int get _rowLimit => max(limit, min(limit * 4, imageLimit * 3 ~/ 2));
   static final _scope = RegExp(r'^[a-f0-9]{32}$');
   static final _hash = RegExp(r'^[a-f0-9]{64}$');
   static final _name = RegExp(
@@ -53,6 +54,7 @@ class CoverStore {
   static final _legacy = RegExp(r'^[a-f0-9]{64}\.jpg$');
   final _items = <String, ({String hash, Uint8List bytes})>{};
   final _images = <(String, String), Set<String>>{};
+  int _imageBytes = 0;
   Directory? _disk;
   Future<void>? _started;
   bool _restoring = false;
@@ -92,10 +94,16 @@ class CoverStore {
       return _personal.update(dir, id, png, active, forSongs: forSongs);
     });
     _writes = result.then<void>((_) {}, onError: (Object _) {});
-    // A personal image may be the first and only picture on this player.
-    // Keep the verified view (including conflicts) across a cold restart.
-    if (png != null) _saveViews();
-    return result;
+    if (png == null) return result;
+    // A personal image may be the only picture on this player. Include
+    // this view write in the save receipt. An immediate reopen and Clear
+    // must not race the old instance's still-pending index replacement.
+    _saveViews();
+    final saved = _writes;
+    return result.then((ok) async {
+      await saved;
+      return ok && generation == _generation;
+    });
   }
 
   // Count distinct JPEGs, not rows. A thumbnail and a larger detail preview
@@ -103,6 +111,13 @@ class CoverStore {
   final _onDisk = <String>{};
   int get savedCount => _onDisk.map((id) => _items[id]!.hash).toSet().length;
   bool get hasTemporary => _onDisk.length < _items.length || _links.dirty;
+  // A successful disk write does not guarantee indefinite retention.
+  // Include cold starts where an older image has already been displaced.
+  bool get nearCapacity =>
+      _images.length >= limit ||
+      _imageBytes + 4096 > imageBytesLimit ||
+      _items.length >= _rowLimit ||
+      _links.full;
 
   // Only called with a checked scope-slot ID. Recency follows verified
   // source references, never widget rebuilds or speculative cache lookups.
@@ -110,9 +125,11 @@ class CoverStore {
     final scope = id.substring(0, 32);
     final prior = _items.remove(id);
     if (prior != null && prior.hash != key) {
-      _unlink(id, prior.hash);
+      _unlink(id, prior.hash, prior.bytes.length);
     }
-    final rows = _images.remove((scope, key)) ?? <String>{};
+    final existing = _images.remove((scope, key));
+    if (existing == null) _imageBytes += bytes.length;
+    final rows = existing ?? <String>{};
     rows.remove(id);
     if (rows.isNotEmpty) bytes = _items[rows.first]!.bytes;
     rows.add(id);
@@ -120,22 +137,25 @@ class CoverStore {
     _items[id] = (hash: key, bytes: bytes);
   }
 
-  void _unlink(String id, String key) {
+  void _unlink(String id, String key, int size) {
     final image = (id.substring(0, 32), key);
     final rows = _images[image]!..remove(id);
-    if (rows.isEmpty) _images.remove(image);
+    if (rows.isEmpty) {
+      _images.remove(image);
+      _imageBytes -= size;
+    }
     _onDisk.remove(id);
   }
 
   List<(String, String)> _trim() {
     final stale = <(String, String)>[];
     void remove(String id) {
-      final key = _items.remove(id)!.hash;
-      _unlink(id, key);
-      stale.add((id, key));
+      final entry = _items.remove(id)!;
+      _unlink(id, entry.hash, entry.bytes.length);
+      stale.add((id, entry.hash));
     }
 
-    while (_images.length > limit) {
+    while (_images.length > limit || _imageBytes > imageBytesLimit) {
       for (final id in _images.values.first.toList()) {
         remove(id);
       }
@@ -825,6 +845,7 @@ class CoverStore {
       final fresh = Map.of(_items);
       _items.clear();
       _images.clear();
+      _imageBytes = 0;
       final stale = <File>[];
       for (final id in restored.keys.toList().reversed) {
         final value = restored[id]!;
@@ -1002,6 +1023,7 @@ class CoverStore {
     _onDisk.clear();
     _items.clear();
     _images.clear();
+    _imageBytes = 0;
     _pages.clear();
     _pageRevision = _savedPageRevision = 0;
     _views.clear();

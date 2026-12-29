@@ -1000,7 +1000,7 @@ class _LibraryRun {
     return null;
   }
 
-  bool move(Json next, bool forward) {
+  bool move(Json next, bool forward, {bool artworkPlaylist = false}) {
     if (expired ||
         !_sameCollection(next) ||
         next['page'] !=
@@ -1036,7 +1036,10 @@ class _LibraryRun {
     }
     final start = assisted
         ? _align(items, forward) ??
-              (forward ? _finalPlaylists(next, items) : null)
+              (forward ? _finalPlaylists(next, items) : null) ??
+              (forward && artworkPlaylist
+                  ? _finalArtworkWindow(next, items)
+                  : null)
         : rows.length;
     if (start == null || start + items.length > 10000) return false;
     if (next['nextPage'] == null && start + items.length < rows.length) {
@@ -1077,6 +1080,59 @@ class _LibraryRun {
     if (next['nextPage'] == null && end == rows.length) _exhausted = true;
     frame = next;
     return true;
+  }
+
+  // A short last scroll can uncover only the bottom of an already counted
+  // playlist. This exception is for a confirmed, read-only artwork pass.
+  // Never append the suffix, infer positions or use it to validate a tap.
+  int? _finalArtworkWindow(Json next, List<Json> items) {
+    if (!fromBeginning ||
+        filtering ||
+        checkOnly ||
+        _exhausted ||
+        end != rows.length ||
+        page < 1 ||
+        frame['scopeSource'] != Remote.appleMusic ||
+        next['scopeSource'] != Remote.appleMusic ||
+        frame['scopeEpoch'] != next['scopeEpoch'] ||
+        textValue(frame['scopeEpoch']).isEmpty ||
+        frame['appleSection'] != null ||
+        frame['appleLayout'] != 'tracks' ||
+        next['albumTracks'] == true ||
+        next['appleSongQuery'] != null ||
+        next['nextPage'] != null ||
+        next['parent'] != 'ui:current' ||
+        next['revision'] == _first['revision'] ||
+        items.length < 2 ||
+        items.length >= _live.length ||
+        _live.any((row) => row['position'] != null)) {
+      return null;
+    }
+    final first = end - items.length;
+    final used = {
+      _first['backId'],
+      _first['parent'],
+      frame['parent'],
+      frame['previousId'],
+      frame['backId'],
+      for (final row in rows) row['id'],
+      for (final row in _live) row['id'],
+    };
+    for (final id in [next['previousId'], next['backId']]) {
+      if (!_controlId(id) || !used.add(id)) return null;
+    }
+    for (final (i, row) in items.indexed) {
+      if (row['position'] != null ||
+          !_controlId(row['id']) ||
+          !used.add(row['id']) ||
+          _SongCoverSearch._identity(row).isEmpty ||
+          !uniquePictureKey(textValue(row['rowKey'])) ||
+          !_matches(rows[first + i], row) ||
+          !_matches(_live[first - _start + i], row)) {
+        return null;
+      }
+    }
+    return first;
   }
 }
 

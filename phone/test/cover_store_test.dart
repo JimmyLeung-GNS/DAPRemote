@@ -41,6 +41,58 @@ void main() {
 
   String view(int i) => i.toRadixString(16).padLeft(64, '0');
   final pair = [view(3), view(4)];
+  test(
+    'large JPEGs share the same byte cap across players and references',
+    () async {
+      final c = CoverStore(() async => null);
+      await c.start();
+      // Pad only the JPEG comment. Each full image occupies exactly 4 KiB.
+      Uint8List full(int i) {
+        final data = variant(i);
+        final pad = 4096 - data.length;
+        return Uint8List.fromList([
+          ...data.take(4),
+          (pad + 4) >> 8,
+          (pad + 4) & 255,
+          ...data.skip(6).take(2),
+          ...List.filled(pad, 0),
+          ...data.skip(8),
+        ]);
+      }
+
+      const count = CoverStore.imageBytesLimit ~/ 4096;
+      expect(count, 4096);
+      for (int i = 0; i < count; i++) {
+        final data = full(i);
+        final key = digest(data);
+        c.accept(player, key, base64Encode(data));
+        c.accept(player, key, '');
+        if (i == 0) c.accept(player, key, '', slot: slot);
+        if (i == count - 2) expect(c.nearCapacity, isFalse);
+      }
+      final first = full(0);
+      expect(c.nearCapacity, isTrue);
+      expect(c.length, count + 1);
+      expect(c.lookup(player, '', slot: slot), first);
+      // The other player needs a separate verified copy. Evict both references
+      // to the oldest image and charge no more than one new image.
+      c.accept(other, digest(first), base64Encode(first));
+      expect(c.length, count);
+      expect(c.lookup(player, digest(first)), isNull);
+      expect(c.lookup(player, '', slot: slot), isNull);
+      expect(c.lookup(other, digest(first)), first);
+      expect(c.lookup(player, digest(full(1))), full(1));
+      // Replacing an image with a smaller one must return its bytes.
+      c.accept(other, hash, encoded, slot: digest(first));
+      c.accept(player, digest(variant(count)), base64Encode(variant(count)));
+      expect(c.lookup(player, digest(full(1))), full(1));
+      expect(c.lookup(other, digest(first)), isNull);
+      await c.settled;
+      await c.clear();
+      expect(c.nearCapacity, isFalse);
+    },
+  );
+
   test('view budget protects conflicts and recently confirmed pages', () async {
     final first = store();
     await first.start();
@@ -230,10 +282,12 @@ void main() {
       }
       expect(await file.length(), limit * 96);
       expect(first.length, 1);
+      expect(first.nearCapacity, isTrue);
       expect(latin1.decode(await file.readAsBytes()), isNot(contains(player)));
       final fresh = store();
       await fresh.start();
       expect(fresh.lookup(player, '', slot: key(limit - 1)), isNull);
+      expect(fresh.nearCapacity, isTrue);
       expect(fresh.lookup(player, '', slot: key(limit)), jpg);
       expect(fresh.lookup(player, '', slot: key(2 * limit - 1)), jpg);
     },
