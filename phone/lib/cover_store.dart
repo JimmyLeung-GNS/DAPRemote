@@ -9,6 +9,22 @@ part 'cover_links.dart';
 part 'artwork_bookmark.dart';
 part 'personal_previews.dart';
 
+// These indexes are replaced during long syncs. A phone can be unplugged
+// or the app stopped mid-write. Only expose the complete new snapshot.
+// Callers serialize writes (including Clear covers) on CoverStore._writes.
+Future<void> _replaceCoverIndex(File target, List<int> data) async {
+  final tmp = File('${target.path}.tmp');
+  for (final f in [target, tmp]) {
+    final type = await FileSystemEntity.type(f.path, followLinks: false);
+    if (type != FileSystemEntityType.file &&
+        type != FileSystemEntityType.notFound) {
+      throw const FileSystemException('Cover index storage unavailable');
+    }
+  }
+  await tmp.writeAsBytes(data, flush: true);
+  await tmp.rename(target.path);
+}
+
 /// Only small, verified JPEGs. The cache contains no titles, commands, URIs,
 /// raw Bluetooth identifiers, directory paths or transcripts. Native bridges
 /// provide private storage excluded from backup and the old purgeable cache.
@@ -376,16 +392,10 @@ class CoverStore {
         return;
       }
       try {
-        final file = _viewFile(dir);
-        final type = await FileSystemEntity.type(file.path, followLinks: false);
-        if (generation != _generation ||
-            type != FileSystemEntityType.file &&
-                type != FileSystemEntityType.notFound) {
-          return;
-        }
         final revision = _viewRevision;
-        await file.writeAsString(
-          '{${_views.values.map((v) => v.encoded).join(',')}}',
+        await _replaceCoverIndex(
+          _viewFile(dir),
+          utf8.encode('{${_views.values.map((v) => v.encoded).join(',')}}'),
         );
         if (generation == _generation) _savedViewRevision = revision;
       } on FileSystemException {
@@ -448,9 +458,11 @@ class CoverStore {
 
   int _pageRevision = 0;
   int _savedPageRevision = 0;
-  static const _maxPages = 128;
+  // A single Songs list can span 449 viewports. Retain its two directions
+  // and room for other sections without enlarging any Bluetooth request.
+  int get _maxPages => max(128, min(1024, limit ~/ 4));
   static const _maxPageImages = 51; // A header and at most 50 rows.
-  static const _maxHintsBytes = 200 * 1024;
+  int get _maxHintsBytes => max(200 * 1024, _maxPages * 1050);
   static final _prefix = RegExp(r'^[0-9a-f]{16}$');
 
   static String _pageKey(String scope, String group, int page) {
@@ -523,6 +535,15 @@ class CoverStore {
     if (hits.isEmpty) return;
     _saveViews();
     final old = _pages.remove(id);
+    // The two sweeps often supply different parts of a Songs viewport.
+    // Keep extras only with overlap. These short prefixes are transfer
+    // hints only and known() filters out every evicted or foreign JPEG.
+    if (group == 'Songs' && old != null && old.any(hits.contains)) {
+      for (final prefix in old) {
+        if (hits.length >= _maxPageImages) break;
+        hits.add(prefix);
+      }
+    }
     _pages[id] = hits.toList();
     if (_pages.length > _maxPages) _pages.remove(_pages.keys.first);
     if (old == null || hits.length != old.length || !hits.containsAll(old)) {
@@ -542,15 +563,12 @@ class CoverStore {
         return;
       }
       try {
-        final file = _pageFile(dir);
-        final type = await FileSystemEntity.type(file.path, followLinks: false);
-        if (generation != _generation) return;
-        if (type == FileSystemEntityType.file ||
-            type == FileSystemEntityType.notFound) {
-          final revision = _pageRevision;
-          await file.writeAsString(jsonEncode(_pages));
-          if (generation == _generation) _savedPageRevision = revision;
-        }
+        final revision = _pageRevision;
+        await _replaceCoverIndex(
+          _pageFile(dir),
+          utf8.encode(jsonEncode(_pages)),
+        );
+        if (generation == _generation) _savedPageRevision = revision;
       } on FileSystemException {
         // A failed hint write only costs bandwidth on a future visit.
       }
@@ -1007,12 +1025,15 @@ class CoverStore {
         for (final (file, _) in await _files(folder)) {
           await _deleteIfPresent(file);
         }
-        await _deleteIfPresent(_pageFile(folder));
-        await _deleteIfPresent(_viewFile(folder));
-        await _deleteIfPresent(_CoverLinks.file(folder));
-        final receipt = _ArtworkBookmarks.file(folder);
-        await _deleteIfPresent(receipt);
-        await _deleteIfPresent(File('${receipt.path}.tmp'));
+        for (final file in [
+          _pageFile(folder),
+          _viewFile(folder),
+          _CoverLinks.file(folder),
+          _ArtworkBookmarks.file(folder),
+        ]) {
+          await _deleteIfPresent(file);
+          await _deleteIfPresent(File('${file.path}.tmp'));
+        }
         await _personal.clearFiles(folder);
       }
 

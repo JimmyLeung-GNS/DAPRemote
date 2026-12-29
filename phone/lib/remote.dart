@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show min;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -1975,6 +1976,9 @@ class Remote extends ChangeNotifier {
     );
     return invoke('browse', {
       ...args,
+      // Native controllers use this only for the reply timer. The player
+      // receives the ordinary BROWSE request, with no new wire argument.
+      if (syncingArtwork) 'artworkSync': true,
       'knownCovers': targeted ? known.take(8).toList() : known,
     });
   }
@@ -3320,8 +3324,14 @@ class Remote extends ChangeNotifier {
     final gesture = _finding;
     read.requestGesture = gesture;
     _reading = read;
-    read.deadline = Timer(const Duration(seconds: 13), () {
+    // Allow the native timer (20 s for confirmed artwork pages, otherwise
+    // 12 s) to retire the request first. Never repeat a lost scroll.
+    final sync = _artworkSync;
+    read.deadline = Timer(Duration(seconds: sync == null ? 13 : 21), () {
       if (!identical(_reading, read)) return;
+      if (sync != null && identical(_artworkSync, sync)) {
+        sync.pauseReason = _ArtworkSync.latePage;
+      }
       _expireList();
       notifyListeners();
     });
@@ -4753,6 +4763,11 @@ class Remote extends ChangeNotifier {
         if (sync.active(this)) {
           sync.observe(this, nextLibrary);
         } else {
+          if (libraryInvalidated && sync.pauseReason.isEmpty) {
+            sync.pauseReason = status.startsWith('No reply.')
+                ? _ArtworkSync.latePage
+                : 'Couldn’t verify this page. Resume to recheck the list.';
+          }
           _pauseArtwork();
         }
       }

@@ -186,6 +186,7 @@ class _ArtworkSongs extends _ArtworkReturn {
 
   final List<Json> rows;
   final Map<int, int> at;
+  final Set<int> changedPictures = {};
 
   static Json _entry(Json row) => {
     for (final name in [
@@ -238,6 +239,119 @@ class _ArtworkSongs extends _ArtworkReturn {
       return false;
     }
     return true;
+  }
+}
+
+// A local filter has its own order and row numbers. Bind its JPEGs only
+// to the original numbered Songs slots, never to a playlist or a command.
+class _SongRepair {
+  _SongRepair(this.index, this.target, this.artist, this.partner, this.second);
+  final int index;
+  final _SongStamp target;
+  final String artist;
+  final _SongStamp? partner;
+  final bool second;
+
+  static Map<String, List<_SongRepair>> plan(
+    List<Json> rows,
+    Map<int, int> positions,
+    Set<int> gaps,
+    Set<int> conflicts,
+  ) {
+    final stamps = _SongCoverSearch.snapshot(rows);
+    (String, String) credit(int i) =>
+        (textValue(rows[i]['title']), textValue(rows[i]['subtitle']));
+    final groups = <(String, String), List<int>>{};
+    for (int i = 0; i < rows.length; i++) {
+      (groups[credit(i)] ??= []).add(i);
+    }
+    bool uniqueNeighbour(int position) {
+      final i = positions[position];
+      return i != null &&
+          stamps[i].position == position &&
+          stamps[i].identity.isNotEmpty &&
+          groups[credit(i)]!.length == 1;
+    }
+
+    final plan = <String, List<_SongRepair>>{};
+    for (final i in gaps) {
+      final stamp = stamps[i];
+      final (title, artist) = credit(i);
+      if (stamp.identity.isEmpty ||
+          stamp.slot.isEmpty ||
+          rows[i].containsKey('thumbKey') ||
+          positions[stamp.position] != i ||
+          !Remote.validSongQuery(title) ||
+          artist.length >= 64) {
+        continue;
+      }
+      final group = groups[(title, artist)]!;
+      _SongStamp? partner;
+      if (group.length != 1) {
+        if (group.length != 2) continue;
+        final j = group.first == i ? group.last : group.first;
+        final peer = stamps[j];
+        final start = min(stamp.position, peer.position);
+        // The same title can cover different editions. Require one
+        // original verified key plus a unique neighbour on each side.
+        if (gaps.contains(j) ||
+            conflicts.contains(j) ||
+            peer.identity != stamp.identity ||
+            peer.key.isEmpty ||
+            peer.slot.isEmpty ||
+            (peer.position - stamp.position).abs() != 1 ||
+            positions[peer.position] != j ||
+            !uniqueNeighbour(start - 1) ||
+            !uniqueNeighbour(start + 2)) {
+          continue;
+        }
+        partner = peer;
+      }
+      (plan[title] ??= []).add(
+        _SongRepair(
+          i,
+          stamp,
+          artist,
+          partner,
+          partner != null && stamp.position > partner.position,
+        ),
+      );
+    }
+    return plan;
+  }
+
+  bool fill(CoverStore covers, String player, String title, List<Json> result) {
+    final exact = result
+        .where((row) => row['title'] == title && row['subtitle'] == artist)
+        .toList();
+    final peer = partner;
+    if (exact.length != (peer == null ? 1 : 2) ||
+        exact.any(
+          (row) => _SongCoverSearch._identity(row) != target.identity,
+        )) {
+      return false;
+    }
+    final key = textValue(exact[second ? 1 : 0]['thumbKey']);
+    if (covers.lookup(player, key) == null ||
+        covers.lookup(player, '', slot: target.slot) != null) {
+      return false;
+    }
+    if (peer != null) {
+      final a = exact.first['position'];
+      final b = exact.last['position'];
+      final known = covers.lookup(player, peer.key);
+      if (result.length != 2 ||
+          (a != null || b != null) &&
+              (a is! int || a < 0 || b is! int || b != a + 1) ||
+          known == null ||
+          key == peer.key ||
+          exact[second ? 0 : 1]['thumbKey'] != peer.key ||
+          !listEquals(covers.lookup(player, '', slot: peer.slot), known)) {
+        return false;
+      }
+    }
+    covers.acceptPreview(player, key, '', slot: target.slot);
+    return covers.lookup(player, '', slot: target.slot) != null;
   }
 }
 
@@ -311,6 +425,8 @@ class _ArtworkSync with _CoverReads {
   int checked = 0, missing = 0, skipped = 0, index = 0;
   String order = '';
   String activity = 'Opening Playlists…';
+  static const latePage =
+      'This page took too long. Saved pictures are safe. Resume to recheck the list.';
   String pauseReason = '';
   bool prepared = false;
   int _count = 0;
@@ -763,6 +879,10 @@ class _ArtworkSync with _CoverReads {
         final i = songs.at.putIfAbsent(position, () => songs.rows.length);
         if (i == songs.rows.length) songs.rows.add(_ArtworkSongs._entry(row));
         if (row.containsKey('thumbKey')) {
+          final prior = songs.rows[i]['thumbKey'];
+          if (prior != null && prior != row['thumbKey']) {
+            songs.changedPictures.add(i);
+          }
           songs.rows[i]['thumbKey'] = row['thumbKey'];
         }
         _note(i, r.thumbnail(row));
@@ -820,35 +940,17 @@ class _ArtworkSync with _CoverReads {
     if (_gaps.isEmpty || !r.hasSongSearch) return true;
     final rows = earlier?.rows ?? r._run!.rows;
     final positions = earlier?.at ?? r._run!._positions;
-    final stamps = _SongCoverSearch.snapshot(rows);
-    final candidates = <int>[];
-    final names = <(String, String), int>{};
-    for (final row in rows) {
-      final pair = (textValue(row['title']), textValue(row['subtitle']));
-      names[pair] = (names[pair] ?? 0) + 1;
-    }
-    for (final i in _gaps) {
-      final stamp = stamps[i];
-      final row = rows[i];
-      final title = textValue(row['title']);
-      final artist = textValue(row['subtitle']);
-      if (stamp.identity.isNotEmpty &&
-          names[(title, artist)] == 1 &&
-          stamp.slot.isNotEmpty &&
-          !row.containsKey('thumbKey') &&
-          positions[stamp.position] == i &&
-          title.isNotEmpty &&
-          Remote.validSongQuery(title) &&
-          artist.length < 64) {
-        candidates.add(i);
-      }
-    }
+    final candidates = _SongRepair.plan(
+      rows,
+      positions,
+      _gaps,
+      earlier?.changedPictures ?? const {},
+    );
     if (candidates.isEmpty) return true;
     _location = null;
     int step = 0;
-    for (final i in candidates) {
-      final stamp = stamps[i];
-      final title = textValue(rows[i]['title']);
+    for (final entry in candidates.entries) {
+      final title = entry.key;
       if (!_update(r, 'Checking songs ${++step} of ${candidates.length}') ||
           !r.hasSongSearch ||
           !await _read(r, {
@@ -865,24 +967,16 @@ class _ArtworkSync with _CoverReads {
           result.rows.every(
             (row) => _SongCoverSearch._identity(row).isNotEmpty,
           )) {
-        final exact = result.rows.where(
-          (row) => _SongCoverSearch._identity(row) == stamp.identity,
-        );
-        if (exact.length == 1) {
-          final key = textValue(exact.single['thumbKey']);
-          await _images(r);
-          if (!active(r) ||
-              !identical(result, r._run) ||
-              !r.hasSongSearch ||
-              r.songQuery != title) {
-            return false;
-          }
-          if (r.covers.lookup(player, key) != null &&
-              r.covers.lookup(player, '', slot: stamp.slot) == null) {
-            r.covers.acceptPreview(player, key, '', slot: stamp.slot);
-            if (r.covers.lookup(player, '', slot: stamp.slot) != null) {
-              _gaps.remove(i);
-            }
+        await _images(r);
+        if (!active(r) ||
+            !identical(result, r._run) ||
+            !r.hasSongSearch ||
+            r.songQuery != title) {
+          return false;
+        }
+        for (final repair in entry.value) {
+          if (repair.fill(r.covers, player, title, result.rows)) {
+            _gaps.remove(repair.index);
           }
         }
       }

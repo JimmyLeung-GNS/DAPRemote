@@ -823,7 +823,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         queue = []; queueRevision = ""; queuePage = [:]
         activeQueueId = nil; queueLocations = [:]
     }
-    func send(_ type: String, args: [String: Any] = [:], bootstrap: Bool = false) {
+    func send(_ type: String, args: [String: Any] = [:], bootstrap: Bool = false, artworkSync: Bool = false) {
         #if os(watchOS)
         guard visible, bootstrap || wrist.active else { return }
         guard !mutations.contains(type) || wrist.canControl else { return }
@@ -903,7 +903,8 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             pump()
             let replyBudget = ReplyBudget.milliseconds(type, item: args["item"] as? String,
                                                        gridReturn: args["appleGridReturn"] as? Bool == true,
-                                                       musicFile: args["musicFile"] as? Bool == true)
+                                                       musicFile: args["musicFile"] as? Bool == true,
+                                                       artworkSync: artworkSync)
             let started = setupNowMs
             Task {
                 try? await Task.sleep(for: .milliseconds(replyBudget), clock: .continuous)
@@ -1034,7 +1035,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         }
     }
     func browse(parent: String? = nil, page: Int = 0, section: String? = nil, knownCovers: [String]? = nil,
-                songQuery: String? = nil) {
+                songQuery: String? = nil, artworkSync: Bool = false) {
         var args: [String: Any] = ["parent": parent.map { $0 as Any } ?? NSNull(), "page": page,
                                    "revision": parent == nil ? NSNull() : (library["revision"] ?? state["sourceEpoch"] ?? "")]
         if parent == "ui:check-playlist", let check = library["playlistCheckRevision"] as? String {
@@ -1051,7 +1052,9 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
            can("canReadQueueCovers"), assistedBrowsing || parent?.hasPrefix("mango-ui:") == true {
             args["queueCovers"] = true
         }
-        send("BROWSE", args: args)
+        // Local reply budget only. Never put a sync flag on the wire.
+        send("BROWSE", args: args, artworkSync: artworkSync && knownCovers != nil &&
+            canReopenAppleLibrary && can("canReadCovers"))
     }
     private func abandonAssistedPage() {
         // A pending browse has no cached page to retain after its request dies.

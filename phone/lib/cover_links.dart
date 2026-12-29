@@ -140,10 +140,11 @@ class _CoverLinks {
             ? await _write(snapshot)
             : _encode(snapshot);
         if (generation != _generation) return;
-        await target.writeAsBytes(
-          data,
-          mode: rewrite ? FileMode.write : FileMode.append,
-        );
+        if (rewrite) {
+          await _replaceCoverIndex(target, data);
+        } else {
+          await target.writeAsBytes(data, mode: FileMode.append);
+        }
         if (generation != _generation) return;
         _length = (rewrite ? 0 : _length) + data.length;
         _compact = false;

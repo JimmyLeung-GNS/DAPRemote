@@ -42,6 +42,84 @@ void main() {
   });
   tearDown(() async => dir.delete(recursive: true));
 
+  test('both sweeps of a 449-page Songs list survive a cold restart', () async {
+    final c = store(limit: CoverStore.imageLimit);
+    await c.start();
+    final keys = List.generate(180, _hash);
+    for (var n = 0; n < keys.length; n++) {
+      _add(c, n);
+    }
+    String key(int page, int row) => keys[(page * 9 + row) % keys.length];
+    for (var p = 0; p < 449; p++) {
+      c.rememberPage(player, 'Songs', p, [
+        for (int row = 0; row <= 6; row++) key(p, row),
+      ]);
+    }
+    await c.settled;
+    for (var p = 448; p >= 0; p--) {
+      c.rememberPage(player, 'Songs', p, [
+        for (int row = 6; row < 10; row++) key(p, row),
+      ]);
+    }
+    await c.settled;
+    final next = store(limit: CoverStore.imageLimit);
+    await next.start();
+    for (final p in [0, 127, 224, 320, 448]) {
+      final hints = next.known(player, group: 'Songs', page: p);
+      expect(
+        hints.take(10),
+        unorderedEquals([
+          for (int row = 0; row < 10; row++) key(p, row).substring(0, 16),
+        ]),
+      );
+      expect(hints.length, lessThanOrEqualTo(30));
+      expect(next.known(other, group: 'Songs', page: p), isEmpty);
+    }
+    // A wholly different page replaces the earlier hints.
+    next.rememberPage(player, 'Songs', 0, [keys[40]]);
+    expect(next.known(player, group: 'Songs'), isNot(contains(_short(2))));
+    await next.settled;
+  });
+
+  test(
+    'interrupted index replacements keep the prior complete snapshots',
+    () async {
+      final c = store();
+      await c.start();
+      _add(c, 1);
+      _add(c, 2);
+      final view = c.viewKey(player, _hash(10));
+      c.rememberView(view, [_hash(4), _hash(5)]);
+      c.rememberPage(player, 'Songs', 0, [_hash(1)]);
+      await c.settled;
+      final views = File.fromUri(dir.uri.resolve('cover-views-v1.json'));
+      for (final f in [index, views]) {
+        await Directory('${f.path}.tmp').create();
+      }
+      final otherView = c.viewKey(player, _hash(11));
+      c.rememberView(otherView, [_hash(6), _hash(7)]);
+      c.rememberPage(player, 'Songs', 0, [_hash(2)]);
+      await c.settled;
+      final old = store();
+      await old.start();
+      expect(old.viewSlot(view, 0, 2), _hash(4));
+      expect(old.viewSlot(otherView, 0, 2), isEmpty);
+      expect(old.known(player, group: 'Songs'), [_short(1)]);
+      for (final f in [index, views]) {
+        await Directory('${f.path}.tmp').delete();
+        await File('${f.path}.tmp').writeAsString('{');
+      }
+      c.rememberPage(player, 'Songs', 0, [_hash(2)]);
+      await c.settled;
+      final next = store();
+      await next.start();
+      expect(next.viewSlot(otherView, 0, 2), _hash(6));
+      expect(next.known(player, group: 'Songs'), [_short(2)]);
+      await next.clear();
+      expect(dir.listSync(), isEmpty);
+    },
+  );
+
   test(
     'a Music scan and both queues preserve a full set of Apple previews',
     () async {

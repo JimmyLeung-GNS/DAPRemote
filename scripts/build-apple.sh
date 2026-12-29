@@ -20,8 +20,14 @@ work/check-apple-capture --self-test > artifacts/apple-capture-matcher-tests.txt
 launch_remote() {
     launch_result=$(xcrun simctl launch "$simulator" org.dx340.remote.ios "$@")
     printf '%s\n' "$launch_result" >> artifacts/apple-simulator-launch.txt
-    launch_pid=${launch_result##*: }
+    launch_pid=${launch_result#"org.dx340.remote.ios: "}
+    case "$launch_pid" in ''|0|*[!0-9]*) return 1 ;; esac
     sleep 2
+}
+check_remote() {
+    xcrun simctl spawn "$simulator" launchctl list |
+        awk -v pid="$launch_pid" '$1 == pid && $3 ~ /^UIKitApplication:org[.]dx340[.]remote[.]ios\[/ { found = 1 } END { exit !found }' ||
+        { printf '%s\n' 'The launched Remote process is missing.' >&2; return 1; }
 }
 capture() {
     capture_path=$1
@@ -33,6 +39,7 @@ capture() {
     while [ "$capture_attempt" -lt 12 ]; do
         xcrun simctl io "$simulator" screenshot "$capture_path"
         if work/check-apple-capture "$capture_path" "$capture_heading" >> artifacts/apple-capture-readiness.txt 2>&1; then
+            check_remote
             return 0
         elif [ "$?" -ne 3 ]; then
             status_only=0
@@ -41,14 +48,14 @@ capture() {
         # Only retry the exact requested tab after six status-bar-only
         # frames. Keep the same total attempt limit and all readiness checks.
         if [ "$capture_attempt" -eq 6 ] && [ "$status_only" -eq 1 ]; then
-            case "$launch_pid" in ''|*[!0-9]*) return 1 ;; esac
-            xcrun simctl spawn "$simulator" launchctl list |
-                awk -v pid="$launch_pid" '$1 == pid && $3 ~ /^UIKitApplication:org[.]dx340[.]remote[.]ios\[/ { found = 1 } END { exit !found }' ||
-                { printf '%s\n' 'The launched Remote process is missing.' >&2; return 1; }
+            check_remote
             printf 'Retrying status-bar-only launch for %s\n' "$capture_path" >> artifacts/apple-capture-readiness.txt
             cp "$capture_path" "artifacts/initial-${capture_path##*/}"
             xcrun simctl terminate "$simulator" org.dx340.remote.ios
+            old_pid=$launch_pid
+            sleep 2
             launch_remote "$@"
+            [ "$launch_pid" != "$old_pid" ] || return 1
         else
             sleep 1
         fi
@@ -82,6 +89,9 @@ if [ -n "$simulator" ]; then
     capture artifacts/apple-player-dark.png "DAP Remote" --capture-tab=player
     xcrun simctl terminate "$simulator" org.dx340.remote.ios
     xcrun simctl ui "$simulator" content_size accessibility-extra-extra-extra-large
+    # SpringBoard can still be applying the accessibility transition when
+    # simctl returns. Avoid launching into it, even on the first attempt.
+    sleep 3
     capture artifacts/apple-player-large-dark.png "DAP Remote" --capture-tab=player
     xcrun simctl ui "$simulator" content_size large
     xcrun simctl ui "$simulator" appearance light

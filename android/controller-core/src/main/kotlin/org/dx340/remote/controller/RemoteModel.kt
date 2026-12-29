@@ -394,7 +394,7 @@ class RemoteModel(private val context: Context) {
         queue = JSONArray(); queueRevision = ""; queuePage = JSONObject()
         activeQueueId = null; queueLocations.clear()
     }
-    fun send(type: String, args: JSONObject = JSONObject(), bootstrap: Boolean = false) {
+    fun send(type: String, args: JSONObject = JSONObject(), bootstrap: Boolean = false, artworkSync: Boolean = false) {
         if (expireSetupIfNeeded()) return
         if (!bootstrap && !authorized) { status = "Reconnect and authorize before controlling playback."; update(); return }
         if (library.optBoolean("invalidated") && (type == "PLAY_ITEM" || type == "BROWSE" && !args.isNull("parent"))) {
@@ -471,7 +471,7 @@ class RemoteModel(private val context: Context) {
             status = e.message ?: "Send failed"; update(); return
         }
         val replyBudget = ReplyBudget.milliseconds(type, args.optString("item"), args.opt("appleGridReturn") == true,
-            args.opt("musicFile") == true)
+            args.opt("musicFile") == true, artworkSync)
         val started = android.os.SystemClock.elapsedRealtime()
         val expire = Runnable {
             if (pending.remove(id) == null) return@Runnable
@@ -526,7 +526,7 @@ class RemoteModel(private val context: Context) {
         main.postDelayed(::checkTimeout, replyBudget)
     }
     fun browse(parent: String? = null, page: Int = 0, section: String? = null, knownCovers: List<String>? = null,
-               songQuery: String? = null) {
+               songQuery: String? = null, artworkSync: Boolean = false) {
         val args = JSONObject().put("parent", parent ?: JSONObject.NULL).put("page", page)
             .put("revision", if (parent == null) JSONObject.NULL
                 else if (parent == "ui:check-playlist" && library.has("playlistCheckRevision")) library.getString("playlistCheckRevision")
@@ -541,7 +541,9 @@ class RemoteModel(private val context: Context) {
             caps.opt("canReadQueueCovers") == true &&
             (caps.opt("browseMode") == "ui-assisted" || parent?.startsWith("mango-ui:") == true))
             args.put("queueCovers", true)
-        send("BROWSE", args)
+        // Local reply budget only. Never put a sync flag on the wire.
+        send("BROWSE", args, artworkSync = artworkSync && knownCovers != null &&
+            canReopenAppleLibrary && caps?.opt("canReadCovers") == true)
     }
     private fun retireAssistedPage(id: String, renewal: JSONObject? = null) {
         if (!assistedPageUse.finish(id, state.optString("source"), state.optString("sourceEpoch"), library.optString("revision"))) return

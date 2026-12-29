@@ -268,9 +268,9 @@ class _LyricsPageState extends State<_LyricsPage> {
   bool get own => _chosen != null;
   bool get canStore => r.savedLyrics != null && r.lyricStorageKey != null;
   bool get _rememberMusic =>
-      widget.ios &&
       canStore &&
       _saved == null &&
+      r.lyricSong.durationMs >= 1000 &&
       r.lyricSong.album.trim().isNotEmpty;
   @override
   void initState() {
@@ -993,7 +993,7 @@ class _LyricsPageState extends State<_LyricsPage> {
     r.busy || r.libraryLoading
         ? null
         : () => widget.reopen(widget.track, panelOnly: true),
-    hint: 'Shows the visible lines without timing. This can wake the player.',
+    hint: 'One snapshot without timing. This can wake the player.',
   );
 
   void _refresh() {
@@ -1047,8 +1047,8 @@ class _LyricsPageState extends State<_LyricsPage> {
       'Apple Music couldn’t open its lyrics panel. Check the player for a prompt.',
     'LYRICS_UNAVAILABLE' when _received?['fromPanel'] != true && _canAskPanel =>
       r.canChooseMusicLyrics
-          ? 'Read the visible lines on the player. Use Find in Music to check other recordings for timed lyrics.'
-          : 'Read the visible lines on the player, or add a timed LRC for this recording.',
+          ? 'Use Find in Music to choose a timed file. Apple Music only shares the lines visible now.'
+          : 'Add a timed LRC to follow the song. Apple Music only shares the lines visible now.',
     'LYRICS_UNAVAILABLE'
         when _received?['fromPanel'] != true && r.canChooseMusicLyrics =>
       'No exact match in Music. Use Find in Music to check other recordings or add a timed .lrc file.',
@@ -1524,10 +1524,10 @@ class _LyricsPageState extends State<_LyricsPage> {
               'Stop Live Lyrics',
               r.stopLiveLyrics,
             ),
-          if (_canAskPanel) _panelAction(),
           if (r.canSearchCollection && !live) _collectionButton(),
           if (r.canChooseMusicLyrics && !live && !r.fetchingLyrics)
             _musicVersionsButton(),
+          if (_canAskPanel) _panelAction(),
           _row(
             CupertinoIcons.doc_text,
             'Add lyrics',
@@ -1597,9 +1597,43 @@ class _LyricsPageState extends State<_LyricsPage> {
       size: _size,
       caption: caption,
       credits: own ? '' : textValue(_received?['credits']),
+      snapshotHelp: !own && _apple != null && !live ? _snapshotHelp() : null,
       ios: widget.ios,
     );
   }
+
+  // The source panel is a one-shot view. A new offline request must go
+  // through the normal recording check, never through the panel refresh.
+  Widget _snapshotHelp() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        _received?['excerpt'] == true
+            ? 'These lines won’t advance. Apple Music shared a snapshot without timestamps.'
+            : 'Apple Music shared plain text. A timed LRC can follow the song.',
+        style: const TextStyle(
+          color: Colors.white70,
+          fontSize: 15,
+          height: 1.35,
+        ),
+      ),
+      if (r.canChooseMusicLyrics)
+        _musicVersionsButton()
+      else
+        _row(
+          CupertinoIcons.doc_text,
+          'Add timed LRC',
+          () => _open(_Panel.paste),
+        ),
+      if (r.musicLyricsKey.isNotEmpty || canStore)
+        _row(
+          CupertinoIcons.refresh,
+          'Check offline lyrics',
+          _canRefresh ? () => widget.reopen(widget.track) : null,
+          hint: 'Check this recording without opening Apple Music.',
+        ),
+    ],
+  );
 
   String _timingLabel(LyricDocument words) {
     if (!words.timed) return 'Plain text';

@@ -14,13 +14,29 @@ class NativeCaptureTests(unittest.TestCase):
         harness = r"""
 set -eu
 simulator=unit-test
-sleep() { :; }
+sleep() {
+    if [ -f terminate-log ] && [ "$(wc -l < launch-log)" -eq 1 ] && [ "$1" -ge 2 ]; then
+        touch settled
+    fi
+}
 xcrun() {
     [ "$1" = simctl ] && [ "$3" = unit-test ] || exit 99
     case "$2" in
-        launch) printf '%s\n' "$*" >> launch-log; echo "org.dx340.remote.ios: 4521" ;;
+        launch)
+            printf '%s\n' "$*" >> launch-log
+            id=4521
+            if [ -f terminate-log ]; then
+                [ -f settled ] || exit 99
+                if [ "$mode" != samepid ]; then id=4522; fi
+            fi
+            echo "org.dx340.remote.ios: $id" ;;
         io) echo image > "$5" ;;
-        spawn) echo "$pid 0 UIKitApplication:org.dx340.remote.ios[123][rb-legacy]" ;;
+        spawn)
+            id=$pid
+            if [ -f terminate-log ]; then id=4522; fi
+            bundle=org.dx340.remote.ios
+            if [ "$mode" = other ]; then bundle=org.dx340.remote.ios.other; fi
+            echo "$id 0 UIKitApplication:$bundle[123][rb-legacy]" ;;
         terminate) echo "$*" >> terminate-log ;;
         *) exit 99 ;;
     esac
@@ -30,7 +46,7 @@ xcrun() {
 echo "$2" >> frames
 attempt=$(wc -l < frames)
 case "$mode" in
-    ready) exit 0 ;;
+    ready|other) exit 0 ;;
     transient) if [ "$attempt" -ge 7 ]; then exit 0; fi ;;
     wrong) if [ "$attempt" -eq 3 ]; then exit 1; fi ;;
 esac
@@ -72,3 +88,10 @@ exit 3
         for pid in ['5217', '-']:
             with self.subTest(pid=pid):
                 self.assertEqual(self.simulate('transient', pid), (1, 1, 6))
+
+    def test_ready_image_requires_same_live_remote(self):
+        self.assertEqual(self.simulate('ready', '4823'), (1, 1, 1))
+        self.assertEqual(self.simulate('other'), (1, 1, 1))
+
+    def test_retry_must_launch_a_new_process(self):
+        self.assertEqual(self.simulate('samepid'), (1, 2, 6))

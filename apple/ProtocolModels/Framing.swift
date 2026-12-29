@@ -668,11 +668,11 @@ public enum ReplyBudget {
         root && page == 0 && ["Playlists", "Artists", "Albums", "Songs"].contains(section ?? "")
     }
     public static func milliseconds(_ operation: String, item: String? = nil, gridReturn: Bool = false,
-                                    musicFile: Bool = false) -> Int64 {
+                                    musicFile: Bool = false, artworkSync: Bool = false) -> Int64 {
         if operation == "GET_ARTWORK" { return 75000 }
         if operation == "GET_LYRICS", musicFile { return 30000 }
         if operation == "PLAY_ITEM", item?.hasPrefix("mango-ui:") == true { return 30000 }
-        if operation == "BROWSE", gridReturn { return 20000 }
+        if operation == "BROWSE", gridReturn || artworkSync { return 20000 }
         return 12000
     }
 }

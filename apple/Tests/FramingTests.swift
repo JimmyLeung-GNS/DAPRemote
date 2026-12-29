@@ -1036,7 +1036,8 @@ final class FramingTests: XCTestCase {
             let gridReturn = item["gridReturn"] as? Bool == true && ReplyBudget.supportsGridReturn(
                 section: item["section"] as? String, page: item["page"] as? Int ?? 0, root: item["parent"] == nil)
             let budget = ReplyBudget.milliseconds(item["operation"] as! String, item: item["item"] as? String,
-                                                  gridReturn: gridReturn, musicFile: item["musicFile"] as? Bool == true)
+                                                  gridReturn: gridReturn, musicFile: item["musicFile"] as? Bool == true,
+                                                  artworkSync: item["artworkSync"] as? Bool == true)
             XCTAssertEqual(budget, (item["milliseconds"] as! NSNumber).int64Value)
             if let observed = item["observedPreparationMs"] as? NSNumber {
                 XCTAssertGreaterThan(observed.int64Value, 12000)

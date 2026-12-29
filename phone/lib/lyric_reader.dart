@@ -18,6 +18,7 @@ class LyricReader extends StatefulWidget {
     required this.caption,
     required this.credits,
     required this.ios,
+    this.snapshotHelp,
     this.allowSeek = false,
   });
   final Remote remote;
@@ -27,6 +28,7 @@ class LyricReader extends StatefulWidget {
   final double size;
   final String caption;
   final String credits;
+  final Widget? snapshotHelp;
   final bool ios;
   final bool allowSeek;
 
@@ -374,6 +376,10 @@ class _LyricReaderState extends State<LyricReader> {
               const SizedBox(height: 12),
             ],
             for (final (i, line) in doc.lines.indexed) row(i, line),
+            if (widget.snapshotHelp case final help?) ...[
+              const Divider(height: 32, color: Colors.white24),
+              help,
+            ],
             if (widget.credits.isNotEmpty) ...[
               const SizedBox(height: 26),
               Text(

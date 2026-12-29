@@ -96,10 +96,18 @@ void _readOnly(_Bridge b) {
     expect(
       args.keys,
       everyElement(
-        isIn(['section', 'parent', 'page', 'knownCovers', 'songQuery']),
+        isIn([
+          'section',
+          'parent',
+          'page',
+          'knownCovers',
+          'songQuery',
+          'artworkSync',
+        ]),
       ),
     );
     expect(args['knownCovers'], isA<List>());
+    expect(args['artworkSync'], isTrue);
     expect(args['section'] == null, args['parent'] != null);
     if (args['songQuery'] != null) expect(args['parent'], 'ui:search-songs');
   }
@@ -722,6 +730,114 @@ void main() {
     },
   );
 
+  for (final check in [
+    'first missing',
+    'second missing',
+    'both missing',
+    'anchor moved',
+    'anchor changed',
+    'anchor unpictured',
+    'same key',
+    'different row',
+    'missing boundary',
+    'unverified neighbour',
+    'partial result',
+    'extra result',
+    'different artist',
+    'missing bytes',
+    'different artist same title',
+  ]) {
+    test('downloaded song repair handles $check', () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final first = check == 'first missing';
+      final different = check == 'different artist same title';
+      final both = check == 'both missing' || different;
+      final repairable = first || check == 'second missing' || different;
+      final target = _frame(
+        'Songs',
+        'target',
+        [50, 51, 52, if (check != 'missing boundary') 53],
+        gaps: {if (first || both) 51, if (!first) 52},
+        search: true,
+      );
+      final all = target['items'] as List;
+      for (final item in [all[1], all[2]]) {
+        item['title'] = 'Same title';
+        item['rowKey'] = 'a' * 32;
+      }
+      if (different) all[2]['subtitle'] = 'Other artist';
+      if (check == 'unverified neighbour') all.first['subtitle'] = '';
+      final result = _frame(
+        'Songs',
+        'result',
+        [1, 2, if (check == 'extra result') 3],
+        from: 'ui:search-songs',
+        query: 'Same title',
+        more: check == 'partial result',
+      );
+      for (int i = 0; i < 2; i++) {
+        final item = result['items'][i];
+        for (final field in ['title', 'rowKey', 'subtitle']) {
+          item[field] = all[i + 1][field];
+        }
+        item.addAll(_image(check == 'anchor moved' ? 52 - i : 51 + i));
+      }
+      final anchor = result['items'][0];
+      final missing = result['items'][1];
+      if (check == 'anchor changed') anchor.addAll(_image(91));
+      if (check == 'anchor unpictured') {
+        anchor.remove('thumb');
+        anchor.remove('thumbKey');
+      }
+      if (check == 'same key') missing.addAll(_image(51));
+      if (check == 'different row') missing['rowKey'] = 'f' * 32;
+      if (check == 'different artist') missing['subtitle'] = 'Other';
+      if (check == 'missing bytes') missing.remove('thumb');
+      b.reply = (args) {
+        final section = args['section'];
+        final frame = section == 'Songs'
+            ? target
+            : section != null
+            ? _frame(section as String, section, [])
+            : args['songQuery'] == ''
+            ? _frame(
+                'Songs',
+                'clear',
+                [50],
+                search: true,
+                from: 'ui:search-songs',
+              )
+            : result;
+        r.accept(apple(frame: frame));
+      };
+      expect(await r.syncArtwork(r.artworkGesture), isTrue);
+      for (final i in [1, 2]) {
+        final slot = CoverStore.slot('Songs', all[i] as Json);
+        expect(
+          r.covers.lookup(player, '', slot: slot),
+          repairable || (!both && i == 1) ? variant(50 + i) : isNull,
+        );
+        expect(r.covers.lookup(other, '', slot: slot), isNull);
+      }
+      expect(r.artworkProgress?.gaps, repairable ? 0 : (both ? 2 : 1));
+      final searches = b.requests.where((q) => q['songQuery'] == 'Same title');
+      expect(
+        searches,
+        hasLength(
+          const {
+                'both missing',
+                'missing boundary',
+                'unverified neighbour',
+              }.contains(check)
+              ? 0
+              : 1,
+        ),
+      );
+      _readOnly(b);
+    });
+  }
+
   for (final refusal in [
     'duplicate',
     'duplicate artist',
@@ -865,6 +981,70 @@ void main() {
     expect(await r.syncArtwork(gesture), isFalse);
     expect(b.calls, isEmpty);
   });
+
+  for (final reply in [
+    'slow',
+    'timeout',
+    'native timeout',
+    'changed',
+    'stop',
+  ]) {
+    testWidgets('Only confirmed sync waits for a slow picture page: $reply', (
+      t,
+    ) async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final job = r.syncArtwork(r.artworkGesture);
+      await t.pump();
+      r.accept(apple(frame: _frame('Playlists', 'empty', [])));
+      await t.pump();
+      r.accept(apple(frame: _frame('Songs', 'a', [1, 2], more: true)));
+      await t.pump();
+      expect(b.requests.last['parent'], 'ui:a:scroll');
+      r.accept(apple(frame: {'loading': true}));
+      await t.pump(const Duration(seconds: 18));
+      expect(r.syncingArtwork, isTrue);
+      expect(b.requests, hasLength(3));
+      if (reply == 'timeout') {
+        await t.pump(const Duration(seconds: 4));
+      } else if (reply == 'native timeout') {
+        r.accept(
+          apple(frame: {})
+            ..['status'] =
+                'No reply. Checking the player without repeating the action…',
+        );
+      } else if (reply == 'stop') {
+        r.stopArtworkSync();
+      }
+      final next = _frame(
+        'Songs',
+        'b',
+        [3, 4],
+        page: 1,
+        from: reply == 'changed' ? 'ui:stale:scroll' : 'ui:a:scroll',
+      );
+      r.accept(apple(frame: next));
+      await t.pump();
+      if (reply == 'slow') {
+        expect(r.artworkProgress?.total, 4);
+        expect(b.requests.last['section'], 'Albums');
+        expect(b.requests, hasLength(4));
+        r.stopArtworkSync();
+      } else {
+        expect(b.requests, hasLength(3));
+        expect(r.artworkPaused, isTrue);
+        expect(r.artworkProgress?.total, 2);
+        if (reply.contains('timeout')) {
+          expect(r.artworkPauseReason, contains('took too long'));
+        }
+        if (reply == 'changed') {
+          expect(r.artworkPauseReason, contains('verify'));
+        }
+      }
+      expect(await job, isFalse);
+      _readOnly(b);
+    });
+  }
 
   test(
     'Stop, late page and explicit Resume continue only that numbered list',

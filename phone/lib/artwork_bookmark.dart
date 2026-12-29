@@ -149,16 +149,7 @@ class _ArtworkBookmarks {
           _digest(entry.key, entry.value._record),
         ],
     });
-    final tmp = File('${target.path}.tmp');
-    for (final f in [target, tmp]) {
-      final kind = await FileSystemEntity.type(f.path, followLinks: false);
-      if (kind != FileSystemEntityType.file &&
-          kind != FileSystemEntityType.notFound) {
-        throw const FileSystemException('Progress storage unavailable');
-      }
-    }
-    await tmp.writeAsString(text, flush: true);
-    await tmp.rename(target.path);
+    await _replaceCoverIndex(target, utf8.encode(text));
   }
 }
 

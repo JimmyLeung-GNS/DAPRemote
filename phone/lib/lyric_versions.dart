@@ -163,7 +163,7 @@ class _VersionsOnPlayerState extends State<LyricVersionsOnPlayer> {
           const SizedBox(height: 8),
           Text(
             widget.rememberChoice
-                ? 'Your choice is saved offline for this recording on this iPhone.'
+                ? 'Your choice is saved offline for this recording on this phone.'
                 : 'Choose lyrics for this recording. Playback stays the same.',
             style: const TextStyle(color: Colors.white70, fontSize: 16),
           ),

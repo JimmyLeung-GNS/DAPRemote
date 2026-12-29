@@ -3433,33 +3433,36 @@ void main() {
     },
   );
 
-  testWidgets(
-    'iPhone local choice needs an album and protects an intervening save',
-    (t) async {
-      for (final hasAlbum in [false, true]) {
-        final initial = _versionsState();
-        if (!hasAlbum) initial['state']['album'] = '';
-        final (_, _, store) = await _mount(
-          t,
-          TargetPlatform.iOS,
-          initial: initial,
-          read: _versionsResponse,
-        );
-        await _tap(t, find.text('Find in Music'));
-        if (hasAlbum) {
-          store.saved = SavedLyrics(LyricDocument.parse(_bilingual)!, 'import');
-        }
-        final original = store.saved;
-        await _tap(t, find.text('Concert 1'));
-        expect(find.text('Chosen version'), findsOneWidget);
-        expect(store.saved, same(original));
-        expect(store.writes, 0);
-        await t.pumpWidget(const SizedBox());
-      }
-    },
-  );
-
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets(
+      '$platform local choice needs an album and protects an intervening save',
+      (t) async {
+        for (final hasAlbum in [false, true]) {
+          final initial = _versionsState();
+          if (!hasAlbum) initial['state']['album'] = '';
+          final (_, _, store) = await _mount(
+            t,
+            platform,
+            initial: initial,
+            read: _versionsResponse,
+          );
+          await _tap(t, find.text('Find in Music'));
+          if (hasAlbum) {
+            store.saved = SavedLyrics(
+              LyricDocument.parse(_bilingual)!,
+              'import',
+            );
+          }
+          final original = store.saved;
+          await _tap(t, find.text('Concert 1'));
+          expect(find.text('Chosen version'), findsOneWidget);
+          expect(store.saved, same(original));
+          expect(store.writes, 0);
+          await t.pumpWidget(const SizedBox());
+        }
+      },
+    );
+
     for (final change in [false, true]) {
       testWidgets(
         '$platform accepts a slow chosen file only for its song, change $change',
@@ -3500,58 +3503,51 @@ void main() {
           );
           expect(find.text('Next cue'), change ? findsOneWidget : findsNothing);
           expect(find.text('Open current lyrics'), findsNothing);
-          expect(
-            store.writes,
-            !change && platform == TargetPlatform.iOS ? 1 : 0,
-          );
+          expect(store.writes, change ? 0 : 1);
           await t.pumpWidget(const SizedBox());
         },
       );
     }
 
-    testWidgets(
-      '$platform version choice from Music is remembered on iPhone and explicit on Android',
-      (t) async {
-        final (r, b, store) = await _mount(
-          t,
-          platform,
-          initial: _versionsState(),
-          read: _versionsResponse,
-        );
-        expect(b.calls, hasLength(1));
-        await _tap(t, find.text('Find in Music'));
-        expect(find.text('Concert 1'), findsOneWidget);
-        expect(find.text('Disc 2 · 02. Test recording.flac'), findsOneWidget);
-        expect(find.text('Current album · First album'), findsOneWidget);
-        expect(store.writes, 0);
-        expect(
-          find.textContaining('Your choice is saved offline'),
-          platform == TargetPlatform.iOS ? findsOneWidget : findsNothing,
-        );
-        await _tap(t, find.text('Concert 2'));
-        expect(find.text('Chosen version'), findsOneWidget);
-        expect(find.textContaining('Music folder'), findsOneWidget);
-        if (platform == TargetPlatform.iOS) {
+    for (final apple in [false, true]) {
+      testWidgets(
+        '$platform remembers a Music choice offline, Apple source $apple',
+        (t) async {
+          final (r, b, store) = await _mount(
+            t,
+            platform,
+            initial: _versionsState(apple: apple),
+            read: _versionsResponse,
+          );
+          expect(b.calls, hasLength(1));
+          await _tap(t, find.text('Find in Music'));
+          expect(find.text('Concert 1'), findsOneWidget);
+          expect(find.text('Disc 2 · 02. Test recording.flac'), findsOneWidget);
+          expect(find.text('Current album · First album'), findsOneWidget);
+          expect(store.writes, 0);
+          expect(
+            find.textContaining('Your choice is saved offline'),
+            findsOneWidget,
+          );
+          await _tap(t, find.text('Concert 2'));
+          expect(find.text('Chosen version'), findsOneWidget);
+          expect(find.textContaining('Music folder'), findsOneWidget);
           expect(store.saved, isNotNull);
           expect(find.textContaining('Offline'), findsOneWidget);
-        } else {
-          expect(store.saved, isNull);
-          await _tap(t, find.byTooltip('Save offline'));
-        }
-        await _tap(t, find.byTooltip('Close lyrics'));
-        await _tap(t, find.text('Open reader'));
-        expect(find.text('Chosen version'), findsOneWidget);
-        expect(store.writes, 1);
-        expect(b.calls.map((c) => c.$2['version']), [null, 'list', '2' * 32]);
-        expect(
-          b.calls.every((c) => c.$1 == 'lyrics' && c.$2['musicFile'] == true),
-          isTrue,
-        );
-        expect(r.readingPlayerLyrics, isFalse);
-        await t.pumpWidget(const SizedBox());
-      },
-    );
-
+          await _tap(t, find.byTooltip('Close lyrics'));
+          await _tap(t, find.text('Open reader'));
+          expect(find.text('Chosen version'), findsOneWidget);
+          expect(store.writes, 1);
+          expect(b.calls.map((c) => c.$2['version']), [null, 'list', '2' * 32]);
+          expect(
+            b.calls.every((c) => c.$1 == 'lyrics' && c.$2['musicFile'] == true),
+            isTrue,
+          );
+          expect(r.readingPlayerLyrics, isFalse);
+          await t.pumpWidget(const SizedBox());
+        },
+      );
+    }
     testWidgets(
       '$platform Apple offers another local recording without changing the saved copy',
       (t) async {
@@ -3660,7 +3656,7 @@ void main() {
         expect(find.textContaining('Only part of this artist'), findsNothing);
         await _tap(t, find.text('Concert 1'));
         expect(find.text('Chosen version'), findsOneWidget);
-        expect(store.writes, platform == TargetPlatform.iOS ? 1 : 0);
+        expect(store.writes, 1);
         expect(searches, 3);
         expect(b.calls.every((c) => c.$1 == 'lyrics'), isTrue);
         await t.pumpWidget(const SizedBox());
@@ -3752,6 +3748,83 @@ void main() {
         await t.pumpWidget(const SizedBox());
       },
     );
+
+    for (final choose in [false, true]) {
+      testWidgets(
+        '$platform switches a static three-line Apple excerpt to timed offline cues, choose $choose',
+        (t) async {
+          var available = false;
+          Json frame(int position) {
+            final data = _versionsState(apple: true);
+            data['stateSampleId'] = 'tick-$position';
+            data['state']['position'] = position;
+            return data;
+          }
+
+          final (r, b, store) = await _mount(
+            t,
+            platform,
+            size: const Size(320, 568),
+            scale: 1.3,
+            initial: frame(3200),
+            read: (args) async {
+              if (args['musicFile'] != true) {
+                return {
+                  'key': '3' * 64,
+                  'text': 'Snapshot one\nSnapshot two\nSnapshot three',
+                  'excerpt': true,
+                };
+              }
+              if (!available) return {'code': 'LYRICS_UNAVAILABLE'};
+              if (args['version'] == 'list') return _versionsPage();
+              return _local()..addAll({
+                if (args['version'] != null) 'version': args['version'],
+              });
+            },
+          );
+          await t.scrollUntilVisible(find.text('Read Apple Music lyrics'), 120);
+          await _tap(t, find.text('Read Apple Music lyrics'));
+          final selected = find.byKey(const ValueKey('lyric-current'));
+          expect(find.text('Snapshot three'), findsOneWidget);
+          expect(find.textContaining('won’t advance'), findsOneWidget);
+          expect(selected, findsNothing);
+          r.accept(frame(6500));
+          await t.pumpAndSettle();
+          expect(selected, findsNothing);
+          expect(b.calls, hasLength(2));
+          expect(store.writes, 0);
+          available = true;
+          if (choose) {
+            await _tap(t, find.text('Find in Music'));
+            await t.scrollUntilVisible(find.text('Concert 2'), 100);
+            await _tap(t, find.text('Concert 2'));
+          } else {
+            await _tap(t, find.text('Check offline lyrics'));
+          }
+          expect(find.text('Snapshot three'), findsNothing);
+          expect(t.widget<Text>(selected).data, 'Second cue');
+          expect(find.text('第二句'), findsOneWidget);
+          r.accept(frame(2100));
+          await t.pumpAndSettle();
+          expect(t.widget<Text>(selected).data, 'First cue');
+          expect(store.writes, choose ? 1 : 0);
+          await _tap(t, find.byTooltip('Close lyrics'));
+          await _tap(t, find.text('Open reader'));
+          expect(t.widget<Text>(selected).data, 'First cue');
+          r.accept(frame(7100));
+          await t.pumpAndSettle();
+          expect(t.widget<Text>(selected).data, 'Second cue');
+          expect(b.calls.map((c) => c.$2['musicFile']), [
+            true,
+            null,
+            true,
+            true,
+          ]);
+          expect(b.calls.every((c) => c.$1 == 'lyrics'), isTrue);
+          await t.pumpWidget(const SizedBox());
+        },
+      );
+    }
 
     testWidgets(
       '$platform a local miss keeps Apple asleep until an explicit panel request',
