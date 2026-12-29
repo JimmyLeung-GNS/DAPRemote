@@ -1,5 +1,7 @@
 # Windows build workflow and device-switch checkpoint
 
+**29 December 2026 · 17:20 HKT · Returning from Mac.** Use the [latest handoff](development-handoff.md) and [cover audit](test-results/2026-12-29-apple-cover-audit.md) before historical build instructions. [The two Apple installs](test-results/2026-12-29-mac-apple.md) are complete. Android Remote 30 and the newer Companion are Windows candidates awaiting physical verification. Keep the private row inventory and signing material local. Check the installed APKs and signers again before updating in place.
+
 **29 December 2026.** Start with [the Windows device and build report](test-results/2026-12-29-dap-remote.md). Use `git rev-parse --show-toplevel` in the current checkout. Fresh clones of [DAPRemote](https://github.com/JimmyLeung-GNS/DAPRemote) use the new folder name. Older absolute paths below refer to previous sessions. The pinned SDK here is `work/flutter` at 3.41.4. Keep the two Android installations and 2,081 verified lyrics intact. Xcode is still required for signed Apple device builds.
 
 **Local folder on this PC.** Open `C:\GitHub\DAPRemote` in File Explorer. It is a junction pointing at the existing hidden `C:\GitHub\DX340Remote` folder. They share one checkout and one Git index. Git and previously opened tools can display the underlying path. Keep that folder and avoid copying or synchronizing the same tree twice. New clones elsewhere need no link.

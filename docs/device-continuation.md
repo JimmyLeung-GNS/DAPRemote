@@ -1,5 +1,7 @@
 # Continue on the next Windows PC
 
+**29 December 2026 · 17:20 HKT.** Start with the [Windows handoff](development-handoff.md), [Apple device results](test-results/2026-12-29-mac-apple.md) and [Pixel and DX340 audit](test-results/2026-12-29-apple-cover-audit.md). Preserve the original Windows checkout and private reports. Inspect local changes before fetching `codex/source-recovery-checkpoint`. The Apple installs are complete. Recheck Android signers and installed APKs before any update. Keep all 2,081 lyric files in place.
+
 **28 December 2026 · 22:37 HKT · Windows handoff.** Start with the [installed builds and checklist](test-results/2026-12-28-cover-recovery.md) and the [earlier test record](test-results/2026-12-28-apple-devices.md). Keep Companion `1450b442`, iPhone 26 and Watch 14 in place. The last Pixel check was on 25. Confirm the actual target and signer before future updates. Preserve all 2,081 lyric files and approvals. The 600 additions have already been copied.
 
 **25 December 2026 · 22:56 HKT.** The owner confirmed Windows as the destination. Follow the [current device inventory and focused PowerShell checks](test-results/2026-12-25-windows-resume.md). Preserve the already installed Companion `12f78fc3…` and every existing approval. Previous PC paths are historical. Do not repeat volume tests.

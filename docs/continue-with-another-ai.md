@@ -1,6 +1,8 @@
 # DAP Remote · continue with another AI
 
-**29 December 2026 · Latest Windows checkpoint on disk.** Read the [Apple Music cover audit](test-results/2026-12-29-apple-cover-audit.md) before the earlier device reports. Inspect local edits first. Preserve all evidence, app data, signers, pairings, approvals, storage and 2,081 lyrics. The player was unplugged after verified installs of Companion **ac4f63fa5b0d** and Pixel Remote **29**. Companion **ab740fa94f7e** and Remote **30** are local candidates. Verify devices and signers before considering in-place updates. Mac checks of the current iPhone and Watch builds remain open.
+**29 December 2026 · Mac.** Read the [personal device results](test-results/2026-12-29-mac-apple.md). Recover.Me and LyricsLive **30** and Series 8 and launcher **15** passed signing checks. Both hosts were updated in place and restarted with their saved approvals. One Apple Music song and its artwork matched across the two screens. Compare the same live Queue and Library after an offline restart when the player is available.
+
+**29 December 2026 · Latest Windows checkpoint on disk.** Read the [Apple Music cover audit](test-results/2026-12-29-apple-cover-audit.md) before the earlier device reports. Inspect local edits first. Preserve all evidence, app data, signers, pairings, approvals, storage and 2,081 lyrics. The player was unplugged after verified installs of Companion **ac4f63fa5b0d** and Pixel Remote **29**. Companion **ab740fa94f7e** and Android Remote **30** are local candidates. Verify devices and signers before considering in-place updates.
 
 Keep existing permissions and explicit Bluetooth browse and repair controls. Do not count an adapter response as a Pixel picture. The last Pixel pass reached only 74 fully measured playlist tiles. Finish the complete overview and remaining 107 playlist interiors against a newly verified order. No volume tests, automatic Apple Music screen reads, online lyrics or store uploads.
 
