@@ -25,6 +25,8 @@ import UniformTypeIdentifiers
         // for every new second. The Dart side checks the same live sample.
         connection.onMangoTime = { [weak self] in self?.emitMangoTime() }
         watchLyrics.prepare()
+        NotificationCenter.default.addObserver(self, selector: #selector(releaseArtworkScreen),
+            name: UIApplication.willResignActiveNotification, object: nil)
     }
     private var events: FlutterEventSink?
     private var deliveredSample = ""
@@ -33,6 +35,14 @@ import UniformTypeIdentifiers
               UIApplication.shared.applicationState == .active,
               let event = remote.mangoSample?.event(state: remote.state, sampleID: deliveredSample) else { return }
         events?(event)
+    }
+    // Hold the display only during an explicit foreground artwork pass.
+    // Leave any pre-existing idle timer request alone.
+    private var holdsArtworkScreen = false
+    @objc private func releaseArtworkScreen() {
+        guard holdsArtworkScreen else { return }
+        holdsArtworkScreen = false
+        UIApplication.shared.isIdleTimerDisabled = false
     }
     private var commands: FlutterMethodChannel?
     private var channel: FlutterEventChannel?
@@ -89,6 +99,7 @@ import UniformTypeIdentifiers
         observationGeneration += 1; self.events = events; observe(observationGeneration); return nil
     }
     func onCancel(withArguments arguments: Any?) -> FlutterError? {
+        releaseArtworkScreen()
         observationGeneration += 1; events = nil; return nil
     }
     private func openFile(_ result: @escaping FlutterResult, kind: Document) {
@@ -216,6 +227,16 @@ import UniformTypeIdentifiers
         let args = call.arguments as? [String: Any] ?? [:]
         switch call.method {
         case "snapshot": result(snapshot()); return
+        case "artworkScreen":
+            if args["active"] as? Bool == true, UIApplication.shared.applicationState == .active {
+                if !UIApplication.shared.isIdleTimerDisabled {
+                    UIApplication.shared.isIdleTimerDisabled = true
+                    holdsArtworkScreen = true
+                }
+            } else {
+                releaseArtworkScreen()
+            }
+            result(nil); return
         case "pickLyricsFile": openFile(result, kind: .lyrics); return
         case "pickCoverFile": openFile(result, kind: .cover); return
         case "pickLyricsCollection": openFile(result, kind: .collection); return

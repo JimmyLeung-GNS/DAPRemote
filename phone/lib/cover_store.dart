@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 part 'cover_links.dart';
+part 'artwork_bookmark.dart';
 part 'personal_previews.dart';
 
 /// Only small, verified JPEGs. The cache contains no titles, commands, URIs,
@@ -42,6 +43,7 @@ class CoverStore {
   final _pendingReferences = <String, String>{};
   final _pendingLinks = <String, String>{};
   final _links = _CoverLinks();
+  final _bookmarks = _ArtworkBookmarks();
   final _personal = _PersonalPreviews();
   int _linkTicket = 0;
   bool _savingLinks = false;
@@ -766,6 +768,7 @@ class CoverStore {
       await _upgrade(dir, generation);
       final files = await _files(dir);
       _disk = dir;
+      await _bookmarks.load(dir, () => generation == _generation);
       files.sort((a, b) => b.$2.compareTo(a.$2));
       final restored = <String, ({String hash, Uint8List bytes})>{};
       // Read a small batch at a time so a full offline library doesn't
@@ -974,6 +977,7 @@ class CoverStore {
     _linkTicket++;
     _savingLinks = false;
     _links.clear();
+    _bookmarks._entries.clear();
     _personal.reset();
     _pendingLinks.clear();
     _pendingReferences.clear();
@@ -1006,6 +1010,9 @@ class CoverStore {
         await _deleteIfPresent(_pageFile(folder));
         await _deleteIfPresent(_viewFile(folder));
         await _deleteIfPresent(_CoverLinks.file(folder));
+        final receipt = _ArtworkBookmarks.file(folder);
+        await _deleteIfPresent(receipt);
+        await _deleteIfPresent(File('${receipt.path}.tmp'));
         await _personal.clearFiles(folder);
       }
 

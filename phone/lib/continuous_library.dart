@@ -1115,6 +1115,7 @@ class _PageRead {
     this.forward, {
     this.reopen = false,
     this.earlierCovers = false,
+    this.artworkWindow,
     this.verifyPlaylist = false,
     this.checkBeforeScroll = false,
     this.playlistReturnIndex,
@@ -1124,6 +1125,9 @@ class _PageRead {
   final bool forward;
   final bool reopen;
   final bool earlierCovers;
+  // A confirmed full-library artwork pass can read one independent Songs
+  // viewport. Never merge those rows into a list with playback handles.
+  final bool Function(Json)? artworkWindow;
   final bool verifyPlaylist;
   final bool checkBeforeScroll;
   final int? playlistReturnIndex;

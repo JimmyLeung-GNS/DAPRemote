@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'remote.dart';
 import 'apple_library.dart';
+import 'artwork_sync_controls.dart';
 import 'artwork_view.dart';
 import 'cover_store.dart';
 import 'choose_cover.dart';
@@ -3134,6 +3135,7 @@ class _PhoneShellState extends State<PhoneShell>
           key: ObjectKey(gesture),
           child: primaryAction('Open $section', open(section)),
         ),
+        ArtworkSyncControls(remote: remote, ios: apple),
         if (others) ...[
           label(
             MediaQuery.textScalerOf(context).scale(16) > 28
@@ -3156,6 +3158,9 @@ class _PhoneShellState extends State<PhoneShell>
   Widget musicList(Object location) {
     final tab = _tab.value;
     final isQueue = tab == 2;
+    if (!isQueue && remote.syncingArtwork) {
+      return ArtworkSyncControls(remote: remote, ios: apple);
+    }
     if (!isQueue && remote.findingCovers) {
       return Center(
         child: SingleChildScrollView(
@@ -3800,6 +3805,7 @@ class _PhoneShellState extends State<PhoneShell>
   Widget stableBrowsingContent(Widget content) => LayoutBuilder(
     builder: (context, bounds) {
       final libraryTab = _tab.value == 1;
+      if (libraryTab && remote.syncingArtwork) return content;
       final waiting = libraryTab && remote.waitingForFolder;
       if (!remote.authorized && !waiting) return content;
       if (libraryTab && libraryUnavailable && !remote.hasLibraryChoices) {
@@ -3942,7 +3948,11 @@ class _PhoneShellState extends State<PhoneShell>
           remote.currentAppUnavailable &&
           (_tab.value == 2 || (_tab.value == 1 && !remote.waitingForFolder));
       final browsing = !unavailable && {1, 2}.contains(_tab.value);
-      final collection = browsing && _tab.value == 1 && remote.showingRun;
+      final collection =
+          browsing &&
+          _tab.value == 1 &&
+          remote.showingRun &&
+          !remote.syncingArtwork;
       final destination = remote.openingDestination;
       final heading = textValue(remote.library['title']);
       final title = _tab.value == 0

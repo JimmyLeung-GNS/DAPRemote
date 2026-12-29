@@ -1,0 +1,994 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dx340_phone/cover_store.dart';
+import 'package:dx340_phone/main.dart' show DapRemoteApp;
+import 'package:dx340_phone/remote.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'apple_library_test.dart' show apple;
+import 'continuous_library_test.dart' show assisted;
+import 'cover_store_test.dart' show digest, variant, player, other;
+import 'remote_test.dart' show FakeBridge;
+
+class _Bridge extends FakeBridge {
+  _Bridge([this.directory]);
+  final String? directory;
+  void Function(Json request)? reply;
+  final requests = <Json>[];
+
+  @override
+  Future<dynamic> call(String method, [Json args = const {}]) async {
+    if (method == 'coverCacheDirectory') return directory;
+    if (method == 'browse') {
+      requests.add(args);
+      if (reply case final f?) scheduleMicrotask(() => f(args));
+    }
+    return super.call(method, args);
+  }
+}
+
+Json _image(int number) {
+  final data = variant(number);
+  return {'thumbKey': digest(data), 'thumb': base64Encode(data)};
+}
+
+Json _frame(
+  String section,
+  String revision,
+  List<int> positions, {
+  String? from,
+  int page = 0,
+  bool more = false,
+  Set<int> gaps = const {},
+  String? query,
+  String? playlist,
+  bool search = false,
+}) {
+  final tracks = section.isEmpty || section == 'Songs';
+  final f = assisted(
+    revision,
+    page,
+    positions,
+    from: from,
+    folders: !tracks,
+    end: !more,
+    collection: playlist ?? section,
+  );
+  f.addAll({
+    if (section.isNotEmpty) 'appleSection': section,
+    'appleLayout': tracks ? 'tracks' : section.toLowerCase(),
+    'title': playlist ?? section,
+    'scopeSource': Remote.appleMusic,
+    'scopeEpoch': 'live-${Remote.appleMusic}',
+    if (search || query != null) 'appleSongSearch': true,
+    'appleSongQuery': ?query,
+    'atEnd': false,
+  });
+  final rows = objects(f['items']);
+  f['items'] = rows;
+  for (final row in rows) {
+    final i = row['position'] as int;
+    row['rowKey'] = i.toRadixString(16).padLeft(32, '0');
+    if (!gaps.contains(i)) row.addAll(_image(i));
+  }
+  return f;
+}
+
+Future<Remote> _start(_Bridge b) async {
+  final r = Remote(b);
+  addTearDown(r.dispose);
+  r.accept(apple(frame: _frame('Playlists', 'initial', [4])));
+  await r.enterTab(1);
+  await r.covers.settled;
+  b.calls.clear();
+  expect(r.canSyncArtwork, isTrue);
+  return r;
+}
+
+Future<void> _tick() => Future<void>.delayed(Duration.zero);
+
+void _readOnly(_Bridge b) {
+  for (final (op, args) in b.calls) {
+    expect(op, 'browse');
+    expect(
+      args.keys,
+      everyElement(
+        isIn(['section', 'parent', 'page', 'knownCovers', 'songQuery']),
+      ),
+    );
+    expect(args['knownCovers'], isA<List>());
+    expect(args['section'] == null, args['parent'] != null);
+    if (args['songQuery'] != null) expect(args['parent'], 'ui:search-songs');
+  }
+}
+
+void main() {
+  test(
+    'Confirmed pass recovers a playlist header, exact song and playlist tracks after restart',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('artwork-sync');
+      addTearDown(() => dir.delete(recursive: true));
+      final b = _Bridge(dir.path);
+      final r = await _start(b);
+      final list = _frame('Playlists', 'first', [0], gaps: {0});
+      final songs = _frame('Songs', 'all', [70, 71], gaps: {71}, search: true);
+      final tracks = _frame(
+        '',
+        'tracks',
+        [23, 24],
+        from: 'ui:again:0',
+        playlist: 'Track 0',
+      )..addAll(_image(9));
+      final pages = [
+        list,
+        _frame('Playlists', 'fresh', [0], gaps: {0}),
+        _frame('', 'detail', [23], from: 'ui:fresh:0', playlist: 'Track 0')
+          ..addAll(_image(9)),
+        songs,
+        _frame(
+          'Songs',
+          'filter',
+          [71],
+          from: 'ui:search-songs',
+          query: 'Track 71',
+        ),
+        _frame(
+          'Songs',
+          'clear',
+          [70, 71],
+          gaps: {71},
+          from: 'ui:search-songs',
+          search: true,
+        ),
+        _frame('Playlists', 'again', [0], gaps: {0}),
+        tracks,
+        _frame('Albums', 'albums', [13]),
+        _frame('Artists', 'artists', [36]),
+      ];
+      b.reply = (args) {
+        final frame = pages.removeAt(0);
+        r.accept(apple(frame: {'loading': true}));
+        r.accept(apple(frame: frame));
+      };
+      expect(b.calls, isEmpty);
+      expect(await r.syncArtwork(r.artworkGesture), isTrue);
+      expect(pages, isEmpty);
+      expect(r.artworkBookmark, isNull);
+      expect(r.artworkProgress?.total, 7);
+      expect(r.artworkProgress?.gaps, 0);
+      expect(r.artworkTemporary, isFalse);
+      _readOnly(b);
+      expect(
+        b.requests.map(
+          (arg) => arg['section'] ?? arg['songQuery'] ?? arg['parent'],
+        ),
+        [
+          'Playlists',
+          'Playlists',
+          'ui:fresh:0',
+          'Songs',
+          'Track 71',
+          '',
+          'Playlists',
+          'ui:again:0',
+          'Albums',
+          'Artists',
+        ],
+      );
+      final same = CoverStore(() async => dir.path);
+      await same.start();
+      final folder = CoverStore.slot('Playlists', list['items'][0] as Json);
+      expect(
+        same.lookup(player, '', slot: same.detailSlot(player, folder, '')),
+        variant(9),
+      );
+      final song = CoverStore.slot('Songs', songs['items'][1] as Json);
+      expect(same.lookup(player, '', slot: song), variant(71));
+      expect(same.lookup(other, '', slot: song), isNull);
+      expect(
+        same.lookup(
+          player,
+          '',
+          slot: CoverStore.playlistTrackSlot(
+            folder,
+            tracks['items'][1] as Json,
+          ),
+        ),
+        variant(24),
+      );
+    },
+  );
+
+  test(
+    'Reverse page fills hidden songs, counts each position once and uses fresh controls',
+    () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final pages = [
+        _frame('Playlists', 'top', []),
+        _frame('Songs', 'a', [1, 2, 3, 4], more: true, gaps: {4}),
+        _frame(
+          'Songs',
+          'b',
+          [5, 6, 7, 8],
+          from: 'ui:a:scroll',
+          page: 1,
+          more: true,
+        ),
+        _frame('Songs', 'c', [7, 8, 9, 10], from: 'ui:b:scroll', page: 2),
+        _frame(
+          'Songs',
+          'd',
+          [3, 4, 5, 6],
+          from: 'ui:c:previous',
+          page: 1,
+          more: true,
+        ),
+        _frame('Albums', 'album', [44]),
+        _frame('Artists', 'artist', [55]),
+      ];
+      b.reply = (_) => r.accept(apple(frame: pages.removeAt(0)));
+      expect(await r.syncArtwork(r.artworkGesture), isTrue);
+      expect(pages, isEmpty);
+      expect(r.artworkProgress?.total, 12);
+      expect(r.artworkProgress?.gaps, 0);
+      expect(b.requests[4]['parent'], 'ui:c:previous');
+      _readOnly(b);
+      expect(r.artworkTemporary, isTrue);
+    },
+  );
+
+  test(
+    'The 108-playlist layout recovers 24 more covers on the return scroll',
+    () async {
+      // Synthetic labels and JPEGs, using the measured page geometry only.
+      // Each pair gives the first numbered row and the visible pictures.
+      const forward = [
+        (0, 'xxxxx---'),
+        (8, 'xxxxx---'),
+        (15, '-xxxxx--'),
+        (23, '-xxxx---'),
+        (31, 'xxxxx---'),
+        (38, '-xxxxx--'),
+        (46, '-xxxxx--'),
+        (54, '-xxxx---'),
+        (62, 'xxxxx---'),
+        (69, '-xxxxx--'),
+        (77, '-xxxxx--'),
+        (85, 'xxxxx---'),
+        (93, 'xxxxx---'),
+        (100, '-xxxxx--'),
+        (102, '-xxxxx'),
+      ];
+      const backward = [
+        (94, '-xxxxx---'),
+        (87, 'xxxxx---'),
+        (79, '-xxxx---'),
+        (71, '-xxxxx--'),
+        (64, 'xxxxx---'),
+        (56, 'xxxxx---'),
+        (48, '-xxxx---'),
+        (40, '-xxxxx--'),
+        (33, 'xxxxx---'),
+        (25, 'xxxxx---'),
+        (17, '-xxxxx--'),
+        (9, '-xxxxx--'),
+        (2, 'xxxxx---'),
+        (0, 'xxxxx---'),
+      ];
+      final b = _Bridge();
+      final r = await _start(b);
+      var reads = 0;
+      int? before;
+      String? action;
+      b.reply = (q) {
+        if (q['section'] != null && reads > 0) {
+          action = r.artworkActivity;
+          r.stopArtworkSync();
+          return;
+        }
+        if (reads == forward.length) before = r.artworkProgress?.gaps;
+        final (start, mask) = [...forward, ...backward][reads];
+        final positions = List.generate(mask.length, (i) => start + i);
+        final page = _frame(
+          'Playlists',
+          'view${reads++}',
+          positions,
+          page: q['page'] as int? ?? 0,
+          more: reads != forward.length,
+          from: q['parent'] as String?,
+          gaps: positions.where((p) => mask[p - start] == '-').toSet(),
+        );
+        r.accept(apple(frame: page));
+      };
+      expect(await r.syncArtwork(r.artworkGesture), isFalse);
+      expect(before, 38);
+      expect(action, 'Playlist covers 1 of 14');
+      expect(r.artworkProgress?.total, 108);
+      expect(r.artworkProgress?.gaps, 14);
+      expect(r.artworkProgress?.stage, ArtworkStage.headers);
+      _readOnly(b);
+    },
+  );
+
+  group('Returning to playlist tracks without positions', () {
+    // These visibility masks and viewport boundaries were measured on the
+    // player. The row labels, identities and JPEGs are all synthetic.
+    const forward = [
+      (1, 'xx---'),
+      (5, '--xxxxxxxxx---'),
+      (18, '--xxxxxxxxx----'),
+      (32, '-xxxxxxxxxx---'),
+      (45, '-xxxxxxxxxx---'),
+      (58, '--xxxxxxxxx----'),
+      (72, '-xxxxxxxxx----'),
+      (85, '-xxxxxxxxxx---'),
+      (98, '--xxxxxxxxx---'),
+      (108, '-xxxxxxxx'),
+    ];
+    const back = [
+      (95, '-xxxxxxxxx----'),
+      (81, '--xxxxxxxxx----'),
+      (68, '-xxxxxxxxxx---'),
+      (55, '-xxxxxxxxxx---'),
+      (41, '--xxxxxxxxx----'),
+      (28, '--xxxxxxxxx---'),
+      (15, '-xxxxxxxxxx---'),
+      (2, '-xxxxxxxxxx---'),
+      (1, 'x---'),
+    ];
+    Json tracks(int i, Object? parent) {
+      final (number, mask) = [...forward, ...back][i];
+      final positions = List.generate(mask.length, (k) => number + k);
+      final data = _frame(
+        '',
+        'detail$i',
+        positions,
+        page: i < forward.length ? i : forward.length * 2 - i - 2,
+        more: i != forward.length - 1,
+        from: parent as String,
+        gaps: positions.where((p) => mask[p - number] == '-').toSet(),
+        playlist: 'Track 0',
+      );
+      if (i == 0) {
+        data.addAll(_image(212));
+      } else {
+        for (final row in data['items'] as List<Json>) {
+          row.remove('position');
+        }
+      }
+      return data;
+    }
+
+    void respond(_Bridge b, Remote r, void Function(int, Json) inspect) {
+      int reads = 0;
+      var revision = 0;
+      b.reply = (request) {
+        final section = request['section'];
+        if (section != null) {
+          final page = _frame(section, 'list${revision++}', [
+            if (section == 'Playlists') 0,
+          ]);
+          r.accept(apple(frame: page));
+        } else {
+          final page = tracks(reads, request['parent']);
+          inspect(reads++, page);
+          r.accept(apple(frame: page));
+        }
+      };
+    }
+
+    test('85 first-pass images become 114 and survive a restart', () async {
+      final dir = await Directory.systemTemp.createTemp('playlist-sync');
+      addTearDown(() => dir.delete(recursive: true));
+      final b = _Bridge(dir.path);
+      final r = await _start(b);
+      int? first;
+      respond(b, r, (i, page) {
+        if (i == forward.length) first = r.artworkProgress?.gaps;
+      });
+      expect(await r.syncArtwork(r.artworkGesture), isTrue);
+      expect(first, 31);
+      expect(r.artworkProgress?.total, 117); // One folder and 116 tracks.
+      expect(r.artworkProgress?.gaps, 2);
+      expect(r.artworkTemporary, isFalse);
+      _readOnly(b);
+
+      final second = _Bridge(dir.path);
+      final cold = await _start(second);
+      final beforeReturn = <int>[];
+      respond(second, cold, (i, page) {
+        if (i != forward.length) return;
+        for (final row in cold.libraryRows) {
+          final n = int.parse(textValue(row['title']).split(' ').last);
+          final bytes = cold.thumbnail(row);
+          if (bytes == null) {
+            beforeReturn.add(n);
+          } else {
+            expect(bytes, variant(n));
+          }
+        }
+      });
+      expect(await cold.syncArtwork(cold.artworkGesture), isTrue);
+      expect(beforeReturn, [29, 82]);
+      expect(cold.artworkProgress?.gaps, 2);
+      _readOnly(second);
+    });
+
+    for (final change in [
+      'different artist',
+      'different collection',
+      'reused control',
+      'shifted row',
+      'partial positions',
+      'stop',
+    ]) {
+      test('Do not link a returning picture after $change', () async {
+        final b = _Bridge();
+        final r = await _start(b);
+        var count = 0;
+        respond(b, r, (i, page) {
+          count++;
+          if (i < forward.length) return;
+          final rows = page['items'] as List<Json>;
+          switch (change) {
+            case 'different artist':
+              rows.last['subtitle'] = 'Different';
+            case 'different collection':
+              page['collectionId'] = 'other';
+            case 'reused control':
+              page['backId'] = 'ui:detail9:back';
+            case 'shifted row':
+              rows.first['rowKey'] = '0' * 32;
+            case 'partial positions':
+              rows.first['position'] = 95;
+            case 'stop':
+              r.stopArtworkSync();
+          }
+        });
+        expect(await r.syncArtwork(r.artworkGesture), isFalse);
+        expect(count, forward.length + 1);
+        expect(r.artworkProgress?.gaps, 31);
+        _readOnly(b);
+      });
+    }
+  });
+
+  for (final change in [
+    'clipped rows',
+    'different artist',
+    'new outer row',
+    'missing number',
+    'reused control',
+    'other collection',
+    'wrong reply',
+    'old source',
+  ]) {
+    test('Returning Songs page with $change', () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final window = _frame(
+        'Songs',
+        'back',
+        [5, 6, 7, 8, 9],
+        page: 1,
+        more: true,
+        from: 'ui:end:previous',
+      );
+      final rows = window['items'] as List<Json>;
+      switch (change) {
+        case 'different artist':
+          rows[1]['subtitle'] = 'Changed';
+        case 'new outer row':
+          rows.removeRange(0, 2);
+        case 'missing number':
+          rows[2].remove('position');
+        case 'reused control':
+          rows[2]['id'] = 'ui:start:1';
+        case 'other collection':
+          window['collectionId'] = 'changed';
+        case 'wrong reply':
+          window['requestedParent'] = 'ui:another:previous';
+        case 'old source':
+          window['scopeEpoch'] = 'old';
+      }
+      final pages = [
+        _frame('Playlists', 'empty', []),
+        _frame('Songs', 'start', [1, 2, 3, 4], more: true, gaps: {1}),
+        _frame(
+          'Songs',
+          'middle',
+          [5, 6, 8, 9],
+          page: 1,
+          more: true,
+          from: 'ui:start:scroll',
+          gaps: {6, 8},
+        ),
+        _frame('Songs', 'end', [10, 11, 12], page: 2, from: 'ui:middle:scroll'),
+        window,
+        _frame(
+          'Songs',
+          'top',
+          [1, 2, 3, 4],
+          more: true,
+          from: 'ui:back:previous',
+        ),
+        _frame('Albums', 'album', []),
+        _frame('Artists', 'artists', []),
+      ];
+      b.reply = (q) => r.accept(apple(frame: pages.removeAt(0)));
+      final ok = change == 'clipped rows';
+      expect(await r.syncArtwork(r.artworkGesture), ok);
+      if (ok) {
+        expect(r.artworkProgress?.total, 12);
+        expect(r.artworkProgress?.gaps, 0);
+        expect(pages, isEmpty);
+        expect(b.requests[5]['parent'], 'ui:back:previous');
+      } else {
+        expect(r.artworkPaused, isTrue);
+        expect(b.requests, hasLength(5));
+      }
+      for (final i in [6, 7, 8]) {
+        final slot = CoverStore.slot('Songs', {
+          'position': i,
+          'rowKey': i.toRadixString(16).padLeft(32, '0'),
+        });
+        expect(
+          r.covers.lookup(player, '', slot: slot),
+          ok ? equals(variant(i)) : isNull,
+        );
+      }
+      _readOnly(b);
+    });
+  }
+
+  test(
+    'Stop during a return scroll only accepts the pending page and resumes from there',
+    () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final pages = [
+        _frame('Playlists', 'empty', []),
+        _frame('Songs', 'start', [1, 2, 3], more: true, gaps: {1}),
+        _frame(
+          'Songs',
+          'middle',
+          [4, 6, 7],
+          page: 1,
+          more: true,
+          from: 'ui:start:scroll',
+          gaps: {4},
+        ),
+        _frame('Songs', 'end', [8, 9], page: 2, from: 'ui:middle:scroll'),
+      ];
+      final returning = Completer<void>();
+      b.reply = (q) {
+        if (pages.isEmpty) {
+          returning.complete();
+          return;
+        }
+        r.accept(apple(frame: pages.removeAt(0)));
+      };
+      final job = r.syncArtwork(r.artworkGesture);
+      await returning.future;
+      expect(b.requests.last['parent'], 'ui:end:previous');
+      r.stopArtworkSync();
+      r.accept(
+        apple(
+          frame: _frame(
+            'Songs',
+            'back',
+            [4, 5, 6, 7],
+            page: 1,
+            more: true,
+            from: 'ui:end:previous',
+          ),
+        ),
+      );
+      expect(await job, isFalse);
+      expect(b.requests, hasLength(5));
+      expect(r.artworkPaused, isTrue);
+      expect(r.libraryRows, hasLength(4));
+      pages.addAll([
+        _frame('Songs', 'top', [1, 2, 3], more: true, from: 'ui:back:previous'),
+        _frame('Albums', 'album', []),
+        _frame('Artists', 'artists', []),
+      ]);
+      expect(await r.syncArtwork(r.artworkGesture), isTrue);
+      expect(b.requests[5]['parent'], 'ui:back:previous');
+      expect(r.artworkProgress?.total, 9);
+      expect(r.artworkProgress?.gaps, 0);
+      _readOnly(b);
+    },
+  );
+
+  for (final refusal in [
+    'duplicate',
+    'duplicate artist',
+    'wrong artist',
+    'uncredited',
+    'truncated',
+    'partial',
+    'wrong key',
+    'missing bytes',
+  ]) {
+    test('Keep an empty slot for $refusal', () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final target = _frame('Songs', 'target', [51], gaps: {51}, search: true);
+      final row = target['items'][0] as Json;
+      if (refusal == 'uncredited') row['subtitle'] = '';
+      if (refusal == 'truncated') row['title'] = 'x' * 97;
+      if (refusal.startsWith('duplicate')) {
+        target['items'].add(<String, dynamic>{
+          ...row,
+          'position': 52,
+          'id': 'ui:target:52',
+          if (refusal == 'duplicate artist') 'rowKey': 'e' * 32,
+        });
+      }
+      final result = _frame(
+        'Songs',
+        'result',
+        [51],
+        from: 'ui:search-songs',
+        query: 'Track 51',
+        more: refusal == 'partial',
+      );
+      if (refusal == 'wrong artist') {
+        result['items'][0]['subtitle'] = 'new artist';
+      }
+      if (refusal == 'wrong key') result['items'][0]['rowKey'] = 'b' * 32;
+      if (refusal == 'missing bytes') result['items'][0].remove('thumb');
+      b.reply = (args) {
+        final section = args['section'];
+        final frame = section == 'Songs'
+            ? target
+            : section != null
+            ? _frame(section as String, section, [])
+            : args['songQuery'] == ''
+            ? _frame(
+                'Songs',
+                'clear',
+                [51],
+                gaps: {51},
+                search: true,
+                from: 'ui:search-songs',
+              )
+            : result;
+        r.accept(apple(frame: frame));
+      };
+      expect(await r.syncArtwork(r.artworkGesture), isTrue);
+      expect(
+        r.covers.lookup(player, '', slot: CoverStore.slot('Songs', row)),
+        isNull,
+      );
+      expect(r.artworkProgress?.gaps, refusal.startsWith('duplicate') ? 2 : 1);
+      _readOnly(b);
+      if (refusal.startsWith('duplicate') ||
+          refusal == 'uncredited' ||
+          refusal == 'truncated') {
+        expect(b.requests.any((q) => q.containsKey('songQuery')), isFalse);
+      }
+    });
+  }
+
+  for (final reason in [
+    'Stop',
+    'background',
+    'tab',
+    'disconnected',
+    'epoch',
+    'player',
+    'no wake',
+    'no covers',
+    'mutation',
+    'stale',
+    'wrong section',
+  ]) {
+    test('No follow-up or automatic retry after $reason', () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final job = r.syncArtwork(r.artworkGesture);
+      await _tick();
+      expect(r.syncingArtwork, isTrue);
+      expect(b.requests.single['section'], 'Playlists');
+      final list = _frame('Playlists', 'reply', [1, 2, 3], more: true);
+      switch (reason) {
+        case 'Stop':
+          r.stopArtworkSync();
+        case 'background':
+          r.setForeground(false);
+          r.setForeground(true);
+        case 'tab':
+          await r.enterTab(0);
+          r.restoreTab(1);
+        case 'disconnected':
+          r.accept(apple(authorized: false));
+        case 'epoch':
+          r.accept(apple(frame: list)..['state']['sourceEpoch'] = 'changed');
+        case 'player':
+          r.accept(apple(frame: list, scope: other));
+        case 'no wake':
+          r.accept(apple(frame: list, wake: false));
+        case 'no covers':
+          r.accept(apple(frame: list, covers: false));
+        case 'mutation':
+          r.accept(apple(frame: list)..['mutationPending'] = true);
+        case 'stale':
+          r.accept(apple(frame: list..['invalidated'] = true));
+        case 'wrong section':
+          r.accept(apple(frame: _frame('Songs', 'wrong', [1, 2])));
+      }
+      expect(await job, isFalse);
+      r.accept(apple(frame: list));
+      await _tick();
+      expect(r.syncingArtwork, isFalse);
+      expect(r.artworkPaused, isTrue);
+      expect(r.canExtendLibrary, isFalse);
+      expect(b.requests, hasLength(1));
+      _readOnly(b);
+    });
+  }
+
+  test('Stop at dispatch retires confirmation and sends no browse', () async {
+    final b = _Bridge();
+    final r = await _start(b);
+    final gesture = r.artworkGesture;
+    void stop() {
+      if (r.syncingArtwork && r.libraryLoading) r.stopArtworkSync();
+    }
+
+    r.addListener(stop);
+    expect(await r.syncArtwork(gesture), isFalse);
+    expect(b.calls, isEmpty);
+    expect(await r.syncArtwork(gesture), isFalse);
+    expect(b.calls, isEmpty);
+  });
+
+  test(
+    'Stop, late page and explicit Resume continue only that numbered list',
+    () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final job = r.syncArtwork(r.artworkGesture);
+      await _tick();
+      r.accept(apple(frame: _frame('Playlists', 'empty', [])));
+      await _tick();
+      r.accept(apple(frame: _frame('Songs', 'a', [1, 2, 3], more: true)));
+      await _tick();
+      expect(b.requests.last['parent'], 'ui:a:scroll');
+      r.stopArtworkSync();
+      expect(r.canSyncArtwork, isFalse);
+      r.accept(
+        apple(
+          frame: _frame(
+            'Songs',
+            'b',
+            [4, 5, 6],
+            more: true,
+            page: 1,
+            from: 'ui:a:scroll',
+          ),
+        ),
+      );
+      expect(await job, isFalse);
+      await _tick();
+      expect(b.requests, hasLength(3));
+      expect(r.artworkProgress?.total, 3);
+      expect(r.artworkPaused, isTrue);
+      expect(r.canSyncArtwork, isTrue);
+      final resume = r.syncArtwork(r.artworkGesture);
+      await _tick();
+      expect(b.requests, hasLength(4));
+      expect(b.requests.last['parent'], 'ui:b:scroll');
+      expect(r.artworkProgress?.total, 6);
+      expect(b.requests.last['page'], 2);
+      r.stopArtworkSync();
+      r.accept(
+        apple(frame: _frame('Songs', 'c', [7], from: 'ui:b:scroll', page: 2)),
+      );
+      expect(await resume, isFalse);
+      _readOnly(b);
+    },
+  );
+
+  test(
+    'Restart restores progress for one player only, never a query or control',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('cover-marker');
+      addTearDown(() => dir.delete(recursive: true));
+      final b = _Bridge(dir.path);
+      final r = await _start(b);
+      final started = Completer<void>();
+      b.reply = (q) {
+        if (q['section'] == 'Playlists') {
+          r.accept(apple(frame: _frame('Playlists', 'private', [])));
+        } else {
+          r.stopArtworkSync();
+          started.complete();
+        }
+      };
+      final job = r.syncArtwork(r.artworkGesture);
+      await started.future;
+      expect(await job, isFalse);
+      await r.covers.settled;
+      final file = File.fromUri(dir.uri.resolve('artwork-progress-v1.json'));
+      final body = await file.readAsString();
+      for (final excluded in [
+        'ui:',
+        'private',
+        'Songs',
+        'Track',
+        'Artist',
+        player,
+      ]) {
+        expect(body, isNot(contains(excluded)));
+      }
+      final b2 = _Bridge(dir.path);
+      final r2 = await _start(b2);
+      await r2.covers.start();
+      expect(b2.calls, isEmpty);
+      expect(r2.artworkBookmark?.stage, ArtworkStage.songs);
+      expect(r2.covers.artworkBookmark(other), isNull);
+      final saved = r2.artworkBookmark;
+      final interrupted = r2.syncArtwork(r2.artworkGesture);
+      r2.stopArtworkSync();
+      expect(await interrupted, isFalse);
+      expect(b2.calls, isEmpty);
+      expect(r2.artworkBookmark, same(saved));
+      expect(await file.readAsString(), body);
+      final first = Completer<void>();
+      b2.reply = (q) {
+        r2.stopArtworkSync();
+        first.complete();
+      };
+      final again = r2.syncArtwork(r2.artworkGesture);
+      await first.future;
+      expect(await again, isFalse);
+      expect(b2.requests.single['section'], 'Songs');
+      await r2.covers.settled;
+      await file.writeAsString(body.replaceFirst('[2,', '[4,'));
+      final bad = CoverStore(() async => dir.path);
+      await bad.start();
+      expect(bad.artworkBookmark(player), isNull);
+      await r2.clearCovers();
+      expect(await file.exists(), isFalse);
+      expect(r2.artworkProgress, isNull);
+      _readOnly(b2);
+    },
+  );
+
+  test(
+    'No sync for unsolicited media, incomplete permission or stale confirmation',
+    () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final tap = r.artworkGesture;
+      for (final snapshot in [
+        apple(wake: false),
+        apple(covers: false),
+        apple(browse: false),
+        apple(scope: ''),
+        apple(authorized: false),
+      ]) {
+        r.accept(snapshot);
+        expect(r.offersArtworkSync, isFalse);
+        expect(await r.syncArtwork(r.artworkGesture), isFalse);
+      }
+      r.accept(apple(frame: _frame('Songs', 'new', [0])));
+      expect(await r.syncArtwork(tap), isFalse);
+      expect(b.calls, isEmpty);
+    },
+  );
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final size in [const Size(390, 820), const Size(800, 600)]) {
+      testWidgets(
+        '$platform Search keeps its focus when Sync hides at ${size.width}',
+        (t) async {
+          t.view.physicalSize = size;
+          t.view.devicePixelRatio = 1;
+          addTearDown(t.view.reset);
+          final b = _Bridge();
+          final r = Remote(b);
+          await t.pumpWidget(DapRemoteApp(remote: r));
+          await t.pumpAndSettle();
+          r.accept(apple(frame: _frame('Albums', 'grid', [0, 1, 2, 3])));
+          await t.pump();
+          await t.tap(find.text('Library').last);
+          await t.pumpAndSettle();
+          final field = find.byType(EditableText);
+          final sync = find.text('Sync all artwork');
+          expect(sync.hitTestable(), findsOneWidget);
+          if (size.width > size.height) {
+            expect(find.text('Track 0').first.hitTestable(), findsOneWidget);
+            expect(t.getCenter(sync).dx, greaterThan(t.getCenter(field).dx));
+          } else {
+            expect(t.getCenter(sync).dy, lessThan(t.getCenter(field).dy));
+          }
+          final state = t.state<EditableTextState>(field);
+          await t.enterText(field, 'Tr');
+          await t.pumpAndSettle();
+          expect(sync, findsNothing);
+          expect(t.state<EditableTextState>(field), same(state));
+          expect(t.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+          t.testTextInput.enterText('track 1');
+          await t.pumpAndSettle();
+          expect(find.text('Track 0'), findsNothing);
+          expect(find.text('Track 1'), findsOneWidget);
+          await t.pumpWidget(const SizedBox());
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
+    }
+    testWidgets(
+      '$platform Library confirms, shows counts, stops and resumes on a small screen',
+      (t) async {
+        t.view.physicalSize = const Size(320, 710);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+        addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+        final b = _Bridge();
+        final r = Remote(b);
+        await t.pumpWidget(DapRemoteApp(remote: r));
+        await t.pumpAndSettle();
+        r.accept(apple(frame: _frame('Playlists', 'start', [3, 4, 5, 6])));
+        await t.pump();
+        await t.tap(find.text('Library').last);
+        await t.pumpAndSettle();
+        expect(find.text('Sync all artwork').hitTestable(), findsOneWidget);
+        b.calls.clear();
+        Future<void> press(String title) async {
+          await t.tap(find.text(title).hitTestable().last);
+          await t.pumpAndSettle();
+        }
+
+        await press('Sync all artwork');
+        expect(find.textContaining('can wake the player'), findsOneWidget);
+        await press('Cancel');
+        expect(b.calls, isEmpty);
+        await press('Sync all artwork');
+        await t.tap(find.text('Sync').last);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 500));
+        expect(b.requests.single['section'], 'Playlists');
+        r.accept(
+          apple(
+            frame: _frame('Playlists', 'test', [0, 1], gaps: {1}, more: true),
+          ),
+        );
+        await t.pump();
+        expect(find.text('2 checked · 1 missing'), findsOneWidget);
+        expect(find.text('Stop').hitTestable(), findsOneWidget);
+        await t.tap(find.text('Stop'));
+        await t.pump();
+        r.accept(
+          apple(
+            frame: _frame(
+              'Playlists',
+              'end',
+              [2, 3],
+              page: 1,
+              from: 'ui:test:scroll',
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.textContaining('Artwork sync paused'), findsOneWidget);
+        expect(find.text('Resume').hitTestable(), findsOneWidget);
+        await press('Resume');
+        expect(find.text('Resume artwork sync?'), findsOneWidget);
+        await press('Cancel');
+        expect(b.requests, hasLength(2));
+        _readOnly(b);
+        await t.pumpWidget(const SizedBox());
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+}

@@ -145,6 +145,22 @@ class ApplePlaylistLayoutTest {
             bounds + ("0.1.0.1" to Area(145, 852, 601, 947)), name = "Mix").isEmpty())
         assertTrue(plan(tree, bounds, blocked = listOf(Area(220, 244, 380, 300)), name = "Mix").isEmpty())
     }
+    @Test fun tallerPlaylistTitleRequiresMatchingHeaderAndClearImage() {
+        val tree = listOf(UiNode("0", null, prefix + "playlist_fragment_container"),
+            list.copy(id = prefix + "recycler_view"), tile.copy(id = prefix + "collection_page_header"),
+            title.copy(id = prefix + "collection_header_title"))
+        val bounds = boxes + mapOf(tile.path to Area(0, 210, 1080, 1394),
+            title.path to Area(42, 977, 1038, 1055))
+        assertEquals(Crop(-1, Area(196, 243, 884, 931), 112), plan(tree, bounds, name = "Mix").single())
+        assertTrue(plan(tree, bounds, name = "Another").isEmpty())
+        assertTrue(plan(tree, bounds + (tile.path to Area(0, 210, 1080, 1382)), name = "Mix").isEmpty())
+        assertTrue(plan(tree, bounds + (title.path to Area(42, 977, 1038, 1043)), name = "Mix").isEmpty())
+        assertTrue(plan(tree, bounds + (tile.path to Area(0, 210, 1080, 1395)), name = "Mix").isEmpty())
+        assertTrue(plan(tree, bounds + (title.path to Area(42, 976, 1038, 1055)), name = "Mix").isEmpty())
+        assertTrue(plan(tree, bounds, blocked = listOf(Area(220, 244, 380, 300)), name = "Mix").isEmpty())
+        assertTrue(plan(tree + UiNode("0.1.0.1", tile.path, prefix + "collection_header_artist"),
+            bounds + ("0.1.0.1" to Area(145, 852, 601, 947)), name = "Mix").isEmpty())
+    }
     @Test fun wideAlbumUsesOnlyTheClearInteriorOfTheNamedImage() {
         val grid = list.copy(id = prefix + "recycler_view", className = "android.view.View", count = 36)
         val art = tile.copy(id = prefix + "collection_header_image_view", className = "android.view.View",

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'remote.dart';
 import 'ios_style.dart';
 import 'choose_cover.dart';
+import 'artwork_sync_controls.dart';
 
 /// Only reads the open Apple Music section. Progress stays in the navigation
 /// bar so the song under a finger never moves when a page finishes.
@@ -1125,12 +1126,44 @@ class _AppleLibraryState extends State<AppleLibrary> {
         : '${rows.length} loaded songs';
     final showDetail = _detail && !filtered;
     final showSearch = !_detail;
+    final sync = filtered
+        ? const SizedBox.shrink()
+        : ArtworkSyncControls(remote: remote, ios: widget.ios);
     final header = [
-      if (showDetail) _collection(),
+      if (showDetail) ...[if (remote.artworkPaused) sync, _collection()],
       if (showSearch)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12, top: 6),
-          child: _songSearchField(),
+        LayoutBuilder(
+          builder: (context, bounds) {
+            final search = Padding(
+              padding: const EdgeInsets.only(bottom: 12, top: 6),
+              child: _songSearchField(),
+            );
+            // Keep the field at a stable index when the first keystroke
+            // hides Sync. On wide screens leave room for the first album
+            // title above the mini-player.
+            if (bounds.maxWidth >= 540 &&
+                MediaQuery.textScalerOf(context).scale(16) <= 22) {
+              return Row(
+                children: [
+                  Expanded(child: search),
+                  if (!filtered && remote.offersArtworkSync)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 12),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: bounds.maxWidth * 0.4,
+                        ),
+                        child: sync,
+                      ),
+                    ),
+                ],
+              );
+            }
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [sync, search],
+            );
+          },
         ),
       if (_showSongSearch && (filtered || remote.songQuery.isNotEmpty))
         _searchActions(),

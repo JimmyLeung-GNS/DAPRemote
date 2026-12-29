@@ -87,7 +87,14 @@ object ApplePlaylistLayout {
             it.className == "android.widget.TextView" && it.text == title && it.text.isNotBlank() } ?: return null
         val box = boxes[header.path] ?: return null
         val text = boxes[label.path] ?: return null
-        if (box != Area(0, 210, 1080, 1382) || text != Area(42, 977, 1038, 1043)) return null
+        // Apple Music 7.1.0 on the DX340 uses two title heights. The extra
+        // 12 px are below the image. Only accept a measured pair of bounds.
+        val expectedTitle = when (box) {
+            Area(0, 210, 1080, 1382) -> Area(42, 977, 1038, 1043)
+            Area(0, 210, 1080, 1394) -> Area(42, 977, 1038, 1055)
+            else -> return null
+        }
+        if (text != expectedTitle) return null
         val cover = Area(196, 243, 884, 931)
         if (cover.bottom > floor || blocked.any { it.overlaps(cover) } ||
             nodes.any { it.path.startsWith(header.path + ".") && boxes[it.path]?.overlaps(cover) != false }) return null

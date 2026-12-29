@@ -22,6 +22,19 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
     private var sink: EventChannel.EventSink? = null
     private var bound = false
     private var visible = false
+    private var holdsArtworkScreen = false
+    private fun artworkScreen(active: Boolean) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (active && visible) {
+            if (window.attributes.flags and flag == 0) {
+                window.addFlags(flag)
+                holdsArtworkScreen = true
+            }
+        } else if (holdsArtworkScreen) {
+            window.clearFlags(flag)
+            holdsArtworkScreen = false
+        }
+    }
     private val resumeSaved = {
         if (visible && permissionReply == null) model?.resumeSavedPlayer {
             startForegroundService(Intent(this, RemoteService::class.java))
@@ -56,6 +69,11 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
         EventChannel(engine.dartExecutor.binaryMessenger, "org.dx340.remote/events").setStreamHandler(this)
         MethodChannel(engine.dartExecutor.binaryMessenger, "org.dx340.remote/commands").setMethodCallHandler { call, result ->
             try {
+                if (call.method == "artworkScreen") {
+                    artworkScreen(call.argument<Boolean>("active") == true)
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
                 if (call.method == "permissions") {
                     if (permissionReply != null) { result.error("BUSY", "Permission request already open.", null); return@setMethodCallHandler }
                     if (hasBluetoothAccess()) { result.success(true); return@setMethodCallHandler }
@@ -306,6 +324,7 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
     }
     override fun onPause() {
         visible = false
+        artworkScreen(false)
         if (connectionService?.onRadioReady === resumeSaved) {
             model?.cancelLyrics()
             model?.remoteVisibilityChanged(false)

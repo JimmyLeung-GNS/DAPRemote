@@ -322,61 +322,13 @@ class _PlaylistCoverReturn {
   }
 }
 
-/// One foreground request to find artwork hidden by Apple Music's controls.
-/// Only ordinary, checked Downloaded pages are used. Do not keep any action
-/// IDs from the original playlist or use a search result to select music.
-class _CoverBatch {
-  // A long trip to an opened playlist is shared by all four track lookups.
-  // Looking up folder tiles requires a separate trip for each one. Budget
-  // these separately so a deep selection cannot start four long walks.
-  static const maxPlaylistPage = 16;
-  static const maxReturnPages = 24;
-  static int folderLimit(int page) => page <= 3
-      ? 4
-      : page <= 7
-      ? 2
-      : 1;
-
-  _CoverBatch(
-    this.player,
-    this.scope,
-    this.playlist,
-    this.title,
-    this.tracks,
-    this.pageLimit, {
-    this.songs,
-    this.detail,
-  });
-  final _SongCoverReturn? songs;
-  final _PlaylistCoverReturn? detail;
-  final String player;
-  final String scope;
-  final String playlist;
-  final String title;
-  final List<_CoverTarget> tracks;
-  final int pageLimit;
-  bool get folders => songs == null && playlist.isEmpty;
-  final age = Stopwatch()..start();
-  int index = 0;
-  int found = 0;
+// Both cover actions use the same first-page, scope and folder checks.
+// No row can grant a playback action. A receipt belongs to one read only.
+mixin _CoverReads {
+  bool active(Remote r);
+  int get pageLimit;
   Completer<bool>? _pending;
   String _revision = '';
-
-  bool active(Remote r) =>
-      r._coverBatchRead == this &&
-      !r._disposed &&
-      r._tab == 1 &&
-      r._foreground &&
-      r._previews &&
-      r.canWake &&
-      r.can('canBrowse') &&
-      r.assistedReady &&
-      r.scope == scope &&
-      r._coverScope == player &&
-      !r.mutationPending &&
-      !r._cancelling &&
-      !r.libraryInvalidated &&
-      age.elapsed < const Duration(seconds: 90);
 
   void finish(bool ok) {
     final c = _pending;
@@ -405,7 +357,10 @@ class _CoverBatch {
     _revision = textValue(r.library['revision']);
     final arrival = _pending = Completer<bool>();
     r._libraryIntent = false;
-    if (!await r._browse(request) || !active(r)) return false;
+    if (!await r._browse(request, null, () => active(r)) || !active(r)) {
+      _pending = null;
+      return false;
+    }
     final ok = await arrival.future.timeout(
       const Duration(seconds: 22),
       onTimeout: () => false,
@@ -416,6 +371,128 @@ class _CoverBatch {
         !r.libraryLoading &&
         textValue(r.library['requestedParent']) == textValue(request['parent']);
   }
+
+  Future<bool> _list(Remote r) async =>
+      await _read(r, {'section': 'Playlists'}) &&
+      r.appleSection == 'Playlists' &&
+      r.appleLayout == 'playlists' &&
+      r.library['title'] == 'Playlists';
+
+  // Only fresh rows with explicit positions can authorize a folder read.
+  // A missing position on Back may restore an image, never an action.
+  Future<bool> _open(Remote r, String slot, String label) async {
+    if (!await _list(r)) return false;
+    final run = r._run!;
+    Json? item;
+    for (int step = 0; step <= pageLimit; step++) {
+      if (step > 0 &&
+          (!active(r) ||
+              !await r._moveList(
+                run,
+                forward: true,
+                stillRequested: () => active(r),
+              ))) {
+        return false;
+      }
+      if (!active(r) ||
+          !identical(run, r._run) ||
+          run.page != step ||
+          r.library['scopeSource'] != Remote.appleMusic ||
+          r.library['scopeEpoch'] != r.state['sourceEpoch']) {
+        return false;
+      }
+      final matches = run._live
+          .where(
+            (row) =>
+                row['browsable'] == true &&
+                row['playable'] == false &&
+                row['title'] == label &&
+                CoverStore.slot('Playlists', row) == slot,
+          )
+          .toList();
+      if (matches.length == 1) {
+        item = matches.single;
+        break;
+      }
+      if (matches.isNotEmpty || !run.hasMore) return false;
+    }
+    if (item == null) return false;
+    final id = textValue(item['id']);
+    if (!_LibraryRun._controlId(id) || !active(r)) return false;
+    r._collectionCover = {
+      'title': label,
+      'artist': item['subtitle'],
+      'id': id,
+      'section': 'Playlists',
+      if (r._firstFavourite(item)) 'firstFavourite': true,
+      'playlistPage': run.page,
+      'thumbKey': item['thumbKey'],
+      'slot': slot,
+    };
+    if (!await _read(r, {'parent': id}) ||
+        !r._matchesCollection ||
+        r.library['albumTracks'] == true ||
+        r._collectionCover?['title'] != label) {
+      return false;
+    }
+    return active(r);
+  }
+}
+
+/// One foreground request to find artwork hidden by Apple Music's controls.
+/// Only ordinary, checked Downloaded pages are used. Do not keep any action
+/// IDs from the original playlist or use a search result to select music.
+class _CoverBatch with _CoverReads {
+  // A long trip to an opened playlist is shared by all four track lookups.
+  // Looking up folder tiles requires a separate trip for each one. Budget
+  // these separately so a deep selection cannot start four long walks.
+  static const maxPlaylistPage = 16;
+  static const maxReturnPages = 24;
+  static int folderLimit(int page) => page <= 3
+      ? 4
+      : page <= 7
+      ? 2
+      : 1;
+
+  _CoverBatch(
+    this.player,
+    this.scope,
+    this.playlist,
+    this.title,
+    this.tracks,
+    this.pageLimit, {
+    this.songs,
+    this.detail,
+  });
+  final _SongCoverReturn? songs;
+  final _PlaylistCoverReturn? detail;
+  final String player;
+  final String scope;
+  final String playlist;
+  final String title;
+  final List<_CoverTarget> tracks;
+  @override
+  final int pageLimit;
+  bool get folders => songs == null && playlist.isEmpty;
+  final age = Stopwatch()..start();
+  int index = 0;
+  int found = 0;
+  @override
+  bool active(Remote r) =>
+      r._coverBatchRead == this &&
+      !r._disposed &&
+      r._tab == 1 &&
+      r._foreground &&
+      r._previews &&
+      r.canWake &&
+      r.can('canBrowse') &&
+      r.assistedReady &&
+      r.scope == scope &&
+      r._coverScope == player &&
+      !r.mutationPending &&
+      !r._cancelling &&
+      !r.libraryInvalidated &&
+      age.elapsed < const Duration(seconds: 90);
 
   Future<bool> run(Remote r) async {
     r._collectionCover = null;
@@ -643,72 +720,6 @@ class _CoverBatch {
     }
     return false;
   }
-
-  Future<bool> _list(Remote r) async =>
-      await _read(r, {'section': 'Playlists'}) &&
-      r.appleSection == 'Playlists' &&
-      r.appleLayout == 'playlists' &&
-      r.library['title'] == 'Playlists';
-
-  // Only fresh rows with explicit positions can authorize a folder read.
-  // A missing position on Back may restore an image, never an action.
-  Future<bool> _open(Remote r, String slot, String label) async {
-    if (!await _list(r)) return false;
-    final run = r._run!;
-    Json? item;
-    for (int step = 0; step <= pageLimit; step++) {
-      if (step > 0 &&
-          (!active(r) ||
-              !await r._moveList(
-                run,
-                forward: true,
-                stillRequested: () => active(r),
-              ))) {
-        return false;
-      }
-      if (!active(r) ||
-          !identical(run, r._run) ||
-          run.page != step ||
-          r.library['scopeSource'] != Remote.appleMusic ||
-          r.library['scopeEpoch'] != r.state['sourceEpoch']) {
-        return false;
-      }
-      final matches = run._live
-          .where(
-            (row) =>
-                row['browsable'] == true &&
-                row['playable'] == false &&
-                row['title'] == label &&
-                CoverStore.slot('Playlists', row) == slot,
-          )
-          .toList();
-      if (matches.length == 1) {
-        item = matches.single;
-        break;
-      }
-      if (matches.isNotEmpty || !run.hasMore) return false;
-    }
-    if (item == null) return false;
-    final id = textValue(item['id']);
-    if (id.isEmpty || !active(r)) return false;
-    r._collectionCover = {
-      'title': label,
-      'artist': item['subtitle'],
-      'id': id,
-      'section': 'Playlists',
-      if (r._firstFavourite(item)) 'firstFavourite': true,
-      'playlistPage': run.page,
-      'thumbKey': item['thumbKey'],
-      'slot': slot,
-    };
-    if (!await _read(r, {'parent': id}) ||
-        !r._matchesCollection ||
-        r.library['albumTracks'] == true ||
-        r._collectionCover?['title'] != label) {
-      return false;
-    }
-    return active(r);
-  }
 }
 
 extension LibraryCovers on Remote {
@@ -901,6 +912,7 @@ extension LibraryCovers on Remote {
   int get missingLibraryCovers => _missingTracks()?.tracks.length ?? 0;
 
   void _endCoverRead() {
+    _pauseArtwork();
     final job = _coverBatchRead;
     if (job == null) return;
     _coverBatchRead = null;

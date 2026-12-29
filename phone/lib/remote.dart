@@ -13,6 +13,7 @@ part 'continuous_library.dart';
 part 'music_lyrics.dart';
 part 'song_covers.dart';
 part 'playlist_covers.dart';
+part 'artwork_sync.dart';
 part 'personal_cover.dart';
 part 'library_artwork.dart';
 
@@ -813,6 +814,9 @@ class Remote extends ChangeNotifier {
   _PreviewPages? _previewPages;
   _SongCoverSearch? _coverSearch;
   _CoverBatch? _coverBatchRead;
+  _ArtworkSync? _artworkSync;
+  _ArtworkSync? _pausedSync;
+  ({String player, ArtworkBookmark mark, bool temporary})? _artworkResult;
   void _notifyCoverResult() {
     if (!_disposed) notifyListeners();
   }
@@ -1900,6 +1904,8 @@ class Remote extends ChangeNotifier {
 
   Future<void> clearCovers() async {
     _endCoverRead();
+    _artworkResult = null;
+    _pausedSync = null;
     _browserPreviewFrame = _run?.frame;
     _openingMangoPicture = null;
     _openingFolder = null;
@@ -1955,7 +1961,9 @@ class Remote extends ChangeNotifier {
     // A repair searches for an unknown picture. Avoid sending up to 96
     // unrelated hashes with each short query. A missed hint simply sends
     // the JPEG again. Returning to the main list still uses its page hints.
-    final targeted = findingCovers && textValue(args['songQuery']).isNotEmpty;
+    final targeted =
+        (findingCovers || syncingArtwork) &&
+        textValue(args['songQuery']).isNotEmpty;
     final known = covers.known(
       _coverScope,
       group: group,
@@ -3219,6 +3227,14 @@ class Remote extends ChangeNotifier {
           final replacement = _LibraryRun(scope, next);
           read.replacementGesture = replacement.gesture;
           _run = replacement;
+        } else if (read.artworkWindow case final verify?) {
+          if (read.forward || !verify(next)) {
+            _expireList();
+            return;
+          }
+          // Keep only the actual current viewport as a live list. The
+          // artwork pass has its own display-only index of verified rows.
+          _run = _LibraryRun(scope, next);
         } else if (read.earlierCovers && !run.earlierCoverPage(next) ||
             !run.move(next, read.forward)) {
           _expireList();
@@ -4117,6 +4133,7 @@ class Remote extends ChangeNotifier {
 
   bool get busy => _finishingSongRead != null || _busyExceptSongRead;
   bool get _busyExceptSongRead =>
+      syncingArtwork ||
       _coverBatchRead != null ||
       _navigation != null ||
       locating ||
@@ -4524,7 +4541,7 @@ class Remote extends ChangeNotifier {
     if (bridge is NativeBridge) {
       unawaited(
         covers.start().then((_) {
-          if (!_disposed && covers.hasCovers) notifyListeners();
+          if (!_disposed) notifyListeners();
         }),
       );
     }
@@ -4688,6 +4705,7 @@ class Remote extends ChangeNotifier {
       }
       if (reset || !can('canReadCovers')) {
         _endCoverRead();
+        _pausedSync = null;
         _previewPages = null;
         _previousPlaylist = null;
         _coverSearch = null;
@@ -4730,6 +4748,14 @@ class Remote extends ChangeNotifier {
         }
       }
       _coverBatchRead?.observe(this, nextLibrary);
+      final sync = _artworkSync;
+      if (sync != null) {
+        if (sync.active(this)) {
+          sync.observe(this, nextLibrary);
+        } else {
+          _pauseArtwork();
+        }
+      }
       final previousRevision = queueRevision;
       final previousTotal = queueTotal;
       _acceptQueue(data, reset);
@@ -4968,10 +4994,7 @@ class Remote extends ChangeNotifier {
   }
 
   Future<void> _restoreAfterUnlock() async {
-    if (await covers.retryUnavailable() &&
-        !_disposed &&
-        _foreground &&
-        covers.hasCovers) {
+    if (await covers.retryUnavailable() && !_disposed && _foreground) {
       notifyListeners();
     }
   }
@@ -5274,6 +5297,7 @@ class Remote extends ChangeNotifier {
       args = {...args, 'outputRevision': revision};
     }
     if (mutation) {
+      _pauseArtwork();
       _forgetAppleStart();
       _cancelCoverBatch();
       _dispatchingMutation = true;
@@ -5436,13 +5460,16 @@ class Remote extends ChangeNotifier {
   // or receiving a connection snapshot alone cannot open an assisted source.
   void userScrolled(int tab) {
     if (!_foreground || _tab != tab || !authorized || _cancelling) return;
-    if (tab == 1 && !libraryInvalidated) _libraryIntent = true;
+    if (tab == 1 && !libraryInvalidated && !syncingArtwork) {
+      _libraryIntent = true;
+    }
     if (tab == 2) _queueIntent = true;
   }
 
   Future<bool> _browse([
     Json args = const {},
     _SongCoverSearch? coverSearch,
+    bool Function()? stillRequested,
   ]) async {
     if (_dispatchingBrowse) return false;
     if (_openingFolder?.parent != args['parent']) _openingFolder = null;
@@ -5452,7 +5479,7 @@ class Remote extends ChangeNotifier {
     if (_run != null || (appleLibrary && libraryInvalidated)) library = {};
     _clearList();
     _coverSearch = coverSearch;
-    _libraryIntent = _foreground && _tab == 1;
+    _libraryIntent = _foreground && _tab == 1 && !syncingArtwork;
     _forgetAppleStart();
     final section = textValue(args['section']);
     _requestedSection = args['songQuery'] == ''
@@ -5480,6 +5507,7 @@ class Remote extends ChangeNotifier {
     _dispatchingBrowse = true;
     notifyListeners();
     try {
+      if (stillRequested?.call() == false) return false;
       final sent = await _requestBrowse(args);
       if (!sent) {
         _openingFolder = null;
