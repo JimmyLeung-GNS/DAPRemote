@@ -180,10 +180,9 @@ class _ArtworkReturn {
 // player. Keep their numbered display records separate from the live
 // library. These records never supply a row ID or authorize an action.
 class _ArtworkSongs extends _ArtworkReturn {
-  _ArtworkSongs(_LibraryRun source)
+  _ArtworkSongs(super.source)
     : rows = [for (final item in source.rows) _entry(item)],
-      at = Map.of(source._positions),
-      super(source);
+      at = Map.of(source._positions);
 
   final List<Json> rows;
   final Map<int, int> at;
@@ -246,9 +245,7 @@ class _ArtworkSongs extends _ArtworkReturn {
 // first page. A verified forward chain can still identify a returning
 // window. This is a display-only proof for one visit to one playlist.
 class _ArtworkPlaylist extends _ArtworkReturn {
-  _ArtworkPlaylist(_LibraryRun source, this.keys, this.slots)
-    : start = source._start,
-      super(source);
+  _ArtworkPlaylist(super.source, this.keys, this.slots) : start = source._start;
 
   final List<String> keys;
   final List<String> slots;
