@@ -1,6 +1,8 @@
 # Approve a new Android phone on the player
 
-Use this on a DX340 with the direct-approval Companion and the matching Android Remote (version code 39 or later). Keep Bluetooth on. Wi-Fi, a hotspot, a PC and an online account are unnecessary for direct approval. The Android phone needs a supported hardware proof available offline. **Keep your trusted computer and its existing backup** for other phones, iPhone and Watch.
+For an iPhone, see [iPhone without a computer](connection-guide.md#iphone-without-a-computer). Both phones use **Add phone**, the same owner PIN and **Codes match**. The Android-specific check below also verifies hardware evidence.
+
+Use this on a DX340 with the direct-approval Companion and the matching Android Remote (version code 39 or later). Keep Bluetooth on. Wi-Fi, a hotspot, a PC and an online account are unnecessary for direct approval. The Android phone needs a supported hardware proof available offline. **Keep your trusted computer and its existing backup** for the optional computer method.
 
 Updating the apps in place keeps existing certificates and approvals. If your phone already connects, leave it paired. You can still use it while deciding whether to enable direct approval. Never uninstall either app or clear its storage to enable this feature.
 
@@ -19,7 +21,7 @@ On an already approved Android phone, **Setup → Privacy → Check this phone**
 Use **Test phone approval** with an updated Companion, Android Remote build 41 or later, an owner PIN and one approved phone. Keep that phone connected. Finish any artwork sync first. For a Bluetooth-only test, turn off Wi-Fi and mobile data on both devices and leave Bluetooth on.
 
 1. On the phone, open **Remote → Setup → Privacy** and find **Test phone approval**.
-2. On the DX340, tap **Test phone approval** and enter your owner PIN on the player. After verification you have 60 seconds to complete the code step.
+2. On the DX340, tap **More options → Test phone approval** and enter your owner PIN on the player. After verification you have 60 seconds to complete the code step.
 3. On the phone, tap **Test phone approval**. Keep both apps open. The phone sends fresh Android verification certificates to the player. Once the app is verified, the phone displays eight digits.
 4. On the DX340, enter the eight digits, including leading zeros, and tap **Approve test only**. To check rejection first, deliberately change one digit of the *test code* once. Then enter the correct code. Three incorrect test codes close this test. Incorrect owner PIN entries count toward the normal PIN delay.
 5. The phone briefly reconnects. Wait for **Test passed** on both screens. Return to **Player** and tap **Refresh player** to check the saved connection. Restore your normal radio settings if you changed them.
@@ -30,26 +32,26 @@ The test uses the original Bluetooth bond and saved approval to carry a separate
 
 ## Add another Android phone
 
-1. Disconnect all active remotes using **Setup → Disconnect**. Keep the existing Bluetooth bonds and saved controllers. Enable phone control in Companion if needed.
-2. On the DX340 tap **Approve new phone** and enter the owner PIN there. This opens one 60-second setup window.
-3. On the new phone open Remote, tap **Connect**, and select the player. Allow Nearby Devices if asked. Confirm only matching Android Bluetooth pairing numbers on the two devices.
-4. Tap **Verify this app** on the new phone. After the player checks its proof, Remote displays **eight digits**. Enter these under **Phone request** in Companion on the DX340. Include any leading zeros. Check the requesting device and tap **Approve**.
-5. Wait for both apps to show the connection. Future connections use fresh signed requests automatically. You can reconnect your other approved remotes.
+1. Leave approved remotes connected. Keep their Bluetooth pairings and saved approvals.
+2. In Companion, tap **Add phone** and enter the player PIN. This opens a 60-second setup window.
+3. In Remote, tap **Connect**. Choose the player and allow Nearby Devices if asked. Confirm matching Bluetooth pairing numbers if prompted. Connect shares Android app verification for this setup. If Remote asks, tap **Verify this app**.
+4. Compare all eight digits shown in DAP Remote and Companion. Tap **Codes match** on the player only if all eight match. If the device is unexpected, the codes differ or the phone shows no code, cancel.
+5. Wait for the connection. Reconnect your other approved remotes if needed.
 
-Choose **Cancel phone setup** or **Decline and close setup** if the device is unexpected. Three incorrect eight-digit entries, expiry, screen off or loss of the setup link end the direct attempt. Use a new window and its new code. Under **Controller access → Show saved controllers**, remove only a lost or replaced controller. This does not erase its saved copies.
+Leaving the player display off, expiry, cancellation or loss of the setup link ends direct approval. A new attempt has a new code. Older Companion versions can ask you to type the digits instead. You can revoke a lost phone under **More options → Controller access → Show saved controllers**. This leaves any copies on that phone intact.
 
 ## Which code goes where?
 
 | Item | Where to use it | When |
 | --- | --- | --- |
 | Owner PIN | DX340 only | Start direct setup, change the PIN or change the trusted computer |
-| Eight digits shown in Remote | Enter on DX340 | Final approval of a new installation through either method |
+| Eight digits in DAP Remote | Compare both screens and tap Codes match on the DX340 | Add phone and configured account approval. Tests and computer certificates still use a number field |
 | Android Bluetooth pairing numbers | Compare on both screens | System pairing when prompted |
 | Backup passphrase | Your private computer prompt | Export or recover the offline issuer on a PC |
 
-**Change the PIN** under **Show advanced controls → Change owner PIN**. Enter the current PIN first, then enter and confirm the new one within 30 seconds. Existing grants stay valid. After three incorrect PINs, wait a minute. Further failures increase the delay to 5, 15 and then 60 minutes. Restarting the app retains the penalty. A successful PIN check resets it.
+**Change the PIN** under **More options → Show advanced controls → Change owner PIN**. Enter the current PIN first, then enter and confirm the new one within 30 seconds. Existing grants stay valid. After three incorrect PINs, wait a minute. Further failures increase the delay to 5, 15 and then 60 minutes. Restarting the app retains the penalty. A successful PIN check resets it.
 
-**Forgot the PIN or direct verification failed?** Existing approved remotes can reconnect. Disconnect them and choose **Use computer certificate** on the player to follow the [offline certificate steps](offline-installation-certificates.md#2-certify-one-phone-or-watch). A trusted computer can certify other installations, still requiring eight digits. The backup passphrase cannot reset the PIN. There is no remote PIN reset. Keep both clocks accurate and keep the trusted computer configured. If setup shows an installation ID or an accepted certificate, finish that certificate flow. Never revoke a working phone to test direct setup.
+**Forgot the PIN or direct verification failed?** Existing approved remotes can reconnect. Disconnect them and choose **More options → Use a computer certificate** on the player to follow the [offline certificate steps](offline-installation-certificates.md#2-certify-one-phone-or-watch). A trusted computer can certify other installations, still requiring eight digits. The backup passphrase cannot reset the PIN. There is no remote PIN reset. Keep both clocks accurate and keep the trusted computer configured. If setup shows an installation ID or an accepted certificate, finish that certificate flow. Never revoke a working phone to test direct setup.
 
 ## What is verified offline
 

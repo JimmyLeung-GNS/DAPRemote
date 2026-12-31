@@ -25,14 +25,14 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
     private var holdsArtworkScreen = false
     private var testFlags = 0
     private val releaseTestScreen = Runnable {
-        if (visible && model?.testingApproval != true && testFlags != 0) {
+        if (visible && model?.privateSetup != true && testFlags != 0) {
             window.clearFlags(testFlags)
             testFlags = 0
         }
     }
     private fun protectTestScreen() {
         window.decorView.removeCallbacks(releaseTestScreen)
-        if (visible && model?.testingApproval == true) {
+        if (visible && model?.privateSetup == true) {
             val flags = android.view.WindowManager.LayoutParams.FLAG_SECURE or
                 android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
             testFlags = testFlags or (flags and window.attributes.flags.inv())
@@ -66,6 +66,7 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
     private var exportingDiagnostics = false
     private var permissionReply: MethodChannel.Result? = null
     private var documentReply: MethodChannel.Result? = null
+    private var backupExport: ByteArray? = null
     private val operations = setOf("GET_STATE", "GET_QUEUE", "SET_PLAYING", "NEXT", "PREVIOUS", "PLAY_ADJACENT", "SEEK", "SELECT_SOURCE", "PLAY_ITEM", "PLAY_QUEUE_ITEM", "ADJUST_VOLUME")
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -120,10 +121,42 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
                     result.success(java.io.File(noBackupFilesDir, "DX340Lyrics").absolutePath)
                     return@setMethodCallHandler
                 }
-                if (call.method in setOf("pickLyricsFile", "pickLyricsCollection", "pickCoverFile")) {
+                if (call.method == "openAccountSignIn") {
+                    if (!visible || documentReply != null) result.error("BUSY", "Return to Remote.", null)
+                    else AccountBrowser.launch(this, call.argument<String>("url").orEmpty(), result)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "cancelAccountSignIn") {
+                    AccountBrowser.cancel()
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "saveAccountBackup") {
+                    val bytes = call.argument<String>("backup").orEmpty().toByteArray()
+                    if (documentReply != null || AccountBrowser.busy || !visible || bytes.size !in 1..2048) {
+                        result.error("BUSY", "Close the other file chooser first.", null)
+                    } else try {
+                        val file = JSONObject(String(bytes, Charsets.UTF_8))
+                        require(file.optString("format") == "DAB1" && file.length() == 6)
+                        val create = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            type = "application/octet-stream"
+                            putExtra(Intent.EXTRA_TITLE, "DAP Remote.dapbackup")
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        }
+                        startActivityForResult(create, 345)
+                        documentReply = result
+                        backupExport = bytes
+                    } catch (_: Exception) {
+                        result.error("BACKUP", "Couldn’t prepare the backup.", null)
+                    }
+                    return@setMethodCallHandler
+                }
+                if (call.method in setOf("pickLyricsFile", "pickLyricsCollection", "pickCoverFile", "openAccountBackup")) {
+                    val backup = call.method == "openAccountBackup"
                     val cover = call.method == "pickCoverFile"
                     val collection = call.method == "pickLyricsCollection"
-                    if (documentReply != null || !visible) {
+                    if (documentReply != null || AccountBrowser.busy || !visible) {
                         result.error("BUSY", "Return to Remote and close the file chooser.", null)
                     } else {
                         // LRC is often reported as application/octet-stream. Validate
@@ -136,7 +169,7 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         try {
-                            startActivityForResult(open, if (cover) 343 else if (collection) 342 else 341)
+                            startActivityForResult(open, if (backup) 344 else if (cover) 343 else if (collection) 342 else 341)
                             documentReply = result
                         } catch (_: Exception) {
                             result.error("PICK_FAILED", "Could not open Files.", null)
@@ -172,7 +205,14 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
                     "connectPlayer" -> {
                         requireBluetoothPermission()
                         if (remote.bluetoothReady) startForegroundService(Intent(this, RemoteService::class.java))
-                        remote.connectPlayer()
+                        remote.connectPlayer(signedIn = call.argument<Boolean>("account") == true,
+                            addPhone = visible && hasWindowFocus() && call.argument<Boolean>("addPhone") == true)
+                    }
+                    "authorizeAccount" -> {
+                        requireBluetoothPermission()
+                        result.success(visible && remote.authorizeAccount(
+                            call.argument<String>("binding").orEmpty(), call.argument<String>("proof").orEmpty()))
+                        return@setMethodCallHandler
                     }
                     "searchPlayers" -> { requireBluetoothPermission(); remote.searchPlayers() }
                     "searchNearby" -> {
@@ -273,18 +313,36 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
         }
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode !in 341..343) {
+        if (requestCode !in 341..345) {
             super.onActivityResult(requestCode, resultCode, data)
             return
         }
         val reply = documentReply ?: return
         val collection = requestCode == 342
         val cover = requestCode == 343
-        val limit = if (collection || cover) 8 * 1024 * 1024 else 65536
+        val backup = requestCode == 344
+        val export = backupExport
+        backupExport = null
+        val limit = if (backup) 2048 else if (collection || cover) 8 * 1024 * 1024 else 65536
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) {
             documentReply = null
             reply.success(null)
+            return
+        }
+        if (requestCode == 345) {
+            Thread {
+                val saved = runCatching {
+                    require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+                    checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(checkNotNull(export)) }
+                }.isSuccess
+                runOnUiThread {
+                    if (documentReply === reply) {
+                        documentReply = null
+                        reply.success(saved)
+                    }
+                }
+            }.start()
             return
         }
         // No persisted grant, path or temporary copy. Bound the actual stream
@@ -296,7 +354,9 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
                 val name = contentResolver.query(uri, arrayOf(column), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
                 } ?: error("No file name")
-                if (cover) {
+                if (backup) {
+                    require(name.endsWith(".dapbackup", ignoreCase = true))
+                } else if (cover) {
                     require(name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png"))
                 } else if (collection) {
                     require(name.endsWith(".dx340-lyrics.json", ignoreCase = true))
@@ -318,7 +378,9 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
             runOnUiThread {
                 if (documentReply !== reply) return@runOnUiThread
                 documentReply = null
-                if (bytes != null) reply.success(bytes)
+                if (backup && bytes != null) reply.success(String(bytes, Charsets.UTF_8))
+                else if (backup) reply.error("INVALID_BACKUP", "Choose a .dapbackup file.", null)
+                else if (bytes != null) reply.success(bytes)
                 else reply.error(
                     if (cover) "INVALID_COVER" else "INVALID_LYRICS",
                     if (cover) "Choose a local JPEG or PNG up to 8 MB."
@@ -360,6 +422,8 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
     override fun onResume() {
         super.onResume()
         visible = true
+        // The callback activity delivers a valid redirect before Remote resumes.
+        if (AccountBrowser.busy) AccountBrowser.cancel()
         protectTestScreen()
         model?.remoteVisibilityChanged(true)
         resumeSaved()
@@ -376,6 +440,8 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
     override fun onDestroy() {
         window.decorView.removeCallbacks(releaseTestScreen)
         artworkScreen(false)
+        AccountBrowser.cancel()
+        backupExport = null
         documentReply?.success(null); documentReply = null
         permissionReply?.error("ACTIVITY_CLOSED", "Permission request interrupted.", null); permissionReply = null
         if (connectionService?.onRadioReady === resumeSaved) {

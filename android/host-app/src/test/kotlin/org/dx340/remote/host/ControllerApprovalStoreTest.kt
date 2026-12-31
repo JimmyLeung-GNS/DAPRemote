@@ -31,6 +31,77 @@ class ControllerApprovalStoreTest {
     private fun install() = store.install(binary("leaf"), proof.subject)
     private fun approve() = store.approve(id, proof.pin)
 
+    @Test fun accountPhoneKeepsOriginalApprovalsAndDoesNotChangeTheOwner() {
+        request()
+        install()
+        approve()
+        val original = preferences.toMap()
+        val owner = AccountAuthority.Verified("f".repeat(64), time, time + 6000)
+        val stranger = AccountAuthority.Verified("e".repeat(64), time, time + 6000)
+        val grant = store.approveDirect(other, "a".repeat(64), owner)
+        assertEquals(owner.fingerprint, open().trust(other).accountOwner)
+        assertTrue(open().trust(other).direct)
+        assertFalse(open().trust(other).computerApproved)
+        assertEquals(grant.pin, open().pin(other))
+        assertThrows(IllegalStateException::class.java) { store.approveDirect(id, "b".repeat(64), owner) }
+        val fresh = "AA:00:00:00:00:03"
+        assertThrows(IllegalStateException::class.java) { store.approveDirect(fresh, "c".repeat(64), stranger) }
+        assertTrue(store.accountMatches(owner))
+        val record = preferences.getValue(other) as String
+        preferences[other] = record.replace(owner.fingerprint, stranger.fingerprint)
+        assertNull(open().pin(other))
+        assertFalse(store.accountMatches(stranger))
+        preferences[other] = record
+        time += 6000
+        assertFalse(store.accountMatches(owner))
+        assertEquals(grant.pin, open().pin(other))
+        store.revoke(other)
+        assertEquals(original, preferences)
+    }
+
+    @Test fun onPlayerGrantIsScopedSealedAndKeepsTheTrustedComputerAndOtherPhones() {
+        request()
+        fun ticket() = PlayerWindow(OwnerPin.Permit(OwnerPin.Use.PLAYER, time + 20_000) { time })
+        val key = "a".repeat(64)
+        fun save(address: String) = store.approveDirect(address, key, player = ticket())
+        assertThrows(IllegalStateException::class.java) { save(other) }
+        install()
+        assertThrows(IllegalStateException::class.java) { save(id) }
+        approve()
+        val original = preferences.toMap()
+        assertThrows(IllegalStateException::class.java) { save(id) }
+        preferences[other] = true // earlier paired address, not a grant
+        fail = true
+        assertThrows(IllegalStateException::class.java) { save(other) }
+        assertEquals(true, preferences[other])
+        assertNull(open().pin(other))
+        fail = false
+        val local = save(other)
+        val raw = preferences.getValue(other) as String
+        assertTrue(raw.startsWith("DPL1|"))
+        assertEquals(local, open().trust(other))
+        assertTrue(local.onPlayer)
+        assertTrue(local.direct)
+        assertFalse(local.computerApproved)
+        assertEquals(key, local.pin)
+        assertThrows(IllegalStateException::class.java) { save(other) }
+        val moved = "AA:00:00:00:00:03"
+        preferences[moved] = raw
+        assertNull(open().pin(moved))
+        preferences.remove(moved)
+        for (wrong in listOf(raw.replace("DPL1","DPA1"), raw.replace(key,"b".repeat(64)), raw.dropLast(1))) {
+            preferences[other] = wrong
+            assertNull(open().pin(other))
+        }
+        preferences[other] = raw
+        time = checkNotNull(local.expiresAt)
+        assertNull(open().pin(other))
+        time = field("checkedAt").toLong()
+        assertEquals(ControllerApprovalStore.Removal.REMOVED, store.revoke(other))
+        assertEquals(original, preferences)
+        assertTrue(open().trust(id).computerApproved)
+    }
+
     @Test fun directAndComputerGrantsCoexistAndRevokeIndependentlyAcrossReloads() {
         request()
         assertThrows(IllegalStateException::class.java) { store.approveDirect(other, proof.pin) }

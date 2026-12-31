@@ -60,8 +60,7 @@ internal class CertificatePanel(
         }.apply {
             filterTouchesWhenObscured = true
             text = label
-            isAllCaps = false
-            minHeight = (48 * resources.displayMetrics.density).toInt()
+            useRemoteStyle()
         }
 
     private fun action(label: String, click: () -> Unit) {

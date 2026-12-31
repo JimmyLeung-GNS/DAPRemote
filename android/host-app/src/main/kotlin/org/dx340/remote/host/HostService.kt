@@ -90,6 +90,8 @@ class HostService : Service() {
     private val attestations by lazy { AndroidAppAttestation.forPlayer(applicationContext) }
     private val proofWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var checkingPhone: Any? = null
+    internal val accountSetup get() = directSetup && pairing.directTicket is AccountWindow
+    internal val playerSetup get() = directSetup && (pairing.directTicket is PlayerWindow || pairing.directTicket is AccountWindow)
     internal val directSetup get() = pairing.directTicket != null && pairing.remainingMs > 0L
     internal fun ownerWitness(): AuthorizationSession.Lease? {
         val lease = activeControllers.singleOrNull() ?: return null
@@ -166,6 +168,8 @@ class HostService : Service() {
     val advertising get() = ble.isAdvertising
     val advertisingUnsupported get() = ble.advertisingUnsupported
     val joining get() = ble.hasPeers && activeControllers.isEmpty()
+    internal val canInvite get() = ble.isRunning && ble.isAdvertising && ble.canInvite &&
+        approvalTests.active == null && !approved.hasRequest && pending == null && pairingRemainingMs == 0L
     private val bonds = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
@@ -234,13 +238,14 @@ class HostService : Service() {
             if (generation == peripheralGeneration && instance === this) {
                 record(text)
             }
-        }, { approved.pin(it.address) != null }, { pairing.remainingMs > 0 }, { device ->
+        }, { approved.pin(it.address) != null }, { pairing.allowsSetup(activeControllers.isNotEmpty()) }, { device ->
             if (generation == peripheralGeneration && instance === this) {
                 transportFaults.clear()
+                val known = authorization.current(device.address) != null || approved.pin(device.address) != null
                 appLinks.remove(device.address)
                 dropController(device.address)
-                if (directSetup) main.removeCallbacks(pairingExpiry)
-                pairing.disconnected(device)
+                pairing.disconnected(device, approvedPeer = known)
+                if (pairingRemainingMs == 0L && !pairing.expired) main.removeCallbacks(pairingExpiry)
                 requestWindows.remove(device.address)
                 refreshNotice()
                 observer?.invoke()
@@ -457,14 +462,19 @@ class HostService : Service() {
         main.postDelayed(pairingExpiry, pairing.remainingMs)
         record("PAIRING_WINDOW:60 seconds; approve OS pairing and controller locally")
     }
-    internal fun openDirect(permit: OwnerPin.Permit): Boolean {
+    internal fun openDirect(permit: OwnerPin.Permit, account: Boolean = false, player: Boolean = false): Boolean {
         if (approvalTests.active != null || instance !== this || !started || !radioOn() || !ble.isRunning ||
-            !HostControlStore(this).enabled || activeControllers.isNotEmpty() || ble.hasPeers ||
-            approved.hasRequest || pairingRemainingMs > 0L) return false
-        pairing.openDirect(permit)
+            !HostControlStore(this).enabled || !canInvite ||
+            (!player && (activeControllers.isNotEmpty() || ble.hasPeers))) return false
+        check(!account || !player)
+        if (player) pairing.openPlayer(permit)
+        else if (account) pairing.openAccount(permit, AccountAuthority.configured ?: return false)
+        else pairing.openDirect(permit)
         main.removeCallbacks(pairingExpiry)
         main.postDelayed(pairingExpiry, pairing.remainingMs)
-        record("PAIRING_WINDOW: direct Android verification available for one minute")
+        record(if (player) "PAIRING_WINDOW: verify on this player within one minute"
+            else if (account) "PAIRING_WINDOW: account verification available for one minute"
+            else "PAIRING_WINDOW: direct Android verification available for one minute")
         return true
     }
     val pairingRemainingMs get() = pairing.remainingMs
@@ -478,20 +488,45 @@ class HostService : Service() {
         closePairing()
         record("PAIRING_CANCELLED: setup closed, existing approvals unchanged")
     }
+    internal fun comparison(request: PairingWindow.Request<BluetoothDevice>): AuthenticatedLink.Comparison? {
+        val device = request.device
+        if (!playerSetup || pending !== request || ble.setupLink(device) !== request.link ||
+            !radioOn() || !bonded(device) || !pairing.allowsSetup(activeControllers.isNotEmpty()) || approved.hasRequest) return null
+        return appLinks[device.address]?.comparison(pairing.directTicket, approved.trust(device.address))
+    }
+
     internal fun approve(request: PairingWindow.Request<BluetoothDevice>, code: String): PairingWindow.Result {
+        if (playerSetup) return PairingWindow.Result.DENIED
+        return completeApproval(request, code, null)
+    }
+
+    internal fun confirmMatching(request: PairingWindow.Request<BluetoothDevice>, displayed: AuthenticatedLink.Comparison): PairingWindow.Result {
+        if (comparison(request) !== displayed) return PairingWindow.Result.DENIED
+        return completeApproval(request, null, displayed)
+    }
+
+    private fun completeApproval(request: PairingWindow.Request<BluetoothDevice>, code: String?,
+                                 displayed: AuthenticatedLink.Comparison?): PairingWindow.Result {
         val device = request.device
         val trust = approved.trust(device.address)
         val link = appLinks[device.address] ?: return PairingWindow.Result.DENIED
         val direct = pairing.directTicket
         if (direct == null && trust.certificate == null) return PairingWindow.Result.DENIED
-        val pin = if (direct != null) link.directPin(code, direct, trust) else link.approvalPin(code, trust)
+        val pin = when {
+            displayed != null -> link.confirmedKey(displayed, direct, trust) ?: return PairingWindow.Result.DENIED
+            code == null -> return PairingWindow.Result.DENIED
+            direct != null -> link.directPin(code, direct, trust)
+            else -> link.approvalPin(code, trust)
+        }
         val result = try {
             pairing.approve(request, ble.setupLink(device), radioOn() && bonded(device),
-                started && instance === this && activeControllers.isEmpty() && HostControlStore(this).enabled,
+                started && instance === this && pairing.allowsSetup(activeControllers.isNotEmpty()) &&
+                    HostControlStore(this).enabled,
                 codeMatches = pin != null) {
                 if (direct != null) {
                     check(direct === pairing.directTicket)
-                    link.bindDirect(approved.approveDirect(it.address, checkNotNull(pin)))
+                    check((direct is AccountWindow) == (link.account != null))
+                    link.bindDirect(approved.approveDirect(it.address, checkNotNull(pin), link.account, player = (direct as? PlayerWindow)?.takeUnless { it.hardware }))
                 } else approved.approve(it.address, checkNotNull(pin))
             }
         } catch (_: Exception) {
@@ -608,7 +643,7 @@ class HostService : Service() {
     private fun joined(device: BluetoothDevice) {
         ownerConsent.clear()
         if (activeControllers.size != 1) approvalTests.clear()
-        if (pairingRemainingMs > 0L || pending != null) closePairing()
+        if ((pairingRemainingMs > 0L || pending != null) && !pairing.keepOnJoin(device)) closePairing()
         ble.setControlling(device, true)
         sources.controllerJoined()
         record("CONTROLLER_CONNECTED: approved controllers=${activeControllers.size}, playback unchanged")
@@ -673,7 +708,7 @@ class HostService : Service() {
             }
             val input = try {
                 link.read(bytes, epoch, approved.trust(device.address),
-                    pairingRemainingMs > 0 && activeControllers.isEmpty() && (directSetup || approved.ready()),
+                    pairing.allowsSetup(activeControllers.isNotEmpty()) && (directSetup || approved.ready()),
                     pairing.directTicket)
             } catch (_: SecurityException) {
                 ble.disconnect(device)
@@ -691,7 +726,7 @@ class HostService : Service() {
                     verifyPhone(proof, input.binding) { valid ->
                         if (appLinks[device.address] !== link || ble.setupLink(device) !== subscription ||
                             pairing.directTicket !== input.ticket || !directSetup || !bonded(device) ||
-                            activeControllers.isNotEmpty() || !radioOn()) return@verifyPhone
+                            !pairing.allowsSetup(activeControllers.isNotEmpty()) || !radioOn()) return@verifyPhone
                         if (!valid || approved.hasRequest || !pairing.request(device, subscription)) {
                             pairing.close()
                             main.removeCallbacks(pairingExpiry)
@@ -700,6 +735,30 @@ class HostService : Service() {
                         } else {
                             link.acceptAttestation(input, pairing.directTicket)
                             record("NEW_CONTROLLER: Android app verified, check the eight digits")
+                            respond("ERROR", JSONObject().put("code", "LOCAL_APPROVAL_REQUIRED"))
+                        }
+                    }
+                    return
+                }
+                is AuthenticatedLink.Account -> {
+                    val subscription = checkNotNull(ble.setupLink(device)) { "ACCOUNT_SETUP_REQUIRED" }
+                    check(accountSetup && pairing.directTicket === input.ticket) { "ACCOUNT_SETUP_REQUIRED" }
+                    val proof = input.request.getJSONObject("args").getString("accountProof")
+                    checkProof({
+                        input.ticket.authority.verifySession(proof, input.binding, System.currentTimeMillis())
+                    }) { grant ->
+                        if (appLinks[device.address] !== link || ble.setupLink(device) !== subscription ||
+                            pairing.directTicket !== input.ticket || !accountSetup || !bonded(device) ||
+                            activeControllers.isNotEmpty() || !radioOn()) return@checkProof
+                        if (grant == null || approved.hasRequest || !approved.accountMatches(grant) ||
+                            !pairing.request(device, subscription)) {
+                            pairing.close()
+                            main.removeCallbacks(pairingExpiry)
+                            respond("ERROR", JSONObject().put("code", "ACCOUNT_SETUP_REQUIRED"))
+                            record("APPROVAL_DENIED: verify the account and try setup again")
+                        } else {
+                            link.acceptAccount(input, pairing.directTicket, grant)
+                            record("NEW_CONTROLLER: account verified, check the eight digits")
                             respond("ERROR", JSONObject().put("code", "LOCAL_APPROVAL_REQUIRED"))
                         }
                     }
@@ -1055,13 +1114,17 @@ class HostService : Service() {
     }
     private fun verifyPhone(args: JSONObject, binding: ByteArray, testOnly: Boolean = false,
                             done: (Boolean) -> Unit) {
+        checkProof({ attestations.verify(args, binding, System.currentTimeMillis(), testOnly) }) {
+            done(it != null)
+        }
+    }
+
+    private fun <T : Any> checkProof(verify: () -> T, done: (T?) -> Unit) {
         check(checkingPhone == null) { "DIRECT_CHECK_BUSY" }
         val ticket = Any()
         checkingPhone = ticket
         proofWorker.execute {
-            val valid = runCatching {
-                attestations.verify(args, binding, System.currentTimeMillis(), testOnly)
-            }.isSuccess
+            val valid = runCatching(verify).getOrNull()
             main.post {
                 if (checkingPhone === ticket) {
                     checkingPhone = null

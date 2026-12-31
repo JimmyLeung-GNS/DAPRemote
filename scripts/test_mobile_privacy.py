@@ -11,6 +11,31 @@ HOST = ROOT / "android/host-app/src/main"
 
 
 class MobilePrivacy(unittest.TestCase):
+    def test_browser_callback_is_disabled_by_default_and_limited_to_the_exact_return(self):
+        if __package__:
+            from .check_android_privacy import check_callback
+        else:
+            from check_android_privacy import check_callback
+
+        source = (ROOT / "phone/android/app/src/main/AndroidManifest.xml").read_text()
+        self.assertEqual(source.count("${dapAccountLogin}"), 2)
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                app = ET.fromstring(source.replace("${dapAccountLogin}", str(enabled).lower())).find("application")
+                [entry] = [a for a in app.findall("activity")
+                           if a.get(ANDROID + "name") == ".AccountCallbackActivity"]
+                check_callback(entry, enabled)
+                with self.assertRaises(ValueError):
+                    check_callback(entry, not enabled)
+                data = entry.find("intent-filter/data")
+                data.set(ANDROID + "path", "/")
+                with self.assertRaises(ValueError):
+                    check_callback(entry, enabled)
+                data.set(ANDROID + "path", "/complete")
+                ET.SubElement(entry, "intent-filter")
+                with self.assertRaises(ValueError):
+                    check_callback(entry, enabled)
+
     def test_no_backup_or_device_transfer_for_private_app_data(self):
         for prefix in ("android/host-app", "android/remote-app", "phone/android/app"):
             with self.subTest(app=prefix):

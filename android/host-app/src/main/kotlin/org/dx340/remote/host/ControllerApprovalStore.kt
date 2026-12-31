@@ -12,7 +12,7 @@ import java.util.Base64
  * one exact verified certificate or one locally sealed direct approval. */
 internal data class ControllerTrust(val knownKey: String? = null, val certificate: String? = null,
                                     val approved: Boolean = false, val expiresAt: Long? = null,
-                                    val direct: Boolean = false) {
+                                    val onPlayer: Boolean = false, val direct: Boolean = false, val accountOwner: String? = null) {
     val pin get() = knownKey?.takeIf { approved && certificate != null }
     val computerApproved get() = !direct && pin != null
 }
@@ -101,7 +101,8 @@ class ControllerApprovalStore internal constructor(
         val raw = read()[address] as? String ?: return ControllerTrust()
         if (fingerprint.matches(raw)) return ControllerTrust(raw)
         val parts = raw.split('|', limit = 5)
-        if (parts.first() == DirectApproval.VERSION) return localTrust(address, raw, parts)
+        if (parts.first() == PlayerWindow.VERSION || parts.first() == DirectApproval.VERSION || parts.first() == AccountAuthority.VERSION)
+            return localTrust(address, raw, parts)
         if (parts.size != 5 || parts[0] != InstallationRequest.VERSION || !fingerprint.matches(parts[1]))
             return ControllerTrust()
         val known = ControllerTrust(parts[1])
@@ -127,20 +128,36 @@ class ControllerApprovalStore internal constructor(
         val created = parts[2].toLongOrNull() ?: return unknown
         val expires = created + DIRECT_LIFETIME
         if (created <= 0 || now() !in created until expires) return unknown
+        val owner = if (parts[0] == AccountAuthority.VERSION)
+            parts[3].substringAfter('.', "").takeIf(fingerprint::matches) ?: return unknown else null
         return runCatching {
             if (directChecks[address] != raw) {
-                DirectApproval.decode(parts[3], 16..16)
+                DirectApproval.decode(if (owner == null) parts[3] else parts[3].substringBefore('.'), 16..16)
                 val tag = DirectApproval.decode(parts[4], 32..32)
                 check(java.security.MessageDigest.isEqual(tag, localTag(address, raw.substringBeforeLast('|'))))
                 directChecks[address] = raw
             }
-            ControllerTrust(key, InstallationRequest.fingerprint(raw.toByteArray()), true, expires, direct = true)
+            ControllerTrust(key, InstallationRequest.fingerprint(raw.toByteArray()), true, expires, onPlayer = parts[0] == PlayerWindow.VERSION, direct = true, accountOwner = owner)
         }.getOrDefault(unknown)
     }
 
-    /** Called solely from the live local approval window after PIN, attestation and code.
+    /** Called solely from the live local approval window after PIN, proof and code.
      * No active or waiting certificate can be replaced by this operation. */
-    internal fun approveDirect(address: String, key: String): ControllerTrust {
+    internal fun accountMatches(owner: AccountAuthority.Verified): Boolean {
+        if (!owner.current(now()) || !fingerprint.matches(owner.fingerprint)) return false
+        // A different sign-in cannot silently replace any existing account grant.
+        val records = read()
+        return identities().all { address ->
+            val raw = records[address] as? String
+            raw?.startsWith(AccountAuthority.VERSION + "|") != true ||
+                trust(address).accountOwner == owner.fingerprint
+        }
+    }
+
+    internal fun approveDirect(address: String, key: String, account: AccountAuthority.Verified? = null,
+                               player: PlayerWindow? = null): ControllerTrust {
+        check(player == null || account == null)
+        check(account == null || accountMatches(account)) { "ACCOUNT_MISMATCH" }
         require(addressPattern.matches(address) && fingerprint.matches(key))
         check(!hasRequest) { "CERTIFICATE_REQUEST_BUSY" }
         val existing = read()[address]
@@ -149,13 +166,19 @@ class ControllerApprovalStore internal constructor(
         val time = now()
         check(time > 0 && time <= Long.MAX_VALUE - DIRECT_LIFETIME)
         val unique = ByteArray(16).also(random::nextBytes)
-        val body = listOf(DirectApproval.VERSION, key, time.toString(), encoder.encodeToString(unique)).joinToString("|")
+        val type = when {
+            player != null -> PlayerWindow.VERSION
+            account != null -> AccountAuthority.VERSION
+            else -> DirectApproval.VERSION
+        }
+        val tagInput = encoder.encodeToString(unique) + (account?.let { "." + it.fingerprint } ?: "")
+        val body = listOf(type, key, time.toString(), tagInput).joinToString("|")
         val tag = localTag(address, body)
         check(tag.size == 32)
         val raw = body + "|" + encoder.encodeToString(tag)
         save(mapOf(address to raw))
         return ControllerTrust(key, InstallationRequest.fingerprint(raw.toByteArray()), true,
-            time + DIRECT_LIFETIME, direct = true)
+            time + DIRECT_LIFETIME, onPlayer = player != null, direct = true, accountOwner = account?.fingerprint)
     }
 
     internal fun pending(): PendingInstallation? {

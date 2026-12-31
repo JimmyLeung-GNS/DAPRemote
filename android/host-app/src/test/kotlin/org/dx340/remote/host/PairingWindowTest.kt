@@ -4,6 +4,45 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PairingWindowTest {
+    @Test fun aSavedPhoneMayLeaveAndReturnWhileOnlyTheWatchCanUseTheLiveCode() {
+        window.openPlayer(OwnerPin.Permit(OwnerPin.Use.PLAYER, time + 1000) { time })
+        val ticket = window.directTicket
+        assertTrue(window.allowsSetup(connected = true))
+        window.disconnected("phone", approvedPeer = true)
+        assertSame(ticket, window.directTicket)
+        assertTrue(window.request("watch", link))
+        val request = window.pending!!
+        assertTrue(window.keepOnJoin("phone"))
+        assertFalse(window.keepOnJoin("watch"))
+        assertFalse(window.request("second", Any()))
+        window.disconnected("phone", approvedPeer = true)
+        assertSame(request, window.pending)
+        assertFalse(approve(request, Any()))
+        assertTrue(approve(request))
+        assertEquals(listOf("watch"), saved)
+        assertFalse(window.allowsSetup(true))
+        assertFalse(approve(request))
+    }
+
+    @Test fun lostCandidateExpiresAndOtherSetupMethodsStillRequireAnIdlePlayer() {
+        window.openPlayer(OwnerPin.Permit(OwnerPin.Use.PLAYER, time + 1000) { time })
+        assertTrue(window.request("watch", link))
+        val stale = window.pending!!
+        window.disconnected("watch")
+        assertNull(window.directTicket)
+        assertFalse(approve(stale))
+        window.openPlayer(OwnerPin.Permit(OwnerPin.Use.PLAYER, time + 1000) { time })
+        time += 60000
+        assertFalse(window.allowsSetup(true))
+        assertFalse(window.keepOnJoin("phone"))
+        window.open()
+        assertFalse(window.allowsSetup(true))
+        assertTrue(window.allowsSetup(false))
+        window.openDirect(OwnerPin.Permit(OwnerPin.Use.DIRECT, time + 1000) { time })
+        assertFalse(window.allowsSetup(true))
+        assertFalse(window.keepOnJoin("phone"))
+    }
+
     private var time = 0L
     private val window = PairingWindow<String> { time }
     private val link = Any()

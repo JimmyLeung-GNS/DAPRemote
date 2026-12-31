@@ -476,20 +476,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Ready to reconnect'), findsNothing);
-      expect(find.text('Verify Remote once'), findsOneWidget);
-      expect(
-        find.textContaining('Open phone setup in Companion'),
-        findsOneWidget,
-      );
-      expect(find.text('Connect to DX340'), findsOneWidget);
+      expect(find.text('Connect your player'), findsOneWidget);
+      expect(find.textContaining('tap Add phone'), findsOneWidget);
+      expect(find.textContaining('need a certificate'), findsNothing);
+      expect(find.text('Connect'), findsOneWidget);
       expect(bridge.calls, isEmpty);
       await tester.tap(find.text('Setup').last);
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Open phone setup in Companion'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Verify Remote once'), findsOneWidget);
+      expect(find.textContaining('tap Add phone'), findsOneWidget);
+      expect(find.text('Connect your player'), findsOneWidget);
       for (final invalid in ['1234567', '0012345x', '001234567', 12345678]) {
         remote.accept(
           setupSnapshot('approval')
@@ -503,11 +498,14 @@ void main() {
       }
       remote.accept(
         setupSnapshot('approval')
+          ..['connectionSetup']['compareCode'] = true
           ..['connectionSetup']['verificationCode'] = '00123456',
       );
       await tester.pump();
       expect(find.text('0012 3456'), findsOneWidget);
-      expect(find.textContaining('Verify Remote once'), findsNothing);
+      expect(find.text('Compare the codes'), findsOneWidget);
+      expect(find.textContaining('tap Codes match'), findsOneWidget);
+      expect(find.textContaining('Enter these 8 digits'), findsNothing);
       remote.accept(
         setupSnapshot('failed')
           ..['connectionSetup']['verificationCode'] = '00123456',

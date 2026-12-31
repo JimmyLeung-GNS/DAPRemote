@@ -1,38 +1,34 @@
 # DAP Remote on Apple Watch
 
-Build 15 uses the DAP Remote name. On build 14 or earlier, look for DX340 Remote.
+Build 16 supports approval on the player. Look for **DAP Remote** on build 15 or later and **DX340 Remote** on older builds.
 
 You can keep wearing the Watch. The Mac installs a development build wirelessly. Once the app is installed, it talks to the DX340 over Bluetooth. The Watch and iPhone are separate controllers, and music stays in the selected app on the player.
 
 ## If you already approved this Watch
 
-**After the certificate update**, earlier approvals need a new [first connection](#first-connection). Update Companion and the Watch app together. Keep the system pairing. [Certify the Watch](offline-installation-certificates.md) using the Watch’s own ID, then enter its eight digits on the player. After approval the Watch can connect directly while offline. The iPhone has its own certificate and approval.
+If the song and controls appear, you’re ready. Use **Reconnect** after a deliberate disconnect. If the Watch shows **Add phone** instructions after an update, keep your Bluetooth pairing and follow [First connection](#first-connection) once. The current Companion can verify a Watch directly with your player PIN. An existing computer certificate also works.
 
 **Song pictures in build 14.** With the matching Companion, the Watch can show a small cover beside the song title. Open the Watch app and let the song information refresh. The Watch asks the player for a small image while awake. This works independently of the iPhone. A missing picture leaves room for the title and artist. It does not mean you need to pair again. The launcher stays a shortcut and the Watch has no playlist browser.
 
-Open **DAP Remote** on your Watch. Leave Bluetooth and Companion running on the DX340. With the shared-control Companion, leave your approved phone connected. The Watch joins it directly. Companion shows the number of connected remotes. Use **Reconnect** on the Watch after a deliberate **Disconnect**.
-
-For the Series 8 tested on 24 December, first approval is complete. A later **Connecting…** message means the app is opening a Bluetooth connection. You do not need **Set up a new phone** each time you raise your wrist.
+Keep Bluetooth and Companion running on the player. An already approved Watch and iPhone can control the same player at the same time. A short refresh when you raise your wrist checks the current song before the controls become available.
 
 ## First connection
 
-1. Open **DAP Remote** on the Watch and allow Bluetooth if prompted. Leave the Watch on this screen.
-2. For first approval only, disconnect all active remotes. On a phone use **Setup → Disconnect**. On a Watch use **Disconnect**. This keeps their approvals. Do not forget the device or revoke access.
-3. In **Companion** on the DX340, [trust the offline computer](offline-installation-certificates.md) if needed, then choose **Set up a new phone**. Companion uses the same button for a Watch. The pairing window lasts 60 seconds. On a player with no previous approvals, use **Set up first phone**.
-4. On the Watch, tap **Connect** and choose your DX340 if a list appears. Confirm only matching Bluetooth codes. If necessary, open the pairing notification on the player.
-5. [Sign the Watch request](offline-installation-certificates.md#2-certify-one-phone-or-watch) using the ID displayed on the Watch. Import its certificate on the DX340. Reopen setup and choose **Reconnect** on the Watch. Check **Phone request** in Companion. Enter the eight digits shown by Remote on the Watch and tap **Approve**. Use the Watch’s own code even if the iPhone is already approved. Wait for the current track, music app and level. If the window closes, reopen it and retry. The app-verification update requires this step once for older Watch approvals too.
+1. Keep the Watch awake and open **DAP Remote**. Allow Bluetooth if prompted. You can leave the iPhone connected. If Companion shows **Add phone**, follow that screen even if Watch 16 suggests disconnecting first.
+2. In **Companion** on the DX340, tap **Add phone**. This works for the Watch too. Enter the owner PIN privately on the player.
+3. Within one minute, tap **Connect** on the Watch. Choose the DX340 if a list appears. If Bluetooth shows its own pairing prompt, accept only matching numbers. An existing pairing can skip this prompt.
+4. Compare all **eight digits** shown by Remote and Companion, including any leading zeros. Tap **Codes match** on the DX340 only when all eight agree. If they differ or either screen is missing the code, cancel and stop.
+5. Wait for the current song and controls. Companion shows the number of connected remotes. Reconnect the iPhone only if you disconnected it.
 
-If the Watch says **Approve on DX340** but there is no request, check the top of Companion.
-
-| On the DX340 | Next step |
+| What you see | Next step |
 | --- | --- |
-| **Remote connected**, a remote count, or **Phone connected** before first setup | Disconnect active remotes. Wait for **Ready to connect**. Skip this step for an approved Watch. |
-| **Ready to connect** without a countdown | Cancel the old Watch attempt. With the Watch awake, start **Set up a new phone** on the DX340 and immediately tap **Connect** on the Watch. |
-| **Ready to pair** with a countdown | Select the player on the Watch if a list appears. Check for a system Bluetooth prompt on both devices. An existing bond can skip the code prompt. |
-| **Installation ID** | Sign this Watch request on the trusted computer, import the certificate on the player, reopen setup and reconnect. |
-| **Phone request** | Enter the eight digits from your Watch in Companion, then approve it. The Watch checks for approval automatically. |
+| An older Companion hides Add phone while connected | Update Companion, or temporarily disconnect active remotes through **Setup → Disconnect**. Leave Bluetooth paired. |
+| **Approve on player** on the Watch with no request on the player | Cancel the old Watch attempt. With the Watch awake, tap **Add phone** on the player and start again. |
+| **Owner PIN paused** | Wait for the countdown. Keep your existing PIN and approvals. |
+| **Installation ID** on the Watch | This is the [optional computer route](offline-installation-certificates.md#2-certify-one-phone-or-watch). To use the PIN instead, cancel setup and choose **Add phone** in the updated Companion. |
+| **Last known track** | The saved song can appear before the player confirms a live connection. Wait for the current track and playback controls. |
 
-Keep existing pairings and approvals. The [physical trial](test-results/2026-12-24-watch-pairing.md) distinguishes first approval from waking an already paired Watch.
+Keep existing system pairings. Do not share your PIN, installation ID or comparison digits in chat.
 
 ## Use the remote
 

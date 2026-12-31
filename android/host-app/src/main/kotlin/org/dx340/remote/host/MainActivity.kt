@@ -16,11 +16,33 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.view.WindowManager
 import android.widget.*
 import org.dx340.remote.sources.MusicFolder
 
 class MainActivity : Activity() {
+    private var guardingPlayerCode = false
+
+    private fun protectPlayerCode(active: Boolean) {
+        val secure = WindowManager.LayoutParams.FLAG_SECURE
+        if (active && window.attributes.flags and secure == 0) {
+            window.addFlags(secure)
+            guardingPlayerCode = true
+        } else if (!active && guardingPlayerCode) {
+            window.clearFlags(secure)
+            guardingPlayerCode = false
+        }
+    }
+
     private lateinit var content: LinearLayout
+    private val ink by lazy { CompanionInk(this) }
+    private lateinit var artwork: CompanionLink
+    private lateinit var more: Button
+    private lateinit var options: LinearLayout
+    private lateinit var backgroundOption: Button
+    private var showOptions = false
+    private lateinit var review: PlayerReview
+    private lateinit var setupScroll: ScrollView
     private lateinit var title: TextView
     private lateinit var connection: TextView
     private lateinit var remoteAction: Button
@@ -81,6 +103,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (!CompanionReport.removeLegacySnapshot(filesDir))
             Toast.makeText(this, "Couldn’t remove the previous private diagnostic. Reopen Companion to retry.", Toast.LENGTH_LONG).show()
+        showOptions = savedInstanceState?.getBoolean("showOptions") ?: false
         showSetup = savedInstanceState?.getBoolean("showSetup") ?: false
         showBrowsing = savedInstanceState?.getBoolean("showBrowsing") ?: false
         showAdvanced = savedInstanceState?.getBoolean("showAdvanced") ?: false
@@ -88,13 +111,36 @@ class MainActivity : Activity() {
         permissionAction = savedInstanceState?.getString("permissionAction")
         enableAction = savedInstanceState?.getString("enableAction")
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(24)) }
-        setContentView(ScrollView(this).apply { addView(content); setOnApplyWindowInsetsListener { view, insets -> val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()); view.setPadding(bars.left, bars.top, bars.right, bars.bottom); insets } })
-        label(PlayerSetup.heading(android.os.Build.MODEL), 16f)
+        review = PlayerReview(this, { visible && !isFinishing }, ::refresh)
+        setupScroll = ScrollView(this).apply {
+            setBackgroundColor(ink.canvas)
+            addView(FrameLayout(this@MainActivity).apply {
+                addView(content, FrameLayout.LayoutParams(-1, -2))
+                addView(review, FrameLayout.LayoutParams(-1, -2))
+            })
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+        }
+        setContentView(setupScroll)
+        label(PlayerSetup.heading(android.os.Build.MODEL), 16f).apply {
+            setTextColor(ink.secondary)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setPadding(0, 0, 0, dp(16))
+        }
+        artwork = CompanionLink(this)
+        content.addView(artwork, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(20) })
         title = label("", 28f, true).apply {
-            setPadding(0, dp(8), 0, dp(4))
+            setPadding(0, 0, 0, dp(8))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        connection = label("").apply { setPadding(0, 0, 0, dp(8)) }
+        connection = label("").apply {
+            setTextColor(ink.secondary)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(0, 0, 0, dp(12))
+        }
         runInBackground = button("Keep running in background", primary = true) {
             if (canLeaveRunning) leaveRunning()
         }
@@ -104,16 +150,22 @@ class MainActivity : Activity() {
         addPhone = button("") {
             if (canLeaveRunning && addPhone.isShown) start("PAIR")
         }
+        more = button("More options") { setOptionsVisible(!showOptions) }.apply { useRemoteStyle(quiet = true) }
+        content.addView(owner.alternatives, LinearLayout.LayoutParams(-1, -2))
         certificates = CertificatePanel(this, approvals, savedInstanceState, ::refresh, owner::protectAuthority)
         content.addView(certificates.view, LinearLayout.LayoutParams(-1, -2))
-        button("Phone volume") { startActivity(Intent(this, VolumeCheckActivity::class.java)) }
         controllers = ControllerManagementPanel(this, ::refresh, approvals)
         content.addView(controllers, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
 
+        options = group()
+        button("Phone volume", options) { startActivity(Intent(this, VolumeCheckActivity::class.java)) }
         section("Access and startup")
-        setupSummary = label("")
-        setupToggle = button("Review permissions and access") { showSetup = !showSetup; refresh() }
-        setupActions = group()
+        setupSummary = label("", parent = options)
+        setupToggle = button("Review permissions and access", options) { showSetup = !showSetup; refresh() }
+        setupActions = group(options)
+        backgroundOption = button("Keep running in background", options) {
+            if (canLeaveRunning) leaveRunning()
+        }
         button("Allow Bluetooth and notifications", setupActions) { requestPermissions(permissions, 340) }
         button("Open Bluetooth settings", setupActions) { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
         button("Open playback access settings", setupActions) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
@@ -126,9 +178,9 @@ class MainActivity : Activity() {
         })
 
         section("Music browsing")
-        browsingSummary = label("")
-        browsingToggle = button("Review browsing and local checks") { showBrowsing = !showBrowsing; refresh() }
-        browsingActions = group()
+        browsingSummary = label("", parent = options)
+        browsingToggle = button("Review browsing and local checks", options) { showBrowsing = !showBrowsing; refresh() }
+        browsingActions = group(options)
         musicAccess = button("Choose Music folder", browsingActions) {
             if (MusicFolder.shared(this)) {
                 MusicFolder.disconnect(this)
@@ -185,19 +237,19 @@ class MainActivity : Activity() {
 
         section("Advanced")
         lateinit var advanced: LinearLayout
-        val advancedToggle = button("Show advanced controls") {
+        val advancedToggle = button("Show advanced controls", options) {
             showAdvanced = !showAdvanced
             advanced.visibility = if (showAdvanced) View.VISIBLE else View.GONE
             (it as Button).text = if (showAdvanced) "Hide advanced controls" else "Show advanced controls"
             refresh()
         }
-        advanced = group()
+        advanced = group(options)
         stopControl = button("Stop Bluetooth remote", advanced) {
             HostControlStore(this).setEnabled(false)
             stopService(Intent(this, HostService::class.java))
             stopControl.isEnabled = false
             content.postDelayed(checkService, 500)
-            (content.parent as? ScrollView)?.smoothScrollTo(0, 0)
+            setupScroll.smoothScrollTo(0, 0)
         }
         button("Probe source capabilities", advanced) { start("PROBE") }
         button("Show / hide technical diagnostics", advanced) { showDiagnostics = !showDiagnostics; refresh() }
@@ -225,7 +277,13 @@ class MainActivity : Activity() {
         if (intent.getBooleanExtra("developmentProbe", false) && applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) start("PROBE")
     }
     private fun label(text: String, size: Float = 16f, heading: Boolean = false, parent: LinearLayout = content): TextView = TextView(this).apply {
-        this.text = text; textSize = size; useCompanionPrimaryText(); if (heading) setAccessibilityHeading(true)
+        this.text = text
+        textSize = size
+        setTextColor(ink.text)
+        if (heading) {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            isAccessibilityHeading = true
+        }
     }.also { parent.addView(it) }
     // Some player firmware force-stops the app on a Recents swipe. Finish
     // only this window and omit our own finished launcher task from Recents.
@@ -247,20 +305,29 @@ class MainActivity : Activity() {
         super.onUserLeaveHint()
         if (VisibleControl.finishOnLeave(
                 ready = canLeaveRunning && !isFinishing && isTaskRoot,
-                reviewing = showSetup || showBrowsing || showAdvanced || controllers.reviewingAccess || owner.busy,
+                reviewing = showOptions || owner.busy || certificates.busy || (controllers.isShown && controllers.reviewingAccess),
                 awaitingResult = permissionAction != null || enableAction != null || certificates.busy,
                 multiWindow = isInMultiWindowMode,
             )) leaveRunning()
     }
 
+    private fun setOptionsVisible(expand: Boolean) {
+        showOptions = expand
+        refresh()
+        if (!expand) setupScroll.scrollTo(0, 0)
+    }
+
     private fun handleBackWhenReady(ready: Boolean) {
         canLeaveRunning = ready && visible && !isFinishing && isTaskRoot
-        if (!canLeaveRunning) {
+        if (!canLeaveRunning && !(visible && showOptions && more.isShown)) {
             unregisterBack?.invoke()
             unregisterBack = null
         } else if (android.os.Build.VERSION.SDK_INT >= 33 && unregisterBack == null) {
             val dispatcher = onBackInvokedDispatcher
-            val callback = android.window.OnBackInvokedCallback { if (canLeaveRunning) leaveRunning() }
+            val callback = android.window.OnBackInvokedCallback {
+                if (showOptions && more.isShown) setOptionsVisible(false)
+                else if (canLeaveRunning) leaveRunning()
+            }
             dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
             unregisterBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
         }
@@ -273,22 +340,24 @@ class MainActivity : Activity() {
     @SuppressLint("GestureBackNavigation")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (canLeaveRunning) leaveRunning()
+        if (showOptions && more.isShown) setOptionsVisible(false)
+        else if (canLeaveRunning) leaveRunning()
         else super.onBackPressed()
     }
 
-    private fun section(text: String) = label(text, 22f, true).apply {
+    private fun section(text: String) = label(text, 20f, true, options).apply {
         layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(24); bottomMargin = dp(8) }
     }
-    private fun group() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { content.addView(it) }
+    private fun group(parent: LinearLayout = content) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }.also { parent.addView(it, LinearLayout.LayoutParams(-1, -2)) }
     private fun button(label: String, parent: LinearLayout = content, primary: Boolean = false,
                        action: (View) -> Unit): Button {
         val button = if (primary) {
             Button(this, null, 0, android.R.style.Widget_Material_Button_Colored)
         } else Button(this)
         button.text = label
-        button.isAllCaps = false
-        button.minHeight = dp(48)
+        button.useRemoteStyle(primary)
         button.setOnClickListener(action)
         parent.addView(button)
         return button
@@ -367,6 +436,22 @@ class MainActivity : Activity() {
         val playbackAccess = getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(this, SessionListener::class.java))
         val notifications = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         val remaining = service?.pairingRemainingMs ?: 0L
+        content.removeCallbacks(pairingExpiry)
+        if (visible && remaining > 0) content.postDelayed(pairingExpiry, minOf(1000L, remaining + 25))
+        if (service?.playerSetup == true) {
+            showOptions = false
+            protectPlayerCode(true)
+            handleBackWhenReady(false)
+            primaryRequest = null
+            owner.render(service, showAdvanced, ready = false, window = true)
+            if (content.visibility != View.GONE) setupScroll.scrollTo(0, 0)
+            content.visibility = View.GONE
+            if (visible) review.render(service) else review.clear()
+            return
+        }
+        if (review.visibility == View.VISIBLE) review.clear()
+        content.visibility = View.VISIBLE
+        protectPlayerCode(false)
         val radio = PhoneControlScreen.resolve(bluetoothAccess, bluetoothOn,
             approved = approvals.hasApproved(), running = service != null,
             restoring = starting || service?.recovering == true, failed = service?.transportNeedsRestart == true,
@@ -375,8 +460,9 @@ class MainActivity : Activity() {
             retrying = service?.recovering == true,
             unsupported = service?.advertisingUnsupported == true ||
                 !packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE))
-        val ready = radio.request == "PAIR" && bluetoothAccess && bluetoothOn && service?.advertising == true &&
-            !service.transportNeedsRestart && service.activeControllers.isEmpty() && !service.joining && remaining == 0L
+        val linked = service?.activeControllers?.isNotEmpty() == true
+        val ready = radio.canOfferPin(linked) && bluetoothAccess && bluetoothOn &&
+            service?.canInvite == true && !service.recovering && !service.transportNeedsRestart
         val screen = when {
             service?.approvalTests?.active != null -> PhoneControlScreen("Phone approval test",
                 "Keep both apps open. Your saved phone and music will stay in place.")
@@ -385,8 +471,8 @@ class MainActivity : Activity() {
                 hint = "Connect with Remote on Android and tap Verify this app. Check matching Bluetooth codes on both screens.")
             service?.directSetup == true -> radio.copy(title = "Android app verified",
                 hint = "Enter the new phone’s 8 digits below. Setup closes in ${(remaining + 999) / 1000}s.")
-            !owner.configured && !approvals.hasAuthority -> PhoneControlScreen("Choose how to add a phone",
-                "Set a PIN for direct approval, or import your trusted computer’s certificate.")
+            !owner.configured && !approvals.hasAuthority -> PhoneControlScreen("Set up phone control",
+                "Set a PIN on this player to add your iPhone or Android phone.")
             owner.configured && radio.request == "PAIR" && (!bluetoothAccess || !bluetoothOn || service == null || service.transportNeedsRestart) ->
                 radio.copy(action = if (bluetoothOn && bluetoothAccess) "Enable phone control" else radio.action, request = "START")
             !owner.configured && !approvals.ready() -> PhoneControlScreen("Check certificate dates", "Check the player’s date and time. If the computer certificate has expired, replace it below.")
@@ -398,10 +484,13 @@ class MainActivity : Activity() {
                 radio.copy(title = "Certificate accepted", hint = "Reopen setup and connect from the certified Remote. Enter its 8 digits here to allow control.",
                     action = "Reopen phone setup")
             owner.configured && ready -> radio.copy(
-                hint = if (approvals.ready()) "Use your owner PIN or a trusted computer. Both methods need the new phone’s 8 digits."
-                    else "Enter the owner PIN here, then verify Remote on the new Android phone.",
-                action = if (approvals.ready()) "Use computer certificate" else null,
-                request = if (approvals.ready()) "PAIR" else null)
+                hint = if (owner.waitingForPin) "You can still use an approved remote."
+                    else if (linked) "Add a phone or Watch while your other remotes stay connected."
+                    else "Open DAP Remote on a saved device, or add a phone or Watch.",
+                action = null, request = null)
+            service != null && service.activeControllers.isNotEmpty() && radio.canLeaveRunning && radio.request == null &&
+                !service.recovering && !service.transportNeedsRestart -> radio.copy(
+                hint = "Your phone can control this player with the screen off.")
             else -> radio
         }
         // A countdown should not cause a live-region announcement every second.
@@ -409,11 +498,27 @@ class MainActivity : Activity() {
         if (title.text != screen.title) title.text = screen.title
         connection.text = if (startError && service == null) "Android could not start phone control. Check permissions and try again." else screen.hint
         val enabled = HostControlStore(this).enabled
-        handleBackWhenReady(screen.canLeaveRunning && enabled && !starting)
+        val pairing = remaining > 0L || service?.pending != null
+        val testing = service?.approvalTests?.active != null
+        if (pairing || testing) showOptions = false
+        owner.render(service, showAdvanced && showOptions, ready, remaining > 0L, showOptions)
+        val needsFile = approvals.hasRequest || certificates.busy ||
+            !owner.configured && approvals.hasAuthority && !approvals.ready()
+        val config = resources.configuration
+        val canClose = screen.canLeaveRunning && enabled && !starting
+        val page = SetupPresentation.resolve(showOptions, linked, canClose && bluetoothOn, pairing,
+            testing, owner.busy || certificates.busy, needsFile, config.screenHeightDp >= 540 && config.fontScale <= 1.56f)
+        artwork.visibility = if (page.illustration) View.VISIBLE else View.GONE
+        artwork.show(linked, starting || service?.joining == true)
+        options.visibility = if (page.settings) View.VISIBLE else View.GONE
+        owner.alternatives.visibility = options.visibility
+        more.visibility = if (page.toggle) View.VISIBLE else View.GONE
+        more.text = if (showOptions) "Hide options" else "More options"
+        handleBackWhenReady(canClose)
         val actions = screen.actions(canLeaveRunning, bluetoothOn)
-        owner.render(service, showAdvanced, ready, remaining > 0L)
         primaryRequest = actions.request.takeUnless { owner.busy }
-        runInBackground.visibility = if (actions.close) View.VISIBLE else View.GONE
+        runInBackground.visibility = if (page.close && linked && !ready && actions.close) View.VISIBLE else View.GONE
+        backgroundOption.visibility = if (page.close && (!linked || ready) && actions.close) View.VISIBLE else View.GONE
         remoteAction.visibility = if (primaryRequest != null) View.VISIBLE else View.GONE
         remoteAction.text = screen.action
         addPhone.visibility = if (actions.addPhone && !owner.busy) View.VISIBLE else View.GONE
@@ -425,12 +530,11 @@ class MainActivity : Activity() {
         setupActions.visibility = if (showSetup) View.VISIBLE else View.GONE
         setupToggle.text = if (showSetup) "Hide options" else "Manage permissions and startup"
         renderBrowsing()
-        certificates.render(showAdvanced, service != null || starting, remaining > 0L)
-        certificates.view.visibility = if (owner.busy || service?.directSetup == true) View.GONE else View.VISIBLE
-        controllers.visibility = if (service?.approvalTests?.active != null) View.GONE else View.VISIBLE
+        certificates.render(showAdvanced && page.settings, service != null || starting, remaining > 0L)
+        certificates.view.visibility = if (page.certificates && !owner.busy && service?.directSetup != true)
+            View.VISIBLE else View.GONE
+        controllers.visibility = if (page.controllers) View.VISIBLE else View.GONE
         controllers.render(service)
-        content.removeCallbacks(pairingExpiry)
-        if (remaining > 0) content.postDelayed(pairingExpiry, minOf(1000L, remaining + 25))
         technical.visibility = if (showDiagnostics) View.VISIBLE else View.GONE
         technical.text = if (showDiagnostics) service?.diagnostic() ?: "Remote stopped." else ""
     }
@@ -484,6 +588,7 @@ class MainActivity : Activity() {
         matchCompanionStatusBar()
         checkApps()
         visible = true
+        owner.resume()
         startError = false
         val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(radioChanges, filter, Context.RECEIVER_EXPORTED)
@@ -494,6 +599,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         visible = false
         owner.pause()
+        review.clear()
         handleBackWhenReady(false)
         unregisterReceiver(radioChanges)
         HostService.instance?.observer = null
@@ -504,6 +610,7 @@ class MainActivity : Activity() {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         certificates.save(outState)
+        outState.putBoolean("showOptions", showOptions)
         outState.putBoolean("showSetup", showSetup); outState.putBoolean("showBrowsing", showBrowsing); outState.putBoolean("showAdvanced", showAdvanced); outState.putBoolean("showDiagnostics", showDiagnostics)
         outState.putString("permissionAction", permissionAction)
         outState.putString("enableAction", enableAction)

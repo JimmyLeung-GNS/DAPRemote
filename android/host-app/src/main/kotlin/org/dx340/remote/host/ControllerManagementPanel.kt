@@ -18,7 +18,7 @@ import android.widget.Toast
 import org.dx340.remote.protocol.PeerAdmission
 
 internal data class ApprovedControllerState(val address: String, val label: String, val connection: String,
-    val verified: Boolean = true, val expiry: String? = null, val direct: Boolean = false)
+    val verified: Boolean = true, val expiry: String? = null, val direct: Boolean = false, val onPlayer: Boolean = false, val account: Boolean = false)
 internal data class PendingControllerState(val address: String, val label: String, val bonded: Boolean,
     val request: PairingWindow.Request<BluetoothDevice>? = null)
 internal data class ControllerAccessState(val approved: List<ApprovedControllerState>, val pending: PendingControllerState?, val windowOpen: Boolean, val hostEpoch: String?)
@@ -44,8 +44,8 @@ class ControllerManagementPanel(context: Context, private val changed: () -> Uni
                     event.flags and MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED == 0
         }.apply {
             filterTouchesWhenObscured = true
-            this.text = text; isAllCaps = false; isEnabled = enabled
-            minHeight = (48 * resources.displayMetrics.density).toInt()
+            this.text = text; isEnabled = enabled
+            useRemoteStyle()
             setOnClickListener { run(); changed() }
         })
     }
@@ -78,7 +78,7 @@ class ControllerManagementPanel(context: Context, private val changed: () -> Uni
                 else -> "Pair again to reconnect"
             }
             val expiry = trust.expiresAt?.let { java.text.DateFormat.getDateInstance().format(java.util.Date(it)) }
-            ApprovedControllerState(address, display, connection, verified, expiry, trust.direct)
+            ApprovedControllerState(address, display, connection, verified, expiry, trust.direct, trust.onPlayer, trust.accountOwner != null)
         }
         renderSnapshot(ControllerAccessState(approved,
             pending?.let { PendingControllerState(it.address, label(it.address, it), pendingBonded, request) },
@@ -171,7 +171,12 @@ class ControllerManagementPanel(context: Context, private val changed: () -> Uni
             caption("Revoking access disconnects that controller. Music keeps playing.")
             state.approved.forEach { controller ->
                 caption("${controller.label}\n${controller.connection}")
-                controller.expiry?.let { caption(if (controller.direct) "Direct approval until $it" else "Certificate valid until $it") }
+                controller.expiry?.let { caption(when {
+                    controller.onPlayer -> "Verified on this player until $it"
+                    controller.account -> "Account approval until $it"
+                    controller.direct -> "Direct approval until $it"
+                    else -> "Certificate valid until $it"
+                }) }
                 action("Revoke access for ${controller.label}") {
                     android.app.AlertDialog.Builder(context)
                         .setTitle("Remove this controller?")

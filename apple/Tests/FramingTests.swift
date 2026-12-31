@@ -5,10 +5,54 @@ import CryptoKit
 @testable import DXProtocol
 
 final class FramingTests: XCTestCase {
+    func testAccountApprovalRequiresExplicitLiveWindowAndOneMatchingReply() throws {
+        let nonce = Data(repeating: 1, count: 32).base64EncodedString()
+        let key = Data(repeating: 2, count: 91).base64EncodedString()
+        var data: [String: Any] = ["appCert":"DIC1","needsCertificate":false,"challenge":nonce,"accountApproval":"DAC1"]
+        var session = AccountHandshake()
+        let proof = "DAC1|issued|expires|key|grant|proof"
+        XCTAssertNil(try session.greeting([:], at: 10)["accountApproval"])
+        XCTAssertThrowsError(try session.receive(data, key: key, at: 10))
+        session.start(at: 11)
+        XCTAssertEqual(try session.greeting([:], at: 11)["accountApproval"], "DAC1")
+        XCTAssertThrowsError(try session.greeting([:], at: 12))
+        data["directApproval"] = "DPA1"
+        XCTAssertThrowsError(try session.receive(data, key: key, at: 12))
+        data.removeValue(forKey: "directApproval")
+        data["needsCertificate"] = true
+        XCTAssertThrowsError(try session.receive(data, key: key, at: 12))
+        data["needsCertificate"] = false
+        try session.receive(data, key: key, at: 12)
+        XCTAssertEqual(session.binding, nonce + "|" + key)
+        XCTAssertFalse(session.consume(nonce, proof: proof, at: 14))
+        XCTAssertTrue(session.consume(nonce + "|" + key, proof: proof, at: 14))
+        XCTAssertFalse(session.consume(nonce + "|" + key, proof: proof, at: 15))
+        XCTAssertNil(session.binding)
+        session.start(at: 100)
+        _ = try session.greeting([:], at: 101)
+        XCTAssertThrowsError(try session.receive(data, key: key, at: 120100))
+    }
+
     private func appFixture() throws -> [String: String] {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let url = root.appendingPathComponent("protocol/fixtures/app-authentication.json")
         return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+    }
+
+    func testAppAuthenticationDisplayModeRequiresANonCertificateGreeting() throws {
+        var greeting: [String: Any] = ["appCert": "DIC1", "needsCertificate": false]
+        XCTAssertFalse(try AppRequestSigner.comparesCode(greeting))
+        for wrong in [1, "true", NSNull()] as [Any] {
+            greeting["compareCode"] = wrong
+            XCTAssertThrowsError(try AppRequestSigner.comparesCode(greeting))
+        }
+        greeting["compareCode"] = true
+        XCTAssertTrue(try AppRequestSigner.comparesCode(greeting))
+        greeting["needsCertificate"] = true
+        XCTAssertThrowsError(try AppRequestSigner.comparesCode(greeting))
+        greeting["needsCertificate"] = false
+        greeting["directApproval"] = "DPA1"
+        XCTAssertThrowsError(try AppRequestSigner.comparesCode(greeting))
     }
 
     func testAppAuthenticationOfflineCertificateProofAndInstallationID() throws {

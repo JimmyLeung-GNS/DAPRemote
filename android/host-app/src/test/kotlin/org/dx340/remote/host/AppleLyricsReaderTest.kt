@@ -32,6 +32,16 @@ class AppleLyricsReaderTest {
         }
     }
 
+    @Test fun alreadyVisibleLyricsWithHiddenControlsAreReadOnlyAndStayOpen() {
+        reader { View(7, visible.copy(lyrics = null), display) }.start()
+        drain()
+        assertEquals(listOf(display to null), results)
+        assertEquals(2, first)
+        assertTrue(presses.isEmpty())
+        assertEquals(0, launch)
+        assertEquals(0, dismiss)
+    }
+
     @Test fun eachActionOnceAndOnlyTwoMatchingFramesCanReturn() {
         reader {
             when (it) {

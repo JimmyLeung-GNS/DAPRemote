@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Only the explicit LRCLIB search in Lyrics uses a network connection. -->
+    <!-- Network requests are limited to explicit lyric searches and optional account setup. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="DAP Remote"
@@ -8,6 +8,21 @@
         android:usesCleartextTraffic="false"
         android:dataExtractionRules="@xml/no_backups"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
+        <activity
+            android:name=".AccountCallbackActivity"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:enabled="${dapAccountLogin}"
+            android:exported="${dapAccountLogin}">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="org.dx340.remote.account" android:host="signin" android:path="/complete"/>
+            </intent-filter>
+        </activity>
         <activity
             android:name=".MainActivity"
             android:exported="true"

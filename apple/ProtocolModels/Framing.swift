@@ -684,6 +684,13 @@ public enum ReplyBudget {
 struct AppRequestSigner {
     static let version = "DAS1"
     static let certificateVersion = "DIC1"
+    static func comparesCode(_ data: [String: Any]) throws -> Bool {
+        guard let flag = data["compareCode"] else { return false }
+        guard let value = flag as? NSNumber, isBoolean(value),
+              data["directApproval"] == nil,
+              try !certificateRequired(data) else { throw WireError.incompatible }
+        return value.boolValue
+    }
     static func certificateRequired(_ data: [String: Any]) throws -> Bool {
         guard data["appCert"] as? String == certificateVersion,
               let needed = data["needsCertificate"] as? NSNumber,
@@ -1037,4 +1044,50 @@ public final class RequestJournal {
     private static let errors: Set<String> = ["AUTHORIZATION_DENIED", "LOCAL_APPROVAL_REQUIRED", "CONTROLLER_BUSY", "STALE_HOST", "STALE_CONTROL", "STALE_REQUEST_SERIES", "REQUEST_EXPIRED", "REQUEST_ID_REUSED", "SESSION_LIMIT", "VOLUME_CONFIRMATION_REQUIRED", "VOLUME_NOT_OBSERVED", "INVALID_VOLUME_STEP", "CONTROL_REQUEST_USED", "STALE_SOURCE", "SOURCE_UNAVAILABLE", "SOURCE_NOT_READY", "SOURCE_BUSY", "UNSUPPORTED", "UNSUPPORTED_CAPABILITY", "MISSING_SOURCE", "SOURCE_TIMEOUT", "OTHER_SOURCE_PLAYING", "STALE_LIBRARY", "EXPIRED_ITEM", "STALE_QUEUE", "STALE_ARTWORK", "INVALID_REQUEST", "BAD_REQUEST", "MALFORMED_REQUEST", "PROTOCOL_MISMATCH", "STALE_VOLUME", "VOLUME_AT_BOUNDARY", "VOLUME_PROFILE_CHANGED", "VOLUME_VERIFICATION_REQUIRED", "VOLUME_SOURCE_NOT_READY", "UI_PERMISSION_REQUIRED", "UI_SCREEN_UNLOCK_REQUIRED", "UI_FOREGROUND_REQUIRED", "UI_SETUP_REQUIRED", "UI_UNEXPECTED_SCREEN", "UI_STORAGE_CONTEXT_REQUIRED", "UI_VERSION_UNVERIFIED", "UI_ACTIVE_PAGE_UNVERIFIED", "UI_TREE_CHANGED", "UI_ACTION_TIMEOUT", "UI_ACTION_INTERRUPTED", "UI_MODE_DISABLED", "UI_BUSY", "APPLE_SESSION_STARTED", "APPLE_SELECTION_UNCONFIRMED", "UI_PLAYER_COVERED", "APPLE_REGION_NOTICE", "OUTPUT_CHANGED", "MANGO_PLAYBACK_STOPPED", "MANGO_PLAYBACK_UNCONFIRMED", "LYRICS_UNAVAILABLE", "MUSIC_FOLDER_UNAVAILABLE", "RESPONSE_TOO_LARGE"]
     private static let phases: Set<String> = ["idle", "preparing", "searching", "choosing", "connecting", "retrying", "waiting", "approval", "busy", "switching", "moved", "connected", "permission", "bluetoothOff", "unsupported", "failed"]
     private static let endings: Set<String> = ["timeout", "send_failed", "connection_lost", "session_reset"]
+}
+
+/// One user-initiated account setup. Never restored or reused for automatic BLE
+/// reconnects. The app's hardware-backed key signs the normal DAS1 packet.
+struct AccountHandshake {
+    static let version = "DAC1"
+    private(set) var binding: String?
+    private var deadline: Int64?
+    private var offered = false
+    var pending: Bool { deadline != nil }
+
+    mutating func start(at now: Int64) {
+        self = AccountHandshake()
+        deadline = now + 120_000
+    }
+
+    mutating func greeting(_ base: [String: String], at now: Int64) throws -> [String: String] {
+        guard let deadline else { return base }
+        guard now < deadline, !offered else { throw WireError.incompatible }
+        offered = true
+        var fields = base
+        fields["accountApproval"] = Self.version
+        return fields
+    }
+
+    mutating func receive(_ data: [String: Any], key: String, at now: Int64) throws {
+        guard let deadline else {
+            guard data["accountApproval"] == nil else { throw WireError.incompatible }
+            return
+        }
+        guard now < deadline, offered, binding == nil,
+              data["accountApproval"] as? String == Self.version, data["directApproval"] == nil,
+              try !AppRequestSigner.certificateRequired(data),
+              let nonce = data["challenge"] as? String,
+              Data(base64Encoded: nonce)?.count == 32,
+              Data(base64Encoded: key)?.count == 91 else { throw WireError.incompatible }
+        binding = nonce + "|" + key
+    }
+
+    mutating func consume(_ expected: String, proof: String, at now: Int64) -> Bool {
+        guard let deadline, now < deadline, binding == expected,
+              proof.hasPrefix(Self.version + "|"), proof.utf8.count <= 340,
+              proof.split(separator: "|").count == 6 else { return false }
+        self = AccountHandshake()
+        return true
+    }
 }

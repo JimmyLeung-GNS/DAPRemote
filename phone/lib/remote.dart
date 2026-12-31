@@ -4,6 +4,8 @@ import 'dart:math' show min;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'account_backup.dart';
+import 'account_recovery.dart';
 import 'playback_progress.dart';
 import 'cover_store.dart';
 import 'lyrics.dart';
@@ -50,16 +52,110 @@ class NativeBridge implements RemoteBridge {
 
 /// Presentation state only. Native code owns BLE, request IDs, epochs and recovery.
 class Remote extends ChangeNotifier {
-  Remote(this.bridge, {PlaybackProgress? progress, LyricStore? savedLyrics})
-    : progress = progress ?? PlaybackProgress(),
-      savedLyrics =
-          savedLyrics ??
-          (bridge is NativeBridge
-              ? LyricStore(
-                  () async => await bridge.call('lyricDirectory') as String?,
-                )
-              : null);
+  Remote(
+    this.bridge, {
+    PlaybackProgress? progress,
+    LyricStore? savedLyrics,
+    this.recoveryConfig = const RecoveryConfig(),
+    this.recoveryTransport,
+  }) : progress = progress ?? PlaybackProgress(),
+       savedLyrics =
+           savedLyrics ??
+           (bridge is NativeBridge
+               ? LyricStore(
+                   () async => await bridge.call('lyricDirectory') as String?,
+                 )
+               : null);
   final RemoteBridge bridge;
+  final RecoveryConfig recoveryConfig;
+  final RecoveryTransport? recoveryTransport;
+
+  RecoveryClient recoveryClient() {
+    final call = bridge.call;
+    final transport = recoveryTransport;
+    return transport == null
+        ? RecoveryClient(recoveryConfig, call)
+        : RecoveryClient(recoveryConfig, call, send: transport);
+  }
+
+  OwnerSession? _account;
+  Timer? _accountDeadline;
+  String? _accountBinding;
+  bool _signing = false;
+
+  void _endAccount() {
+    _accountDeadline?.cancel();
+    _accountDeadline = null;
+    _accountBinding = null;
+    _account?.close();
+    _account = null;
+    _signing = false;
+  }
+
+  // One signature for the fresh challenge of this explicit connection only.
+  // Keep the binding out of diagnostics, cached metadata and restoration state.
+  void _accountEvent() {
+    final value = connectionSetup.remove('accountBinding');
+    if (_account == null) return;
+    if (authorized ||
+        controlRequestAvailable ||
+        const {
+          'permission',
+          'failed',
+          'moved',
+          'certificate',
+          'bluetoothOff',
+          'unsupported',
+        }.contains(connectionSetup['phase'])) {
+      _endAccount();
+      return;
+    }
+    _accountBinding = connectionSetup['phase'] == 'approval' && value is String
+        ? value
+        : null;
+    unawaited(_authorizeAccount());
+  }
+
+  Future<void> _authorizeAccount() async {
+    final owner = _account;
+    final binding = _accountBinding;
+    if (_disposed ||
+        !_foreground ||
+        _signing ||
+        owner == null ||
+        binding == null) {
+      return;
+    }
+    _signing = true;
+    try {
+      final proof = await owner.proof(binding);
+      if (_disposed || owner != _account) return;
+      if (!_foreground || _accountBinding != binding) {
+        _signing = false;
+        return;
+      }
+      final confirmed = await bridge.call('authorizeAccount', {
+        'binding': binding,
+        'proof': proof,
+      });
+      if (_disposed || owner != _account) return;
+      if (confirmed != true) throw RecoveryIssue.wrongSession;
+      _endAccount();
+    } catch (_) {
+      if (!_disposed && owner == _account) await _accountFailure();
+    }
+  }
+
+  Future<void> _accountFailure() async {
+    _endAccount();
+    await cancelConnection();
+    if (!_disposed && !authorized) {
+      error =
+          'Setup ended. In Companion, choose More options → Add a signed-in phone and try again.';
+      notifyListeners();
+    }
+  }
+
   final LyricStore? savedLyrics;
   late final lyricLookup = LyricLookup(
     privacyDirectory: bridge is NativeBridge
@@ -4848,6 +4944,7 @@ class Remote extends ChangeNotifier {
           !_cancelling &&
           data['controlRequestAvailable'] == true;
       connectionSetup = object(data['connectionSetup']);
+      _accountEvent();
       // Progress belongs to the same attempt. Retire a held Cancel, tab
       // or Disconnect across an authorization or player change.
       if (wasAuthorized != authorized || previousPlayer != _coverScope) {
@@ -5103,6 +5200,7 @@ class Remote extends ChangeNotifier {
   }
 
   void _retireConnection() {
+    _endAccount();
     connectionSetup = {...connectionSetup}
       ..remove('testCode')
       ..remove('testStep')
@@ -5260,6 +5358,7 @@ class Remote extends ChangeNotifier {
       _retirePlaybackGestures();
     }
     _foreground = value;
+    if (value && _accountBinding != null) unawaited(_authorizeAccount());
     if (!value) _clearTimerReading();
     if (value && _filePicker != null) {
       if (_lyricTrack != lyricViewKey) dismissLyrics(notify: false);
@@ -5376,7 +5475,17 @@ class Remote extends ChangeNotifier {
     await invoke('cancelNearby', {'ticket': ticket});
   }
 
-  Future<void> connectPlayer({required bool apple, bool choose = false}) async {
+  Future<void> connectPlayer({
+    required bool apple,
+    bool choose = false,
+    bool addPhone = false,
+    OwnerSession? account,
+  }) async {
+    if (account != null &&
+        (choose || _account != null || !recoveryConfig.supportsFiles)) {
+      account.close();
+      return;
+    }
     if (authorized && choose) {
       await searchNearby(connectionGesture);
       return;
@@ -5388,8 +5497,10 @@ class Remote extends ChangeNotifier {
         controlRequestAvailable ||
         busy ||
         authorized) {
+      account?.close();
       return;
     }
+    _endAccount();
     _interruptedSection = null;
     _interruptedFolder = null;
     final ticket = ++_connectionGeneration;
@@ -5418,8 +5529,19 @@ class Remote extends ChangeNotifier {
             : 'Allow Nearby Devices access in Settings, then tap Connect.';
         return;
       }
-      await bridge.call(choose ? 'searchPlayers' : 'connectPlayer');
+      if (account != null) {
+        _account = account;
+        _accountDeadline = Timer(const Duration(minutes: 2), () {
+          if (_account == account && !_disposed) unawaited(_accountFailure());
+        });
+      }
+      await bridge.call(choose ? 'searchPlayers' : 'connectPlayer', {
+        if (account != null) 'account': true,
+        if (account == null && !apple && addPhone && !choose && _foreground)
+          'addPhone': true,
+      });
     } catch (issue) {
+      if (account != null && _account == account) _endAccount();
       if (!_disposed && ticket == _connectionGeneration) {
         connectionSetup = {...connectionSetup, 'phase': 'failed'};
         error = issue is PlatformException
@@ -5427,6 +5549,7 @@ class Remote extends ChangeNotifier {
             : 'Connection interrupted. Tap Connect to try again.';
       }
     } finally {
+      if (account != null && _account != account) account.close();
       if (!_disposed && ticket == _connectionGeneration) {
         _dispatchingConnection = false;
         notifyListeners();
@@ -6181,6 +6304,7 @@ class Remote extends ChangeNotifier {
 
   @override
   void dispose() {
+    _endAccount();
     if (nearbyTicket.isNotEmpty) unawaited(cancelNearby(nearbyTicket));
     _endCoverRead();
     _browsingVolume = null;

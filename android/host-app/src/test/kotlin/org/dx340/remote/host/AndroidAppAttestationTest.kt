@@ -260,7 +260,10 @@ class AndroidAppAttestationTest {
         }
     }
 
-    @Test fun completeSignedEnrollmentAndReconnectWithGeneratedHardwareEvidence() {
+    @Test fun completeSignedEnrollmentAndReconnectWithGeneratedHardwareEvidence() = hardwareEnrollment(false)
+    @Test fun addPhoneStillRequiresAndroidHardwareBeforeShowingMatchingDigits() = hardwareEnrollment(true)
+
+    private fun hardwareEnrollment(compare: Boolean) {
         val app = identity()
         val address = "AA:BB:CC:DD:00:01"
         val values = mutableMapOf<String, Any>()
@@ -274,7 +277,8 @@ class AndroidAppAttestationTest {
             }
         })
         val window = PairingWindow<String> { 1000L }
-        window.openDirect(OwnerPin.Permit(OwnerPin.Use.DIRECT, 31_000L) { 1000L })
+        if (compare) window.openPlayer(OwnerPin.Permit(OwnerPin.Use.PLAYER, 31_000L) { 1000L })
+        else window.openDirect(OwnerPin.Permit(OwnerPin.Use.DIRECT, 31_000L) { 1000L })
         val epoch = "test-epoch"
         var id = 0
         fun body(op: String, args: JSONObject = JSONObject()) = JSONObject().put("v", 1)
@@ -285,6 +289,8 @@ class AndroidAppAttestationTest {
             val client = AppAuthentication.Controller(app.public, app.private)
             val hello = link.read(body("HELLO", args.put("appKey", client.encodedKey)), epoch, store.trust(address),
                 window.remainingMs > 0, window.directTicket) as AuthenticatedLink.Greeting
+            assertEquals(compare && window.directTicket != null, hello.data.optBoolean("compareCode"))
+            if (window.directTicket != null) assertEquals("DPA1", hello.data.getString("directApproval"))
             client.begin("DAS1", hello.data.getString("challenge"))
             return client
         }
@@ -297,13 +303,20 @@ class AndroidAppAttestationTest {
         val checker = validator()
         assertThrows(Exception::class.java) { checker.verify(evidence, link.checkBinding(), now) }
         checker.verify(attempt.request.getJSONObject("args"), attempt.binding, now)
+        assertNull(link.comparison(window.directTicket, store.trust(address)))
         link.acceptAttestation(attempt, window.directTicket)
         assertTrue(window.request(address, link))
         val request = window.pending!!
         val code = phone.verificationCode!!
         val wrong = if (code == "00000000") "99999999" else "00000000"
         fun enter(value: String): PairingWindow.Result {
-            val key = link.directPin(value, window.directTicket, store.trust(address))
+            val key = if (compare) {
+                val shown = checkNotNull(link.comparison(window.directTicket, store.trust(address)))
+                assertEquals(code, shown.digits)
+                assertNull(link.directPin(value, window.directTicket, store.trust(address)))
+                link.confirmedKey(if (value == code) shown else AuthenticatedLink.Comparison(value),
+                    window.directTicket, store.trust(address))
+            } else link.directPin(value, window.directTicket, store.trust(address))
             return window.approve(request, link, true, true, key != null) {
                 link.bindDirect(store.approveDirect(it, checkNotNull(key)))
             }
@@ -313,6 +326,7 @@ class AndroidAppAttestationTest {
         assertEquals(PairingWindow.Result.APPROVED, enter(code))
         assertEquals(setOf(address), values.keys)
         assertTrue(store.trust(address).direct)
+        assertFalse(store.trust(address).onPlayer)
         assertFalse(store.hasAuthority)
         assertFalse((values.getValue(address) as String).contains(evidence.getString("directProof")))
         assertTrue(link.read(phone.sign(body("AUTHORIZE")), epoch, store.trust(address), false) is AuthenticatedLink.Verified)

@@ -54,6 +54,8 @@ class BlePeripheral(
     val isAdvertising get() = startup.ready
     val advertisingUnsupported get() = startup.advertisingUnsupported
     val hasPeers get() = peers.isNotEmpty()
+    private val controllingCount get() = peers.values.count { it.controlling && it.subscribed && !it.revoked }
+    val canInvite get() = PeerAdmission.canInvite(peers.size, controllingCount)
     private val startup = PeripheralStartup({ delay, action ->
         val task = Runnable { action() }
         main.postDelayed(task, delay)
@@ -303,7 +305,7 @@ class BlePeripheral(
     private fun openLink(device: BluetoothDevice, capacity: Int = 20): Link? {
         if (server == null || device in peers || !PeerAdmission.allowed(peers.size, previouslyApproved(device),
                 device.bondState == BluetoothDevice.BOND_BONDED, pairingOpen(),
-                draining = outgoing.inFlightPeer?.device == device)) return null
+                draining = outgoing.inFlightPeer?.device == device, controlling = controllingCount)) return null
         val link = Link(device).also { it.capacity = capacity }
         if (!outgoing.open(link)) return null
         peers[device] = link

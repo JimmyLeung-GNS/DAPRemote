@@ -1,7 +1,7 @@
 name: dx340_phone
 description: Shared phone interface for the Bluetooth-only DAP Remote.
 publish_to: none
-version: 0.2.0+42
+version: 0.2.0+43
 environment:
   sdk: '>=3.11.1 <4.0.0'
   flutter: '>=3.41.4'
@@ -11,6 +11,7 @@ dependencies:
   cupertino_icons: 1.0.8
   characters: 1.4.1
   crypto: 3.0.7
+  cryptography: 2.9.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

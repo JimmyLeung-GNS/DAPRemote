@@ -1,6 +1,6 @@
 # Shared controller checks
 
-With app verification enabled, first update Companion and each Remote. Use the [installation certificate and eight-digit setup](offline-installation-certificates.md) separately for each installation, including devices with older approvals. Disconnect all active remotes while enrolling the next one. Reconnect the verified remotes together for these tests.
+Update Companion and each Remote. Each installation needs its own approval. [Add phone](connection-guide.md#first-setup) uses the player PIN and an eight-digit comparison. The [computer certificate](offline-installation-certificates.md) route requires the other remotes to disconnect during setup.
 
 The 24 December 2026 owner decision permits all approved controllers to share the DX340. The application accepts up to eight approved identities. Record the number actually tested on hardware. The earlier handoff test below applies to older hosts.
 
@@ -12,7 +12,7 @@ The 24 December 2026 owner decision permits all approved controllers to share th
    - Lower the wrist again. With playback paused, use the phone to lower the volume one step. Wait for the phone and player to agree. Raise the Watch and look for `WATCH_READ_FULL` and the new level. Only if the output and level match, restore the starting level with one Watch tap. Verify the phone follows without a manual refresh. Stop on disagreement.
    - Separately, check that one remote can disconnect and rejoin while the other remains authorized. No automatic command replay is expected.
 5. Repeat with additional already approved controllers when available. Verify current state fans out and request replies remain private to the issuer. Automated tests cover a stale volume, overlapping commands, equal counters, lost leases and a revoke during delivery. Never revoke an owner's real approval as a test.
-6. Enroll a new controller only when requested. Disconnect active remotes first, open the 60-second setup window, verify matching OS codes if prompted and explicitly approve the identified device. A saved bond alone is insufficient.
+6. Enroll a new controller only when requested. Leave one approved phone connected, choose **Add phone**, enter the PIN on the player and connect the new remote within 60 seconds. Accept only matching OS codes if prompted. Compare all eight digits in the apps before using **Codes match**. Verify the connected count increases and both remotes get current state. A sleeping or reconnecting approved remote must not cancel the other device’s request. Cancelling the request must leave the original remote connected. A saved bond alone is insufficient.
 
 For live timing, use the owner’s screen observation and read-only Bluetooth, audio, session and client records. Avoid UI Automator dumps during the trial. A dump coincided with a change to Apple Music accessibility flags during the [build 4 wake test](test-results/2026-12-24-watch-pairing.md#build-4-wake-trial).
 

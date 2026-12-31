@@ -23,7 +23,7 @@ internal class OwnerPin(
         fun mac(bytes: ByteArray): ByteArray
     }
 
-    enum class Use { DIRECT, CHANGE, TRUST_COMPUTER, APPROVAL_TEST }
+    enum class Use { PLAYER, ACCOUNT, DIRECT, CHANGE, TRUST_COMPUTER, APPROVAL_TEST }
     class Permit internal constructor(private val use: Use, private val deadline: Long, private val clock: () -> Long) {
         private var spent = false
         @Synchronized fun take(expected: Use): Boolean {
@@ -124,20 +124,27 @@ internal class OwnerPin(
         } finally { pin.fill('\u0000'); confirm.fill('\u0000') }
     }
 
+    private fun retryAfter(old: State, count: Int, up: Long, time: Long): Long {
+        // A reboot cannot turn a manual clock change into a free retry.
+        // Wait out any active penalty against uptime on the new boot.
+        val since = when {
+            count < 0 || old.bootNumber < 0 -> minOf(time - old.time, if (up >= old.uptime) up - old.uptime else up)
+            count == old.bootNumber -> up - old.uptime
+            else -> up
+        }
+        return (delay(old.mistakes) - since.coerceAtLeast(0)).coerceAtLeast(0)
+    }
+
+    // Read only. Rendering the remaining wait never consumes a trial.
+    @Synchronized fun retryAfterMs(): Long = retryAfter(load(), boot(), elapsed(), wall())
+
     @Synchronized fun verify(pin: CharArray, use: Use): Result {
         try {
             val old = load()
             val count = boot()
             val up = elapsed()
             val time = wall()
-            // A reboot cannot turn a manual clock change into a free retry.
-            // Wait out any active penalty against uptime on the new boot.
-            val since = when {
-                count < 0 || old.bootNumber < 0 -> minOf(time - old.time, if (up >= old.uptime) up - old.uptime else up)
-                count == old.bootNumber -> up - old.uptime
-                else -> up
-            }
-            val wait = delay(old.mistakes) - since.coerceAtLeast(0)
+            val wait = retryAfter(old, count, up, time)
             if (wait > 0L) return Result(waitMs = wait)
             if (!valid(pin)) return Result()
             // Reserve this attempt durably before comparison. Killing the app

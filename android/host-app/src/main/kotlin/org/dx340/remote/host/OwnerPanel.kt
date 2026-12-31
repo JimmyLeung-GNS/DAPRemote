@@ -30,6 +30,7 @@ internal class OwnerPanel(
     private var consent: OwnerSetupConsent.Ticket<AuthorizationSession.Lease>? = null
     private var witness: HostService? = null
     private var prompted = false
+    val alternatives = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private var testTicker: TextView? = null
     private var testField: EditText? = null
     private var testSecure = false
@@ -37,8 +38,34 @@ internal class OwnerPanel(
     private val tick = Runnable { if (foreground()) changed() }
     private val requiresWitness get() = store.hasAuthority || store.identities().isNotEmpty() || store.hasRequest
 
+    private var retryUntil = 0L
+    private var checkingDelay = false
+    val waitingForPin get() = checkingDelay || retrySeconds > 0L
+    private val retrySeconds get() = ((retryUntil - SystemClock.elapsedRealtime() + 999L) / 1000L).coerceAtLeast(0)
+    private fun delayText(seconds: Long) =
+        "Owner PIN paused. Try again in ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}."
+
+    fun resume() {
+        if (!configured) return
+        val current = generation
+        checkingDelay = true
+        OwnerSecurity.worker.execute {
+            // On the same worker as verification. No guesses and no writes.
+            val remaining = runCatching { owner.retryAfterMs() }.getOrNull()
+            val deadline = remaining?.let { SystemClock.elapsedRealtime() + it }
+            activity.runOnUiThread {
+                if (!live() || current != generation) return@runOnUiThread
+                checkingDelay = false
+                if (deadline != null) retryUntil = deadline
+                previous = null
+                changed()
+            }
+        }
+    }
+
     fun pause() {
         generation++
+        checkingDelay = false
         HostService.instance?.approvalTests?.clear()
         previous = null
         endTestView()
@@ -62,16 +89,15 @@ internal class OwnerPanel(
         useCompanionPrimaryText()
     }
 
-    private fun button(text: String, run: () -> Unit) = object : Button(activity) {
+    private fun button(text: String, primary: Boolean = false, run: () -> Unit) = object : Button(activity) {
         override fun onFilterTouchEventForSecurity(event: MotionEvent): Boolean =
             super.onFilterTouchEventForSecurity(event) &&
                 event.flags and MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED == 0
     }.apply {
         filterTouchesWhenObscured = true
         this.text = text
-        isAllCaps = false
-        minHeight = (48 * resources.displayMetrics.density).toInt()
-        setOnClickListener { if (live() && !running) run() }
+        useRemoteStyle(primary)
+        setOnClickListener { if (live() && isShown && !running) run() }
     }
 
     private fun field(hint: String) = object : EditText(activity) {
@@ -148,7 +174,7 @@ internal class OwnerPanel(
             sheet.dismiss()
             accepted(pin, confirmation)
         }
-        fields.addView(button(action) { finish() })
+        fields.addView(button(action, primary = true) { finish() })
         sheet.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         sheet.setOnDismissListener {
             first.text.clear()
@@ -161,11 +187,18 @@ internal class OwnerPanel(
     }
 
     private fun unlock(use: OwnerPin.Use, explanation: String, allowed: (OwnerPin.Permit) -> Unit) {
+        if (waitingForPin) {
+            if (!checkingDelay) note(delayText(retrySeconds))
+            return
+        }
         prompt("Enter owner PIN", explanation, false, "Continue") { pin, _ ->
             submit({ owner.verify(pin, use) }) { result ->
                 when {
                     result.permit != null -> allowed(result.permit)
-                    result.waitMs > 0 -> note("Too many attempts. Try again in ${(result.waitMs + 999) / 1000} seconds.")
+                    result.waitMs > 0 -> {
+                        retryUntil = SystemClock.elapsedRealtime() + result.waitMs
+                        note(delayText(retrySeconds))
+                    }
                     else -> note("Owner PIN didn’t match. No access was granted.")
                 }
             }
@@ -183,7 +216,7 @@ internal class OwnerPanel(
     private fun newPin(change: OwnerPin.Permit? = null) {
         val ticket = consent
         prompt(if (change == null) "Set owner PIN" else "Change owner PIN",
-            if (change == null) "Choose 6–12 private digits for adding phones on this player. Keep this PIN separate from the phone’s 8-digit code and the computer backup passphrase."
+            if (change == null) "Choose 6–12 digits for adding phones. Enter this PIN only on the player."
             else "Choose 6–12 private digits and confirm within 30 seconds. Existing approvals will stay in place.",
             true, "Save owner PIN") { pin, repeat ->
             if (change == null && requiresWitness && (ticket == null ||
@@ -265,7 +298,7 @@ internal class OwnerPanel(
         view.addView(button("Cancel approval test") { manager.cancel(test) })
     }
 
-    fun render(service: HostService?, advanced: Boolean, ready: Boolean, window: Boolean) {
+    fun render(service: HostService?, advanced: Boolean, ready: Boolean, window: Boolean, showMethods: Boolean = false) {
         view.removeCallbacks(tick)
         val waiting = consent
         if (waiting != null) {
@@ -287,26 +320,35 @@ internal class OwnerPanel(
             testTicker?.text = countdown(test)
             view.postDelayed(tick, 1000)
         }
-        val state = listOf(configured, running, advanced, ready, window, connected, canConfirm,
+        val delay = retrySeconds
+        if (delay > 0L && !window) view.postDelayed(tick, 1000L)
+        val state = listOf(showMethods, configured, running, advanced, ready, window, connected, canConfirm, delay, checkingDelay,
+            store.ready(),
             service?.epoch, store.hasRequest, requiresWitness, seconds, consent?.confirmed,
             test, test?.stage, test?.incorrect, manager?.feedback, peer)
         if (state == previous) return
         previous = state
         endTestView()
         view.removeAllViews()
+        alternatives.removeAllViews()
         fun say(text: String) = view.addView(label(text))
-        fun action(text: String, run: () -> Unit) = view.addView(button(text, run))
+        fun action(text: String, primary: Boolean = false, run: () -> Unit) =
+            view.addView(button(text, primary, run))
+        fun option(text: String, run: () -> Unit) = alternatives.addView(button(text, run = run))
         if (test != null) {
             renderTest(manager, test)
             return
         }
         manager?.feedback?.let { say(it) }
         when {
-            running -> say("Checking protected storage…")
+            running || checkingDelay -> say("Checking protected storage…")
             window -> Unit
+            delay > 0L -> {
+                say(delayText(delay))
+            }
             seconds != null && consent?.confirmed == true -> {
                 say("Phone confirmed. Save your PIN within $seconds seconds.")
-                action("Create owner PIN") { newPin() }
+                action("Create owner PIN", primary = true) { newPin() }
                 action("Cancel PIN setup") { clearWitness(); changed() }
                 if (live() && dialog == null && !prompted) { prompted = true; newPin() }
             }
@@ -316,31 +358,41 @@ internal class OwnerPanel(
             }
             !configured -> {
                 if (!requiresWitness || canConfirm) {
-                    action("Set owner PIN") { begin(service) }
+                    action("Set owner PIN", primary = true) { begin(service) }
                     say(if (canConfirm) "Your certified phone confirms this first setup. Choose your PIN only on this player."
-                        else "Use the player to approve supported Android phones without a computer.")
+                        else "Use this PIN on the player to approve an iPhone or Android phone.")
                 } else say("To set an owner PIN, connect one Android phone approved with a computer certificate.")
             }
-            peer != null && manager != null -> {
-                action("Test phone approval") {
+            peer != null && manager != null && showMethods -> {
+                option("Test phone approval") {
                     unlock(OwnerPin.Use.APPROVAL_TEST,
                         "Test a temporary phone identity for 60 seconds. Your phone will briefly reconnect. Its saved approval stays in place.") {
                         if (!manager.start(peer, it)) note("Keep one approved phone connected and try again.")
                     }
                 }
-                say("Practise approving this phone without adding or replacing any device.")
+                alternatives.addView(label("Practise approving this phone without adding or replacing any device."))
             }
             ready && !store.hasRequest -> {
-                action("Approve new phone") {
-                    unlock(OwnerPin.Use.DIRECT, "Open direct setup for one Android phone for 60 seconds. You’ll also enter its 8 digits.") {
-                        if (service == null || !service.openDirect(it)) note("Wait for Bluetooth and disconnect active remotes first.")
+                action("Add phone", primary = true) {
+                    unlock(OwnerPin.Use.PLAYER, "Enter your player PIN, then tap Connect on the new phone or Watch.") {
+                        if (service == null || !service.openDirect(it, player = true))
+                            note("Wait for Bluetooth to finish connecting, then try Add phone again.")
                     }
                 }
-                say("For supported Android phones. Use certificate setup for other devices.")
             }
-            connected && advanced -> say("Disconnect active remotes before adding another phone.")
         }
-        if (configured && advanced && !window && !running) action("Change owner PIN") {
+        if (!connected && !window && !running && !checkingDelay && !store.hasRequest && seconds == null) {
+            if (showMethods && ready && configured) {
+                if (AccountAuthority.configured != null && delay == 0L) option("Add a signed-in phone") {
+                    unlock(OwnerPin.Use.ACCOUNT, "Enter your player PIN, then compare the codes on both devices.") {
+                        if (service == null || !service.openDirect(it, account = true))
+                            note("Wait for Bluetooth and disconnect active remotes first.")
+                    }
+                }
+                if (store.ready()) option("Use a computer certificate") { service?.openPairing() }
+            }
+        }
+        if (configured && showMethods && advanced && !window && !running && !checkingDelay && delay == 0L) option("Change owner PIN") {
             unlock(OwnerPin.Use.CHANGE, "Enter your current PIN to choose a new one.") { newPin(it) }
         }
     }

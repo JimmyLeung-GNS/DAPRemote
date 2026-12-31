@@ -18,7 +18,26 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def check(root, package):
+CALLBACK = "org.dx340.remote.dx340_phone.AccountCallbackActivity"
+
+
+def check_callback(node, enabled):
+    expected = "true" if enabled else "false"
+    require(node.get(ANDROID + "enabled") == node.get(ANDROID + "exported") == expected and
+            node.get(ANDROID + "noHistory") == "true" and node.get(ANDROID + "excludeFromRecents") == "true" and
+            node.get(ANDROID + "taskAffinity") == "", "Unexpected browser callback exposure")
+    filters = node.findall("intent-filter")
+    require(len(filters) == 1, "Expected one browser callback filter")
+    rule = filters[0]
+    require([item.get(ANDROID + "name") for item in rule.findall("action")] == ["android.intent.action.VIEW"] and
+            sorted(item.get(ANDROID + "name", "") for item in rule.findall("category")) ==
+            ["android.intent.category.BROWSABLE", "android.intent.category.DEFAULT"] and
+            [item.attrib for item in rule.findall("data")] == [{
+                ANDROID + "scheme": "org.dx340.remote.account", ANDROID + "host": "signin",
+                ANDROID + "path": "/complete"}] and len(rule) == 4, "Unexpected browser callback pattern")
+
+
+def check(root, package, *, account_sign_in=False):
     require(root.get("package") == package, "Wrong package")
     app = root.find("application")
     require(app is not None and app.get(ANDROID + "debuggable", "false") == "false",
@@ -46,6 +65,13 @@ def check(root, package):
         })
     else:
         exports["activity", "org.dx340.remote.dx340_phone.MainActivity"] = None
+        callbacks = [node for node in app.findall("activity") if node.get(ANDROID + "name") == CALLBACK]
+        require(len(callbacks) == 1 or (not callbacks and not account_sign_in),
+                "Missing or duplicate browser callback")
+        if callbacks:
+            check_callback(callbacks[0], account_sign_in)
+        if account_sign_in:
+            exports["activity", CALLBACK] = None
         require(app.get(ANDROID + "usesCleartextTraffic") == "false", "Cleartext policy changed")
         for node in permissions:
             if node.get(ANDROID + "name") == "android.permission.BLUETOOTH_SCAN":
@@ -77,9 +103,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("companion", type=Path)
     parser.add_argument("remote", type=Path)
+    parser.add_argument("--account-sign-in", action="store_true",
+                        help="Require the configured single-use browser callback in the phone build.")
     args = parser.parse_args()
     for path, package in ((args.companion, HOST), (args.remote, PHONE)):
-        check(ET.parse(path).getroot(), package)
+        check(ET.parse(path).getroot(), package, account_sign_in=args.account_sign_in and package == PHONE)
         print(f"Verified release manifest for {package}")
 
 

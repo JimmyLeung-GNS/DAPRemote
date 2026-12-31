@@ -4,6 +4,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneControlScreenTest {
+    @Test fun aConnectedPhoneCanStayOnThePlayerWhileTheOwnerInvitesAWatch() {
+        for (count in listOf(1, 2)) {
+            val ready = view(connected = count)
+            assertTrue(ready.canOfferPin(connected = true))
+            assertNull(ready.request)
+            assertFalse(view(connected = count, seconds = 30).canOfferPin(true))
+            assertFalse(view(connected = count, advertising = false).canOfferPin(true))
+            assertFalse(view(connected = count, pending = true).canOfferPin(true))
+        }
+        assertTrue(view().canOfferPin(false))
+    }
+
+    @Test fun landingKeepsSettingsAndTheBackgroundActionOutOfTheWay() {
+        val home = SetupPresentation.resolve(false, false, true, false, false, false, false, true)
+        assertEquals(SetupPresentation(true, true, false, false, false, false), home)
+        val options = SetupPresentation.resolve(true, false, true, false, false, false, false, true)
+        assertEquals(SetupPresentation(false, true, true, true, true, true), options)
+        val connected = SetupPresentation.resolve(false, true, true, false, false, false, false, true)
+        assertEquals(home.copy(close = true), connected)
+        assertFalse(SetupPresentation.resolve(false, false, false, false, false, false, false, false).illustration)
+    }
+
+    @Test fun enrollmentNeverHidesAnOutstandingRequestOrShowsUnrelatedSettings() {
+        for (expanded in listOf(true, false)) {
+            val pairing = SetupPresentation.resolve(expanded, false, true, true, false, false, false, true)
+            assertEquals(SetupPresentation(false, false, false, true, false, false), pairing)
+            val test = SetupPresentation.resolve(expanded, true, true, false, true, false, false, true)
+            assertEquals(SetupPresentation(false, false, false, false, false, false), test)
+            val pending = SetupPresentation.resolve(expanded, false, true, false, false, true, true, true)
+            assertTrue(pending.certificates)
+            assertFalse(pending.settings || pending.toggle || pending.close)
+        }
+    }
+
     private fun view(permission: Boolean = true, on: Boolean = true, approved: Boolean = true,
                      running: Boolean = true, restoring: Boolean = false, failed: Boolean = false,
                      advertising: Boolean = true, connected: Int = 0, pending: Boolean = false,

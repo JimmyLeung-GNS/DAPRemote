@@ -1,9 +1,23 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// An offline build has no browser callback. Decode only the names of
+// nonempty public configuration inputs. Never print the build arguments.
+val recoveryInputs = providers.gradleProperty("dart-defines").orNull.orEmpty()
+    .split(',').mapNotNull { item ->
+        val value = runCatching { String(Base64.getDecoder().decode(item), Charsets.UTF_8) }
+            .getOrNull() ?: return@mapNotNull null
+        if (value.substringAfter('=', "").isEmpty()) null else value.substringBefore('=')
+    }.toSet()
+val accountCallback = recoveryInputs.containsAll(listOf(
+    "DAP_ISSUER", "DAP_CLIENT", "DAP_AUDIENCE", "DAP_ACCOUNT_ISSUER"
+))
 
 android {
     namespace = "org.dx340.remote.dx340_phone"
@@ -27,6 +41,7 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["dapAccountLogin"] = accountCallback.toString()
     }
 
     buildTypes {

@@ -1,5 +1,10 @@
 plugins { id("com.android.application"); kotlin("android") }
+// Public Ed25519 verification key only. No issuer means no account enrollment.
+val accountIssuer = providers.gradleProperty("dapAccountIssuer").orNull.orEmpty()
+require(accountIssuer.isEmpty() || Regex("[A-Za-z0-9+/]{43}=").matches(accountIssuer))
 android {
+    buildFeatures { buildConfig = true }
+    defaultConfig { buildConfigField("String", "ACCOUNT_ISSUER", "\"$accountIssuer\"") }
     namespace = "org.dx340.remote.host"; compileSdk = 36
     defaultConfig { applicationId = "org.dx340.remote.host"; minSdk = 31; targetSdk = 36; versionCode = 1; versionName = "0.1.0"; testInstrumentationRunner = "org.dx340.remote.host.SourceProbeInstrumentation" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }

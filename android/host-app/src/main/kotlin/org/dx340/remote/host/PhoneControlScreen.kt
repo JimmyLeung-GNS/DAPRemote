@@ -5,6 +5,9 @@ internal data class PhoneControlScreen(val title: String, val hint: String, val 
                                       val request: String? = null, val canLeaveRunning: Boolean = false) {
     // Closing this window never opens pairing. If the player is already
     // listening, enrolling a different phone is a separate secondary action.
+    fun canOfferPin(connected: Boolean) = request == "PAIR" ||
+        (connected && request == null && canLeaveRunning)
+
     data class Actions(val close: Boolean, val request: String?, val addPhone: Boolean)
     fun actions(canClose: Boolean, bluetoothOn: Boolean): Actions {
         val background = canLeaveRunning && canClose && bluetoothOn
@@ -45,6 +48,33 @@ internal data class PhoneControlScreen(val title: String, val hint: String, val 
                 !approved -> PhoneControlScreen("Add your first phone", "Open setup here, then tap Connect in the phone app.", "Set up first phone", "PAIR")
                 else -> PhoneControlScreen("Ready to connect", "Open Remote on your approved phone. Use Home or Back here. Swiping away can stop phone control.", "Set up a new phone", "PAIR", canLeaveRunning = readyToLeave)
             }
+        }
+    }
+}
+
+/** Decide what belongs on the landing screen without changing radio or approval state.
+ * The protected code comparison is a separate view and never renders this screen. */
+internal data class SetupPresentation(
+    val illustration: Boolean,
+    val toggle: Boolean,
+    val settings: Boolean,
+    val controllers: Boolean,
+    val certificates: Boolean,
+    val close: Boolean,
+) {
+    companion object {
+        fun resolve(expanded: Boolean, connected: Boolean, canClose: Boolean, pairing: Boolean,
+                    testing: Boolean, busy: Boolean, needsFile: Boolean, room: Boolean): SetupPresentation {
+            val toggle = !pairing && !testing && !busy
+            val settings = toggle && expanded
+            return SetupPresentation(
+                illustration = room && !pairing && !testing && !needsFile && !settings,
+                toggle = toggle,
+                settings = settings,
+                controllers = !testing && (pairing || settings),
+                certificates = !testing && (needsFile || settings),
+                close = canClose && !busy && !pairing && !testing && (connected || settings),
+            )
         }
     }
 }

@@ -24,6 +24,25 @@ final class WatchControlsTests: XCTestCase {
     func request(_ view: WatchControls, _ action: WatchControls.Action) -> WatchControls.Command? {
         view.command(action, issuedFor: view.sample)
     }
+    func testSetupRequiresApprovalForFreshAndLegacyWatches() {
+        XCTAssertEqual(WatchSetup([:]).action, "Connect")
+        let legacy = WatchSetup(["hasSavedPlayer": true, "needsAppSetup": true])
+        XCTAssertTrue(legacy.saved)
+        XCTAssertTrue(legacy.needsSetup)
+        XCTAssertEqual(legacy.action, "Connect")
+        let approved = WatchSetup(["hasSavedPlayer": true, "needsAppSetup": false])
+        XCTAssertFalse(approved.needsSetup)
+        XCTAssertEqual(approved.action, "Reconnect")
+    }
+
+    func testApprovalInstructionsFollowTheLiveChallenge() {
+        let compare = WatchSetup(["compareCode": true])
+        XCTAssertTrue(compare.approval.contains("all 8 digits"))
+        XCTAssertTrue(compare.approval.contains("Codes match"))
+        XCTAssertFalse(WatchSetup([:]).comparesCode)
+        XCTAssertEqual(WatchSetup(["compareCode": false]).approval, "Enter these digits in Companion.")
+    }
+
     func testWristDownKeepsOnlyTheSavedAuthorizedTransport() {
         for authorized in [false, true] {
             for saved in [false, true] {

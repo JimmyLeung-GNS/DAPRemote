@@ -1,5 +1,25 @@
 import Foundation
 
+/// Never infer approval from a saved Bluetooth identifier or a cached track.
+struct WatchSetup {
+    let saved: Bool
+    let needsSetup: Bool
+    let comparesCode: Bool
+
+    init(_ state: [String: Any]) {
+        saved = state["hasSavedPlayer"] as? Bool == true
+        needsSetup = !saved || state["needsAppSetup"] as? Bool == true
+        comparesCode = state["compareCode"] as? Bool == true
+    }
+
+    var action: String { needsSetup ? "Connect" : "Reconnect" }
+    var approval: String {
+        comparesCode
+            ? "Compare all 8 digits. Tap Codes match on your player only if they match."
+            : "Enter these digits in Companion."
+    }
+}
+
 /// Keep a saved link across wrist-down, but require a new observation before
 /// accepting another gesture. An inactive pairing dialog is still foreground.
 struct WatchLinkLifecycle {

@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'remote.dart';
+import 'account_sheet.dart';
 import 'apple_library.dart';
 import 'artwork_sync_controls.dart';
 import 'artwork_view.dart';
@@ -54,6 +55,10 @@ class _PhoneShellState extends State<PhoneShell>
   final _tab = RestorableInt(0);
   final _appleList = AppleListController();
   bool _connectionHelp = false;
+  bool _moreSetup = false;
+  bool _computerHelp = false;
+  bool _addingPhone = false;
+  bool _openingRecovery = false;
   bool _privacyHelp = false;
   bool _coverHelp = false;
   String _lyricsNotice = '';
@@ -97,6 +102,7 @@ class _PhoneShellState extends State<PhoneShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    remote.addListener(_completeSetup);
     unawaited(remote.start());
     if (kDebugMode) {
       remote.bridge
@@ -123,6 +129,7 @@ class _PhoneShellState extends State<PhoneShell>
     WidgetsBinding.instance.removeObserver(this);
     _appleList.dispose();
     _tab.dispose();
+    remote.removeListener(_completeSetup);
     remote.dispose();
     super.dispose();
   }
@@ -318,6 +325,16 @@ class _PhoneShellState extends State<PhoneShell>
               )
             : OutlinedButton(
                 onPressed: onPressed,
+                style: _newPhone
+                    ? OutlinedButton.styleFrom(
+                        backgroundColor: ink.tint,
+                        foregroundColor: ink.accent,
+                        side: BorderSide.none,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      )
+                    : null,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: child,
@@ -396,9 +413,83 @@ class _PhoneShellState extends State<PhoneShell>
 
   bool get _needsAppSetup =>
       remote.hasSavedPlayer && remote.connectionSetup['needsAppSetup'] == true;
-  String get _appSetupHelp => apple
-      ? 'Open phone setup in Companion on your player, then connect here. New installations need a certificate from your trusted computer and an 8-digit approval.'
-      : 'Open phone setup in Companion on your player. Choose Approve new phone or use a computer certificate, then connect here. Both methods need an 8-digit approval.';
+  bool get _newPhone =>
+      !remote.authorized &&
+      (!remote.hasSavedPlayer || _needsAppSetup) &&
+      const {'idle', 'failed'}.contains(remote.connectionPhase);
+
+  bool get _canRestore => _newPhone && remote.recoveryConfig.supportsFiles;
+  bool get _offerAccount => _canRestore && remote.recoveryConfig.available;
+
+  void _completeSetup() {
+    if (!mounted || !_addingPhone) return;
+    if (!remote.authorized) {
+      if (const {
+        'failed',
+        'unsupported',
+        'bluetoothOff',
+        'permission',
+        'moved',
+        'busy',
+      }.contains(remote.connectionPhase)) {
+        _addingPhone = false;
+      }
+      return;
+    }
+    _addingPhone = false;
+    _moreSetup = false;
+    _computerHelp = false;
+    if (_tab.value != 3) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && remote.authorized && _tab.value == 3) selectTab(0);
+    });
+  }
+
+  Future<void> _connectPhone() async {
+    if (remote.authorized || remote.connectionInProgress || remote.busy) return;
+    final first =
+        _newPhone ||
+        (!remote.hasSavedPlayer && remote.connectionPhase == 'permission');
+    _addingPhone = first;
+    await remote.connectPlayer(apple: apple, addPhone: first);
+  }
+
+  Future<void> _recover({bool file = false, bool manage = false}) async {
+    if (_openingRecovery || (file ? !_canRestore : !_offerAccount && !manage)) {
+      return;
+    }
+    _openingRecovery = true;
+    final gesture = remote.connectionGesture;
+    try {
+      final key = await openRecovery(
+        context,
+        remote.recoveryClient(),
+        fromFile: file,
+        manage: manage,
+      );
+      if (key == null) return;
+      if (!mounted ||
+          manage ||
+          (file ? !_canRestore : !_offerAccount) ||
+          !identical(gesture, remote.connectionGesture)) {
+        key.close();
+        return;
+      }
+      setState(() {
+        _moreSetup = false;
+        _computerHelp = false;
+        _addingPhone = true;
+      });
+      await remote.connectPlayer(apple: apple, account: key);
+    } finally {
+      _openingRecovery = false;
+    }
+  }
+
+  static const _appSetupHelp =
+      'On your player, tap Add phone and enter your owner PIN.';
+  static const _computerInstructions =
+      'In Companion, open More options and choose Use a computer certificate. Tap Connect here and follow the instructions on your player.';
 
   // Native retries update one screen. Keep its gesture recognizer alive
   // and put changing status text below Cancel, even for long player names.
@@ -413,6 +504,7 @@ class _PhoneShellState extends State<PhoneShell>
     void cancel() {
       if (screen == _connectionScreen &&
           identical(gesture, remote.connectionGesture)) {
+        _addingPhone = false;
         unawaited(remote.cancelConnection());
       }
     }
@@ -452,14 +544,15 @@ class _PhoneShellState extends State<PhoneShell>
 
   Widget recovery(String purpose) {
     final phase = remote.connectionPhase;
-    if (const {
-      'busy',
-      'approval',
-      'certificate',
-      'searching',
-      'choosing',
-      'permission',
-    }.contains(phase)) {
+    if (_newPhone && _needsAppSetup ||
+        const {
+          'busy',
+          'approval',
+          'certificate',
+          'searching',
+          'choosing',
+          'permission',
+        }.contains(phase)) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: setupView(),
@@ -475,19 +568,16 @@ class _PhoneShellState extends State<PhoneShell>
       'connecting' => 'Connecting…',
       'preparing' => 'Preparing Bluetooth…',
       'failed' => 'Connection interrupted',
-      'idle' when _needsAppSetup => 'Verify Remote once',
       _ => direct ? 'Ready to reconnect' : 'Connect your player',
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (apple) LinkIllustration(connected: false, waiting: waiting),
+        LinkIllustration(connected: false, waiting: waiting),
         Semantics(
           liveRegion: true,
           header: true,
-          child: apple
-              ? ConnectionTitle(heading)
-              : Text(heading, style: Theme.of(context).textTheme.titleLarge),
+          child: ConnectionTitle(heading),
         ),
         const SizedBox(height: 8),
         if (waiting) ...[
@@ -517,7 +607,6 @@ class _PhoneShellState extends State<PhoneShell>
                 'switching' => 'Waiting for your player to confirm.',
                 'moved' => movedHelp,
                 'bluetoothOff' => bluetoothHelp,
-                'idle' when _needsAppSetup => _appSetupHelp,
                 _ =>
                   direct
                       ? 'Connect to $purpose. Music stays on your player.'
@@ -2294,6 +2383,21 @@ class _PhoneShellState extends State<PhoneShell>
           )
         : FilledButton(
             onPressed: callback,
+            style: _newPhone
+                ? FilledButton.styleFrom(
+                    backgroundColor: ink.accent,
+                    foregroundColor: ink.dark
+                        ? const Color(0xff101d32)
+                        : Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                : null,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Text(title, textAlign: TextAlign.center),
@@ -2584,6 +2688,7 @@ class _PhoneShellState extends State<PhoneShell>
     final verifying =
         phase == 'approval' &&
         direct.isEmpty &&
+        security['checkingAccount'] != true &&
         code is String &&
         RegExp(r'^[0-9]{8}$').hasMatch(code);
     final privacy = remote.lyricLookup.privacy;
@@ -2612,7 +2717,7 @@ class _PhoneShellState extends State<PhoneShell>
               label('Finish syncing artwork before starting a test.'),
           ],
           label(
-            'Use a PIN on your player to add supported Android phones offline. Keep your computer certificate for other devices.',
+            'Use a PIN on your player to add phones offline. Keep your trusted computer as a backup.',
           ),
           if (security['canConfirmOwner'] == true)
             action(
@@ -2631,6 +2736,17 @@ class _PhoneShellState extends State<PhoneShell>
               liveRegion: true,
               child: label(textValue(security['securityFeedback'])),
             ),
+        ],
+        if (remote.recoveryConfig.available) ...[
+          label('Account backup', heading: true),
+          label(
+            'Sign in to save a file or remove your encrypted backup. Bluetooth control works offline.',
+          ),
+          action(
+            'Manage account backup',
+            () => _recover(manage: true),
+            icon: Icons.key_outlined,
+          ),
         ],
         label('Online lyrics', heading: true),
         Semantics(
@@ -2675,6 +2791,16 @@ class _PhoneShellState extends State<PhoneShell>
       () => setState(() => _connectionHelp = !_connectionHelp),
       icon: apple ? CupertinoIcons.question_circle : null,
     );
+    final comparing = verifying && security['compareCode'] == true;
+    final first =
+        _newPhone || (!remote.hasSavedPlayer && phase == 'permission');
+    // Leave room for the Android verification notice and the Connect action
+    // together. The optional illustration gives way before either is hidden.
+    final compactSetup =
+        first &&
+        !apple &&
+        (MediaQuery.sizeOf(context).height < 620 ||
+            MediaQuery.textScalerOf(context).scale(16) > 21);
     final waiting = remote.connectionInProgress;
     final connecting = _connectionScreen == 'connecting';
     final heading = switch (_connectionScreen) {
@@ -2683,8 +2809,11 @@ class _PhoneShellState extends State<PhoneShell>
       'connecting' => 'Connecting to your player…',
       'preparing' => 'Preparing Bluetooth…',
       'certificate' => 'Certify this installation',
+      'approval' when security['checkingAccount'] == true =>
+        'Verifying this phone…',
       'approval' when direct == 'confirm' => 'Verify this app offline',
       'approval' when direct.isNotEmpty => 'Checking this phone…',
+      'approval' when comparing => 'Compare the codes',
       'approval' => 'Approve this phone on your player',
       'choosing' => 'Choose your player',
       'bluetoothOff' => 'Bluetooth is off',
@@ -2694,7 +2823,6 @@ class _PhoneShellState extends State<PhoneShell>
       'switching' => 'Switching control…',
       'moved' => 'Control moved to another device',
       'failed' => 'Connection needs another try',
-      'idle' when _needsAppSetup => 'Verify Remote once',
       _ => 'Connect your player',
     };
     final detail = label(switch (phase) {
@@ -2724,6 +2852,10 @@ class _PhoneShellState extends State<PhoneShell>
         'Only continue if you opened direct setup on this player. Remote will send Android verification certificates over Bluetooth. Keep your owner PIN on the player.',
       'approval' when direct.isNotEmpty =>
         'Wait for the player to verify Remote. If it can’t, use computer certificate setup.',
+      'approval' when security['checkingAccount'] == true =>
+        'Keep Companion open. Your code will appear here once the player checks this phone.',
+      'approval' when comparing =>
+        'If all 8 digits match, tap Codes match on your player. Otherwise, cancel.',
       'approval' =>
         verifying
             ? 'Enter these 8 digits in Companion on your player, then tap Approve. Remote finishes automatically.'
@@ -2736,24 +2868,22 @@ class _PhoneShellState extends State<PhoneShell>
             ? 'Bluetooth access connects directly to your player. Allow it in Settings, then tap Connect.'
             : remote.hasSavedPlayer
             ? 'Tap Connect and allow Nearby Devices access when prompted.'
-            : 'Start phone setup in Companion on your player. Tap Connect here and allow Nearby Devices access.',
+            : 'Tap Add phone on your player. Allow Nearby Devices when prompted.',
       'busy' => 'The other remote will disconnect. Music keeps playing.',
       'switching' => 'Waiting for your player to confirm.',
       'moved' => movedHelp,
       'failed' => remote.status,
-      'idle' when _needsAppSetup => _appSetupHelp,
+      'idle' when first => _appSetupHelp,
       _ =>
         remote.hasSavedPlayer
             ? 'Keep Bluetooth on. Companion can run in the background.'
-            : apple
-            ? 'In Companion, trust your computer and open phone setup. Then connect here.'
-            : 'In Companion, choose Approve new phone or use computer certificate setup. Then connect here.',
+            : _appSetupHelp,
     });
     final introduction = <Widget>[
       Semantics(
         liveRegion: true,
         header: true,
-        child: apple ? ConnectionTitle(heading) : label(heading, heading: true),
+        child: ConnectionTitle(heading),
       ),
       if (!apple &&
           _tab.value == 3 &&
@@ -2777,24 +2907,50 @@ class _PhoneShellState extends State<PhoneShell>
           ),
       ],
       if (verifying)
-        label('${code.substring(0, 4)} ${code.substring(4)}', heading: true),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Semantics(
+            label: code.split('').join(' '),
+            excludeSemantics: true,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '${code.substring(0, 4)} ${code.substring(4)}',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(
+                  color: ink.text,
+                  fontSize: 36,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.4,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+        ),
       if (direct == 'confirm')
         primaryAction(
           'Verify this app',
           perform(true, () => remote.invoke('verifyDirect')),
         ),
-      if (_needsAppSetup && phase == 'connecting') label(_appSetupHelp),
       if (!connecting) detail,
+      if (first && phase == 'failed') label(_appSetupHelp),
+      if (first && !apple)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            'Connect sends Android app verification to your player.',
+            style: TextStyle(color: ink.secondary, fontSize: 14, height: 1.32),
+          ),
+        ),
     ];
     return [
-      if (apple) ...[
+      if (!comparing && !certifying && direct.isEmpty && !compactSetup)
         LinkIllustration(connected: phase == 'connected', waiting: waiting),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: introduction,
-        ),
-      ] else
-        ...introduction,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: introduction,
+      ),
       if (!connecting && remote.error != null) label(remote.error!),
       if (phase == 'choosing' || phase == 'searching')
         for (final device in remote.devices)
@@ -2853,9 +3009,37 @@ class _PhoneShellState extends State<PhoneShell>
             'unsupported',
           }.contains(phase))
         primaryAction(
-          connectLabel,
-          perform(true, () => remote.connectPlayer(apple: apple)),
+          first ? 'Connect' : connectLabel,
+          perform(true, _connectPhone),
         ),
+      if (_newPhone) ...[
+        action(
+          _moreSetup ? 'Hide options' : 'More options',
+          () => setState(() {
+            _moreSetup = !_moreSetup;
+            _computerHelp = false;
+          }),
+          icon: _moreSetup ? Icons.expand_less : Icons.expand_more,
+        ),
+        if (_moreSetup) ...[
+          if (_offerAccount)
+            action('Sign in', () => _recover(), icon: Icons.person_outline),
+          if (_canRestore)
+            action(
+              'Restore from backup',
+              () => _recover(file: true),
+              icon: Icons.folder_open,
+            ),
+          action(
+            _computerHelp
+                ? 'Hide computer setup'
+                : 'Use a computer certificate',
+            () => setState(() => _computerHelp = !_computerHelp),
+            icon: Icons.computer,
+          ),
+          if (_computerHelp) label(_computerInstructions),
+        ],
+      ],
       if (phase == 'bluetoothOff' && !apple)
         primaryAction(
           'Turn on Bluetooth',
@@ -2912,12 +3096,15 @@ class _PhoneShellState extends State<PhoneShell>
                 () => remote.connectPlayer(apple: apple, choose: true),
               ),
             ),
+          label(
+            'Tap Add phone in Companion and enter the owner PIN on your player. Tap Connect here, then compare all 8 digits. Only tap Codes match on the player if they match.',
+          ),
           if (!apple)
             label(
-              'To add a supported Android phone, disconnect other remotes and tap Approve new phone on your player. Enter the owner PIN there. Connect here, tap Verify this app, then enter the 8 digits on the player. Confirm matching Bluetooth codes if asked.',
+              'If asked, tap Verify this app to complete the Android check over Bluetooth.',
             ),
           label(
-            'For computer certificate setup, open setup in Companion. Confirm matching Bluetooth codes if asked. Sign the request on your trusted computer and import the certificate on your player. Reopen setup, connect again and enter the 8 digits from Remote on your player. Future connections work offline without a code while approved.',
+            'Older players may ask you to type the 8 digits instead. For computer setup, open More options.',
           ),
           action(
             remote.exportingDiagnostics
@@ -4453,7 +4640,10 @@ class _PhoneShellState extends State<PhoneShell>
           }
         },
         child: Scaffold(
+          backgroundColor: _newPhone ? ink.canvas : null,
           appBar: AppBar(
+            backgroundColor: _newPhone ? ink.canvas : null,
+            foregroundColor: _newPhone ? ink.text : null,
             actions: [?barAction],
             leading: leading
                 ? IconButton(
@@ -4489,6 +4679,8 @@ class _PhoneShellState extends State<PhoneShell>
           ),
           bottomNavigationBar: navigationBar(
             NavigationBar(
+              backgroundColor: _newPhone ? ink.panel : null,
+              indicatorColor: _newPhone ? ink.tint : null,
               selectedIndex: _tab.value,
               onDestinationSelected: tapTab,
               destinations: [

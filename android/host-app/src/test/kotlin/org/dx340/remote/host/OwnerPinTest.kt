@@ -49,6 +49,28 @@ class OwnerPinTest {
         return result
     }
 
+    @Test fun retryCountdownIsReadOnlyAndSurvivesAnUpdate() {
+        create()
+        assertEquals(0L, pin.retryAfterMs())
+        repeat(3) { checkPin("000000", OwnerPin.Use.PLAYER) }
+        val before = vault.record!!.clone()
+        val writes = vault.writes
+        repeat(3) { assertEquals(60_000L, reopen().retryAfterMs()) }
+        up += 12_345
+        time += 10_000_000_000L
+        assertEquals(47_655L, pin.retryAfterMs())
+        assertEquals(47_655L, checkPin(use = OwnerPin.Use.PLAYER).waitMs)
+        assertEquals(writes, vault.writes)
+        assertArrayEquals(before, vault.record)
+        up += 47_655
+        assertEquals(0L, reopen().retryAfterMs())
+        val window = PairingWindow<String> { up }
+        window.openPlayer(checkNotNull(checkPin(use = OwnerPin.Use.PLAYER).permit))
+        assertTrue(window.directTicket is PlayerWindow)
+        assertEquals(60_000L, window.remainingMs)
+        assertEquals(0L, pin.retryAfterMs())
+    }
+
     @Test fun mismatchesAndUnsupportedCharactersDoNotCreateKeysAndInputsAreCleared() {
         for (bad in listOf("01234", "1234567890123", "12 3456", "+123456", "１２３４５６", "000001")) {
             val first = bad.toCharArray()

@@ -1,6 +1,6 @@
 # Connecting your phone to the player
 
-**Upgrading to app verification.** Update both apps. Existing certified phones keep working. Before disconnecting your certified Android phone, [set an owner PIN on the player](direct-approval.md#set-the-owner-pin-once) if you want to approve new Android phones without a PC. Keep the existing Bluetooth bond and saved music. Follow the first-connection steps once per new phone or Watch, with other remotes disconnected. An older address-only or key-only approval stays listed under **Show saved controllers** until verified or removed. It cannot grant access by itself. If you intentionally reinstalled Remote and see a key-change warning, revoke only that old entry on the player, then repeat setup. For an unexpected warning, stop and check which app and player you opened.
+**Upgrading to app verification.** Update both apps. Existing certified phones keep working. Before disconnecting your certified Android phone, [set an owner PIN on the player](direct-approval.md#set-the-owner-pin-once) if you want to approve new phones without a PC. Keep the existing Bluetooth bond and saved music. Follow the first-connection steps once per new phone or Watch. Existing remotes can stay connected when using **Add phone**. An older address-only or key-only approval stays listed under **Show saved controllers** until verified or removed. It cannot grant access by itself. If you intentionally reinstalled Remote and see a key-change warning, revoke only that old entry on the player, then repeat setup. For an unexpected warning, stop and check which app and player you opened.
 
 The [privacy build](privacy-and-security.md) advertises the service without the player's Bluetooth name. A new result can appear as **Player** or use a name remembered by your phone. If unsure, cancel setup. Check matching Bluetooth codes during pairing before approving a device on the player.
 
@@ -10,7 +10,7 @@ The [privacy build](privacy-and-security.md) advertises the service without the 
 
 **If two players have the same name**, compare the short codes beside **Stay with** and **Switch to**. If two results also share an ending, the number distinguishes them for that search. **Used before** means the phone remembers a previous connection. The player still decides whether to grant access. If you are unsure which player to choose, cancel with **Stay with**.
 
-**Use more than one remote.** With the shared-control Companion, open Remote on each approved phone or Watch. Leave the first one connected. Check the connection count in Companion and wait for the current track and level on each remote. If two actions overlap, the player may be busy. Wait for a fresh reading before acting again. Disconnecting one remote leaves others connected. New approvals still require a separate setup window with all active remotes disconnected.
+**Use more than one remote.** With the shared-control Companion, open Remote on each approved phone or Watch. Leave the first one connected. Check the connection count in Companion and wait for the current track and level on each remote. If two actions overlap, the player may be busy. Wait for a fresh reading before acting again. Disconnecting one remote leaves others connected. With **Add phone**, the player handles one new approval at a time. Existing remotes can stay connected. The separate computer and sign-in methods require an idle player.
 
 Once phone control is ready, press **Home** or **Back**, or choose **Keep running in background** to close the Companion window. Home keeps an open settings panel or phone request available for your return. The Bluetooth service has its own notification. You can turn the display off. Avoid swiping Companion away in Recents on DX340. Its firmware has stopped the service and removed optional browsing access after a swipe.
 
@@ -32,16 +32,34 @@ None of these steps needs a new pairing window for an approved, bonded phone. Re
 
 ## First setup
 
-If the Android phone is already approved, you can [test approval with that phone](direct-approval.md#test-with-your-current-phone). Keep it connected and choose **Test phone approval** on the player. Use **Approve new phone** only when adding a different installation.
+**Companion on the player** shows the connection and the next step. Under **More options** you can review saved controllers, adjust permissions, manage browsing and use a computer certificate. To close the screen while leaving Bluetooth ready, use Back from the main screen. When connected you can also tap **Keep running in background**. Avoid swiping the app away.
 
-**Direct Android option.** [Set the PIN once and add a phone on the DX340](direct-approval.md). With all remotes disconnected, tap **Approve new phone**, enter the owner PIN on the player, connect from Remote and tap **Verify this app**. Finish with the eight digits on the player. Use the certificate steps below if direct verification is unavailable.
+### iPhone without a computer
+
+**Android phones use these same steps.** Keep the Bluetooth pairings you have. Keep existing remotes connected if you like. If this is a new player, [set an owner PIN once](direct-approval.md#set-the-owner-pin-once).
+
+1. In DAP Companion on the player, tap **Add phone**. Enter your existing **owner PIN** on the player.
+2. Within one minute, tap **Connect** in DAP Remote on the phone. Pick the intended player if asked. If Bluetooth asks to pair, only accept matching system numbers.
+3. Compare all **eight digits** shown in the two apps, including any leading zeros. Tap **Codes match** on the player only when all eight match. Otherwise tap **Codes don’t match** and stop. Keep both apps open until Player appears.
+
+Each phone or compatible Watch needs its own approval. Approved devices can reconnect together. Future connections check the saved installation key automatically. See [what this proves](privacy-and-security.md#on-player-approval).
+
+**Already on Remote 42?** iPhone may still say **Verify Remote once** and refer to a computer. Tap **Connect to DX340**. An older Android build may ask you to tap **Verify this app**. Follow the updated player’s comparison screen even if the older phone asks you to type the digits. An older Companion with a number field still uses a typed code.
+
+**Owner PIN paused** shows the wait remaining. Let it finish. Use the private PIN chosen on this player. The Bluetooth pairing numbers and the eight digits from DAP Remote are separate checks. After three incorrect PIN entries the wait is one minute. Further failures increase the wait to five minutes, 15 minutes and then an hour. Updating keeps the delay and saved approvals.
+
+**Can’t find Add phone?** Wait for any pending Bluetooth handshake to finish. Check for a setup in progress, a PIN delay, a full controller list or a waiting certificate request. Enable phone control and Bluetooth if needed. Leave any unexpected request alone. Do not remove an existing approval or reset the player to troubleshoot.
+
+On Android, **Connect** for a new phone shares [Android app verification](direct-approval.md) over Bluetooth. You can also [test an already approved Android phone](direct-approval.md#test-with-your-current-phone) without replacing it. In a configured development build, [sign-in and encrypted file recovery](account-recovery.md) are under **More options**.
+
+### Apple Watch without a computer
+
+For [Watch build 16](apple-watch.md#first-connection), keep the iPhone connected and leave Bluetooth paired. Choose **Add phone** on the player, enter your PIN there and tap **Connect** on the Watch. Approve only if the same eight digits appear on the Watch and the player. Wait for the controls on the Watch and check the connected count on the player. The Watch and phone each keep their own approval.
 
 ### Computer certificate setup
 
-For an Apple Watch, follow [the Watch steps](apple-watch.md). The Watch needs its own first approval even when the iPhone is already paired.
-
-1. Open Companion and enable Bluetooth. Follow [the offline setup guide](offline-installation-certificates.md) to trust your signing computer. Keep its private key on the computer. If needed, open **Manage permissions and startup** to grant playback access. Disconnect any current controller before adding a new phone.
-2. If **Use computer certificate** is shown, choose it. Otherwise choose **Set up first phone** or **Set up a new phone**. Tap **Enable phone control** first if shown.
+1. Open Companion and enable Bluetooth. Follow [the offline setup guide](offline-installation-certificates.md) to trust your signing computer. Keep its private key on the computer. If needed, open **More options → Manage permissions and startup** to grant playback access. Disconnect any current controller before adding a new phone.
+2. Open **More options → Use a computer certificate** when available. Otherwise choose **Set up first phone** or **Set up a new phone**. Tap **Enable phone control** first if shown.
 3. On the phone, open Remote and tap **Connect** from Player or Setup. Allow Bluetooth or Nearby Devices access. Choose the intended player if a list appears.
 4. If you see **Connecting** but no Bluetooth prompt, swipe down on the player and on any Android phone. Open **Pairing request** in the notifications. On iPhone, check the system prompt. Confirm only matching codes. Contacts and call history are unnecessary.
 5. When Remote shows **Installation ID**, [save and sign the request on your computer](offline-installation-certificates.md#2-certify-one-phone-or-watch). Transfer the public files over USB. In Companion choose **Import installation certificate**. The first setup window has closed. Choose **Reopen phone setup** and **Reconnect for approval** in Remote.
@@ -74,7 +92,7 @@ If Mango opens on the album you last used, Companion 127 checks that folder firs
 
 ### One-time choices on the player
 
-Open **Companion → Manage browsing**. You can leave these options on and close the Companion window.
+Open **Companion → More options → Manage browsing**. You can leave these options on and close the Companion window.
 
 1. Tap **Choose Music folder** and grant access to **Internal storage → Music**. Companion keeps read access only. Remote can now list these folders with the display off. The menu beside **Music** still opens Mango categories.
 2. Enable optional Mango browsing to play a WAV or FLAC through Mango. Enable optional Apple Music browsing for downloaded music. Use **Open Accessibility settings** to grant only the corresponding services. **Version not verified** means the installed version needs separate testing. The current Apple layout was checked on 7.1.0 (1635) in English.
@@ -310,7 +328,7 @@ Open **Player** in DAP Remote. The number beside **Volume** is the level reporte
 
 The slider works with a local playing or paused session. If you see **Read only**, open the selected music app on the DX340, pause other music apps, and check that the output is adjustable. If the wheel, connection or output changes during a drag or confirmation, Remote drops the pending change. If the player already received it, check the returned level before trying again. Check the level again after changing headphones, amplifier or gain.
 
-**Optional limits** are available in **Companion → Phone volume → Optional volume limits and sources**. With one song playing, choose the maximum with the wheel and tap **Use … as maximum**. Turn down to the minimum, listen to both levels and tap **Enable phone control**. This changes the phone to step buttons inside that range. To return to the slider, choose **Use normal volume · clear all limits**. These temporary limits clear if Android detects an output change or Companion restarts. Older versions may require a local range before showing volume controls.
+**Optional limits** are available in **Companion → More options → Phone volume → Optional volume limits and sources**. With one song playing, choose the maximum with the wheel and tap **Use … as maximum**. Turn down to the minimum, listen to both levels and tap **Enable phone control**. This changes the phone to step buttons inside that range. To return to the slider, choose **Use normal volume · clear all limits**. These temporary limits clear if Android detects an output change or Companion restarts. Older versions may require a local range before showing volume controls.
 
 ### If playback or browsing stops
 
@@ -320,7 +338,7 @@ If a song request was interrupted, check Player before trying again. Remote can 
 
 If Mango shows a title but stops, its music index may point to an old file. When offered, use **Open local folders** and select the actual file once. If a page expires, browse again. A second track with the same title can be a different queue entry. Check Player first if you see a selection warning.
 
-If Mango folders say **browsing isn’t running**, open **Companion → Manage browsing → Open Accessibility settings** on the player. If **DAP Mango browsing** (**DX340 Mango browsing** on earlier builds) is already on but stays inactive, turn just that service off and on again. Tap **Browse source library** once on the phone. You can keep using the supported playback controls and native albums without this step.
+If Mango folders say **browsing isn’t running**, open **Companion → More options → Manage browsing → Open Accessibility settings** on the player. If **DAP Mango browsing** (**DX340 Mango browsing** on earlier builds) is already on but stays inactive, turn just that service off and on again. Tap **Browse source library** once on the phone. You can keep using the supported playback controls and native albums without this step.
 
 **Find a song without waking the player.** On Remote 78, open **Queue** and tap the magnifying glass. Search by title. A result keeps its original number, which helps if two recordings have the same name. Your search text stays on the phone. If there are more titles to check, scroll toward the end or tap **Search further in queue**. Tap the song once to play it. To leave search, tap **Cancel** on iPhone or the top-right × on Android.
 

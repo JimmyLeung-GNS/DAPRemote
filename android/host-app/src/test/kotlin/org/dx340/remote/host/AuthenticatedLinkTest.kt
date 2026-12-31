@@ -50,6 +50,219 @@ class AuthenticatedLinkTest {
         return certified.copy(approved = true)
     }
 
+    private fun accountHello() = request("HELLO", null, JSONObject().put("appAuth", "DAS1")
+        .put("appCert", "DIC1").put("appKey", remote.encodedKey).put("accountApproval", "DAC1"))
+
+    @Test fun accountProofStillNeedsLocalCodeExactTicketAndAppKey() {
+        val keys = OwnerFixture()
+        val window = PairingWindow<String> { 42L }
+        val permit = OwnerPin.Permit(OwnerPin.Use.ACCOUNT, 1_000L) { 42L }
+        window.openAccount(permit, keys.authority)
+        assertThrows(IllegalStateException::class.java) { window.openAccount(permit, keys.authority) }
+        val ticket = window.directTicket!!
+        val greeting = link.read(accountHello(), epoch, none, true, ticket) as AuthenticatedLink.Greeting
+        assertEquals("DAC1", greeting.data.getString("accountApproval"))
+        assertTrue(greeting.data.getBoolean("compareCode"))
+        assertNull(link.comparison(ticket, none))
+        assertFalse(greeting.data.has("directApproval"))
+        assertFalse(greeting.data.getBoolean("needsCertificate"))
+        val challenge = greeting.data.getString("challenge")
+        remote.begin("DAS1", challenge)
+        val binding = challenge + "|" + remote.encodedKey
+        val args = JSONObject().put("accountProof", keys.proof(binding))
+        val input = link.read(remote.sign(request("AUTHORIZE", args = args)), epoch, none, true, ticket)
+            as AuthenticatedLink.Account
+        val code = checkNotNull(remote.verificationCode)
+        assertEquals(binding, input.binding)
+        assertNull(link.directPin(code, ticket, none))
+        val verified = keys.authority.verifySession(args.getString("accountProof"), input.binding, keys.now)
+        assertThrows(IllegalStateException::class.java) { link.acceptAccount(input, AccountWindow(keys.authority), verified) }
+        link.acceptAccount(input, ticket, verified)
+        assertThrows(IllegalStateException::class.java) { link.acceptAccount(input, ticket, verified) }
+        assertTrue(window.request("phone", link))
+        assertFalse(link.trusted(none))
+        assertTrue(link.read(remote.sign(request("GET_STATE")), epoch, none, true, ticket) is AuthenticatedLink.Refused)
+        assertNull(link.directPin(code.dropLast(1), ticket, none))
+        assertNull(link.directPin(code, ticket, certified))
+        assertNull(link.directPin(code, Any(), none))
+        val shown = checkNotNull(link.comparison(ticket, none))
+        assertEquals(code, shown.digits)
+        assertNull(link.directPin(code, ticket, none))
+        val grant = certified.copy(certificate = "sealed", approved = true, direct = true, accountOwner = verified.fingerprint)
+        assertThrows(IllegalStateException::class.java) { link.bindDirect(grant.copy(accountOwner = null)) }
+        assertEquals(PairingWindow.Result.APPROVED, window.approve(window.pending!!, link, true, true,
+            link.confirmedKey(shown, ticket, none) == grant.pin) { link.bindDirect(grant) })
+        assertTrue(link.trusted(grant))
+        assertFalse(link.trusted(grant.copy(approved = false)))
+        assertTrue(link.read(remote.sign(request("AUTHORIZE")), epoch, grant, false) is AuthenticatedLink.Verified)
+        val fresh = AuthenticatedLink()
+        val next = client()
+        start(fresh, next, grant, false)
+        assertTrue(fresh.read(next.sign(request("AUTHORIZE")), epoch, grant, false) is AuthenticatedLink.Verified)
+    }
+
+    @Test fun accountAndDirectAndCertificateSetupCannotBeInterchanged() {
+        val window = AccountWindow(OwnerFixture().authority)
+        for (other in listOf(null, Any())) {
+            assertTrue(AuthenticatedLink().read(accountHello(), epoch, none, true, other) is AuthenticatedLink.Refused)
+        }
+        for (bad in listOf(hello(remote), directHello())) {
+            assertTrue(AuthenticatedLink().read(bad, epoch, none, true, window) is AuthenticatedLink.Refused)
+        }
+        assertTrue(AuthenticatedLink().read(accountHello(), epoch, none, false, window) is AuthenticatedLink.Refused)
+        assertTrue(AuthenticatedLink(testOnly = true).read(accountHello(), epoch, none, true, window) is AuthenticatedLink.Refused)
+        val greeting = link.read(accountHello(), epoch, none, true, window) as AuthenticatedLink.Greeting
+        remote.begin("DAS1", greeting.data.getString("challenge"))
+        for (bad in listOf(JSONObject().put("directProof", "x"), JSONObject().put("certificateProof", "x"), JSONObject())) {
+            val input = remote.sign(request("AUTHORIZE", args = bad))
+            assertTrue(link.read(input, epoch, none, true, window) is AuthenticatedLink.Refused)
+        }
+        assertNull(link.directPin(checkNotNull(remote.verificationCode), window, none))
+    }
+
+    private fun playerTicket() = PlayerWindow(OwnerPin.Permit(OwnerPin.Use.PLAYER, 12_000) { 0 })
+
+    @Test fun signedIphone42WithOwnerPinAndCodeReconnectsWithoutComputer() {
+        verifyPlayerApproval("iphone", JSONObject().put("musicLyricsZlib", true).put("mangoTime", false))
+    }
+
+    @Test fun signedWatch16ReusesApprovalForAStateReadWithoutThePhone() {
+        val watch = JSONObject().put("musicLyricsZlib", true).put("mangoTime", true)
+            .put("watchUpdates", true).put("watchLyrics", true).put("watchArtwork", true)
+        verifyPlayerApproval("watch", watch)
+    }
+
+    private fun verifyPlayerApproval(name: String, flags: JSONObject) {
+        val pairing = PairingWindow<String> { 0L }
+        val permit = OwnerPin.Permit(OwnerPin.Use.PLAYER, 30_000L) { 0L }
+        pairing.openPlayer(permit)
+        val ticket = pairing.directTicket as PlayerWindow
+        assertThrows(IllegalStateException::class.java) { pairing.openPlayer(permit) }
+        val greeting = link.read(hello(remote), epoch, none, true, ticket) as AuthenticatedLink.Greeting
+        assertEquals("DIC1", greeting.data.getString("appCert"))
+        assertFalse(greeting.data.getBoolean("needsCertificate"))
+        assertFalse(greeting.data.has("directApproval"))
+        assertFalse(greeting.data.has("accountApproval"))
+        assertFalse(greeting.data.has("verificationCode"))
+        assertTrue(greeting.data.getBoolean("compareCode"))
+        assertNull(link.comparison(ticket, none))
+        assertTrue(AuthenticatedLink().read(hello(remote),epoch,none,true,ticket) is AuthenticatedLink.Refused)
+        remote.begin("DAS1", greeting.data.getString("challenge"))
+        val code = checkNotNull(remote.verificationCode)
+        assertNull(link.directPin(code, ticket, none))
+        fun send(op: String, opts: JSONObject = JSONObject()) =
+            link.read(remote.sign(request(op, args = opts)), epoch, none, true, ticket)
+        assertTrue(send("AUTHORIZE", flags) is AuthenticatedLink.Enrollment)
+        assertTrue(pairing.request(name, link))
+        assertTrue(send("GET_STATE") is AuthenticatedLink.Refused)
+        assertNull(link.directPin(code, playerTicket(), none))
+        assertNull(link.directPin(code, ticket, certified))
+        assertNull(link.approvalPin(code, none))
+        val waiting = checkNotNull(pairing.pending)
+        assertEquals(PairingWindow.Result.WRONG_CODE, pairing.approve(waiting, link, true, true,
+            link.directPin(code.dropLast(1), ticket, none) != null) { fail() })
+        assertEquals(PairingWindow.Result.DENIED, pairing.approve(waiting, link, false, true, true) { fail() })
+        assertEquals(PairingWindow.Result.DENIED, pairing.approve(waiting, Any(), true, true, true) { fail() })
+        val storage = mutableMapOf<String, Any>("AA:10:20:30:40:50" to true)
+        fun store() = ControllerApprovalStore({ storage.toMap() }, { changes ->
+            changes.forEach { (key,value) -> if (value == null) storage.remove(key) else storage[key] = value }
+            true
+        }, { 1_800_000_000_000L }, { java.security.MessageDigest.getInstance("SHA-256").digest(it) })
+        val address = storage.keys.single()
+        assertNull(store().pin(address))
+        assertNull(link.directPin(code, ticket, none))
+        val shown = checkNotNull(link.comparison(ticket, none))
+        assertSame(shown, link.comparison(ticket, none))
+        assertEquals(code, shown.digits)
+        assertNull(link.confirmedKey(AuthenticatedLink.Comparison(code), ticket, none))
+        assertNull(link.confirmedKey(shown, playerTicket(), none))
+        assertNull(link.confirmedKey(shown, ticket, certified))
+        val pin = link.confirmedKey(shown, ticket, none)
+        assertEquals(certified.knownKey, pin)
+        assertEquals(PairingWindow.Result.APPROVED, pairing.approve(waiting, link, true, true, pin != null) {
+            link.bindDirect(store().approveDirect(address, checkNotNull(pin), player = ticket))
+        })
+        assertNull(pairing.directTicket)
+        val saved = store().trust(address)
+        assertTrue(saved.onPlayer)
+        assertNull(link.comparison(ticket, none))
+        assertNull(link.confirmedKey(shown, ticket, none))
+        assertFalse(saved.computerApproved)
+        assertTrue(link.trusted(saved))
+        assertTrue(link.read(remote.sign(request("AUTHORIZE", args = flags)), epoch, saved, false) is AuthenticatedLink.Verified)
+        val next = client()
+        val fresh = AuthenticatedLink()
+        start(fresh, next, saved, setup = false)
+        assertFalse(fresh.trusted(saved))
+        assertTrue(fresh.read(next.sign(request("AUTHORIZE", args = flags)), epoch, saved, false) is AuthenticatedLink.Verified)
+        assertTrue(fresh.trusted(saved))
+        if (flags.optBoolean("watchUpdates")) {
+            val read = JSONObject().put("mangoTime", true)
+            assertTrue(fresh.read(next.sign(request("GET_STATE", args = read)), epoch, saved, false)
+                is AuthenticatedLink.Verified)
+        }
+        assertTrue(AuthenticatedLink().read(hello(client(identity())), epoch, saved, false) is AuthenticatedLink.Refused)
+        assertFalse(fresh.trusted(none))
+    }
+
+    @Test fun playerVerificationIsNeverASilentFallbackAndDoesNotAcceptMixedModes() {
+        val ticket = playerTicket()
+        val normal = AuthenticatedLink().read(hello(remote), epoch, none, true) as AuthenticatedLink.Greeting
+        assertTrue(normal.data.getBoolean("needsCertificate"))
+        assertTrue(link.read(hello(remote), epoch, none, false, ticket) is AuthenticatedLink.Refused)
+        assertTrue(link.read(hello(remote), epoch, certified, true, ticket) is AuthenticatedLink.Refused)
+        assertTrue(AuthenticatedLink(true).read(hello(remote), epoch, none, true, ticket) is AuthenticatedLink.Refused)
+        val unknown = request("HELLO", null, JSONObject().put("appAuth", "DAS1").put("appCert", "DIC1")
+            .put("appKey", remote.encodedKey).put("directApproval", "unknown"))
+        assertTrue(link.read(unknown, epoch, none, true, ticket) is AuthenticatedLink.Refused)
+        val signedIn = request("HELLO", null, JSONObject().put("appAuth","DAS1").put("appCert","DIC1")
+            .put("appKey",remote.encodedKey).put("accountApproval","DAC1"))
+        assertTrue(link.read(signedIn,epoch,none,true,ticket) is AuthenticatedLink.Refused)
+        val greeting = link.read(hello(remote), epoch, none, true, ticket) as AuthenticatedLink.Greeting
+        remote.begin("DAS1", greeting.data.getString("challenge"))
+        val code = checkNotNull(remote.verificationCode)
+        for (name in listOf("certificateProof","directProof","accountProof","directChain","mangoTime")) {
+            val bad = JSONObject().put(name, "not a flag")
+            assertTrue(link.read(remote.sign(request("AUTHORIZE", args=bad)),epoch,none,true,ticket) is AuthenticatedLink.Refused)
+            assertNull(link.directPin(code,ticket,none))
+            assertNull(link.comparison(ticket, none))
+        }
+        val flags = JSONObject().put("musicLyricsZlib",true).put("mangoTime",true)
+            .put("watchLyrics",true).put("watchArtwork",true).put("watchUpdates",true)
+        assertTrue(link.read(remote.sign(request("AUTHORIZE",args=flags)),epoch,none,true,playerTicket()) is AuthenticatedLink.Refused)
+        assertTrue(link.read(remote.sign(request("AUTHORIZE",args=flags)),epoch,none,false,ticket) is AuthenticatedLink.Refused)
+        assertNull(link.directPin(code,ticket,none))
+        assertTrue(link.read(remote.sign(request("AUTHORIZE",args=flags)),epoch,none,true,ticket) is AuthenticatedLink.Enrollment)
+        assertNull(link.directPin(code,ticket,none))
+        assertEquals(code, link.comparison(ticket, none)?.digits)
+        assertThrows(IllegalStateException::class.java) {
+            link.bindDirect(certified.copy(direct = true, approved = true))
+        }
+    }
+
+    @Test fun playerWindowNeedsFreshOwnerConsentExpiresAndRejectsUnsignedApproval() {
+        var time = 1000L
+        val setup = PairingWindow<String> { time }
+        for (use in OwnerPin.Use.entries.filter { it != OwnerPin.Use.PLAYER }) {
+            assertThrows(IllegalStateException::class.java) {
+                setup.openPlayer(OwnerPin.Permit(use, time + 1000) { time })
+            }
+            assertNull(setup.directTicket)
+        }
+        setup.openPlayer(OwnerPin.Permit(OwnerPin.Use.PLAYER, time + 1000) { time })
+        val ticket = checkNotNull(setup.directTicket)
+        link.read(hello(remote),epoch,none,true,ticket)
+        assertThrows(SecurityException::class.java) {
+            link.read(request("AUTHORIZE",args=JSONObject()),epoch,none,true,ticket)
+        }
+        assertTrue(setup.request("phone",link))
+        time += 60_000
+        assertEquals(PairingWindow.Result.DENIED,setup.approve(setup.pending!!,link,true,true,true) { fail() })
+        setup.disconnected("phone")
+        assertNull(setup.directTicket)
+        assertNull(setup.pending)
+    }
+
     private fun directHello() = request("HELLO", null, JSONObject().put("appAuth", "DAS1")
         .put("appCert", "DIC1").put("appKey", remote.encodedKey).put("directApproval", "DPA1"))
 

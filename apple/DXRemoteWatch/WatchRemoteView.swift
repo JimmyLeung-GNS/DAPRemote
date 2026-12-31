@@ -127,7 +127,7 @@ struct WatchRemoteView: View {
 private struct ConnectionView: View {
     let connection: RemoteConnection
     private var phase: String { connection.connectionSetup["phase"] as? String ?? "idle" }
-    private var saved: Bool { connection.connectionSetup["hasSavedPlayer"] as? Bool == true }
+    private var setup: WatchSetup { WatchSetup(connection.connectionSetup) }
 
     var body: some View {
         if connection.canRequestControl {
@@ -164,12 +164,12 @@ private struct ConnectionView: View {
                 Text("Approve on player").font(.headline)
                 if let code = connection.connectionSetup["verificationCode"] as? String {
                     Text("\(code.prefix(4)) \(code.suffix(4))").font(.title2.monospacedDigit()).privacySensitive()
-                    Text("Enter these digits in Companion.").font(.caption)
+                    Text(setup.approval).font(.caption)
                 }
                 cancel
             case "connecting", "waiting", "retrying", "switching", "preparing", "busy":
                 ProgressView(phase == "switching" ? "Switching…" : "Connecting…")
-                Text(saved ? "Keep the player nearby." : "Confirm matching Bluetooth codes on both devices.")
+                Text(!setup.needsSetup ? "Keep the player nearby." : "Confirm matching Bluetooth codes on both devices.")
                     .font(.caption)
                 cancel
             case "permission":
@@ -180,14 +180,15 @@ private struct ConnectionView: View {
                 Text("Bluetooth is unavailable.")
             default:
                 if phase == "moved" { Text("Control moved to another device.").font(.caption) }
-                if connection.connectionSetup["needsAppSetup"] as? Bool == true {
-                    Text("Open phone setup on the player to verify this Watch once.").font(.caption)
+                if setup.needsSetup {
+                    Text("On your player, tap Add phone and enter your PIN. Then tap Connect here.")
+                        .font(.caption)
                 }
-                Button(saved ? "Reconnect" : "Connect") { connection.connectPlayer() }
+                Button(setup.action) { connection.connectPlayer() }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityLabel(saved ? "Reconnect to your player" : "Connect to your player")
+                    .accessibilityLabel("\(setup.action) to your player")
                 if phase == "failed" { Text(connection.status).font(.caption) }
-                if saved {
+                if setup.saved {
                     if !connection.title.isEmpty {
                         Text("Last known track").font(.caption2).foregroundStyle(.secondary)
                         TrackLabel(title: connection.title, artist: connection.artist,
@@ -195,9 +196,6 @@ private struct ConnectionView: View {
                             .equatable()
                     }
                     Button("Find a player") { connection.searchPlayers() }
-                } else {
-                    Text("For first setup, disconnect other remotes. On your player, tap Set up a new phone. Tap Connect here within 60 seconds.")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
         }

@@ -1,4 +1,5 @@
 import Flutter
+import AuthenticationServices
 import UIKit
 import Observation
 import CoreBluetooth
@@ -13,7 +14,12 @@ import UniformTypeIdentifiers
     private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
     private var translation: Task<Void, Never>?
     private var fileReply: FlutterResult?
-    private enum Document { case lyrics, collection, cover }
+    private enum Document { case lyrics, collection, cover, backup, exportBackup }
+    private var backupFolder: URL?
+    private var accountBrowser: ASWebAuthenticationSession?
+    private var accountWindow: AccountWindow?
+    private var accountReply: FlutterResult?
+    private var accountRequest: UUID?
     private var picking: Document = .lyrics
     private weak var documentPickerController: UIDocumentPickerViewController?
     override init() {
@@ -103,10 +109,64 @@ import UniformTypeIdentifiers
         releaseArtworkScreen()
         observationGeneration += 1; events = nil; return nil
     }
-    private func openFile(_ result: @escaping FlutterResult, kind: Document) {
+    @MainActor private final class AccountWindow: NSObject, ASWebAuthenticationPresentationContextProviding {
+        let window: UIWindow
+        init(_ window: UIWindow) { self.window = window }
+        func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window }
+    }
+
+    private func completeLogin(_ url: URL? = nil) {
+        let reply = accountReply
+        accountRequest = nil
+        accountReply = nil
+        accountBrowser = nil
+        accountWindow = nil
+        reply?(url?.absoluteString)
+    }
+
+    private func signIn(_ text: String, _ result: @escaping FlutterResult) {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState == .foregroundActive }.flatMap { $0.windows }
-        guard fileReply == nil, let presenter = windows.first(where: { $0.isKeyWindow })?.rootViewController,
+        guard let window = windows.first(where: { $0.isKeyWindow }),
+              window.rootViewController?.presentedViewController == nil,
+              accountBrowser == nil, fileReply == nil, text.utf8.count <= 4096,
+              let url = URL(string: text), url.scheme == "https", url.host != nil, url.path == "/authorize",
+              url.user == nil, url.password == nil, url.fragment == nil else {
+            result(FlutterError(code: "SIGN_IN", message: "Close other sheets before signing in.", details: nil)); return
+        }
+        let request = UUID()
+        let finish: ASWebAuthenticationSession.CompletionHandler = { [weak self] callback, _ in
+            Task { @MainActor [weak self] in
+                guard let self, accountRequest == request else { return }
+                completeLogin(callback)
+            }
+        }
+        let browser: ASWebAuthenticationSession
+        if #available(iOS 17.4, *) {
+            browser = ASWebAuthenticationSession(url: url, callback: .customScheme("org.dx340.remote.account"),
+                completionHandler: finish)
+        } else {
+            browser = ASWebAuthenticationSession(url: url, callbackURLScheme: "org.dx340.remote.account",
+                completionHandler: finish)
+        }
+        accountWindow = AccountWindow(window)
+        browser.presentationContextProvider = accountWindow
+        browser.prefersEphemeralWebBrowserSession = true
+        accountRequest = request
+        accountReply = result
+        accountBrowser = browser
+        if !browser.start() { completeLogin() }
+    }
+
+    private func discardExport() {
+        if let folder = backupFolder { try? FileManager.default.removeItem(at: folder) }
+        backupFolder = nil
+    }
+
+    private func openFile(_ result: @escaping FlutterResult, kind: Document, backup: String? = nil) {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }.flatMap { $0.windows }
+        guard fileReply == nil, accountBrowser == nil, let presenter = windows.first(where: { $0.isKeyWindow })?.rootViewController,
               presenter.presentedViewController == nil else {
             result(FlutterError(code: "BUSY", message: "Return to Remote and close the current sheet.", details: nil))
             return
@@ -114,7 +174,25 @@ import UniformTypeIdentifiers
         // Some providers advertise LRC as data. Validate the extension and
         // bounded stream ourselves. No persistent bookmark or file copy.
         let types: [UTType] = kind == .cover ? [.jpeg, .png] : [.data]
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
+        let picker: UIDocumentPickerViewController
+        if kind == .exportBackup {
+            do {
+                guard let bytes = backup?.data(using: .utf8), (1...2048).contains(bytes.count),
+                      let fields = try JSONSerialization.jsonObject(with: bytes) as? [String: String],
+                      fields["format"] == "DAB1", fields.count == 6 else { throw CocoaError(.fileWriteUnknown) }
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                backupFolder = folder
+                let target = folder.appendingPathComponent("DAP Remote.dapbackup")
+                try bytes.write(to: target, options: [.atomic, .completeFileProtection])
+                picker = UIDocumentPickerViewController(forExporting: [target], asCopy: true)
+            } catch {
+                discardExport()
+                result(FlutterError(code: "BACKUP", message: "Couldn’t prepare the backup.", details: nil)); return
+            }
+        } else {
+            picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
+        }
         picker.allowsMultipleSelection = false
         picker.delegate = self
         picking = kind
@@ -125,16 +203,28 @@ import UniformTypeIdentifiers
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         guard controller === documentPickerController else { return }
         let reply = fileReply
+        discardExport()
         fileReply = nil
         reply?(nil)
     }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard controller === documentPickerController, let result = fileReply else { return }
-        let limit = picking == .lyrics ? 65536 : 8 * 1024 * 1024
-        let code = picking == .cover ? "INVALID_COVER" : "INVALID_LYRICS"
+        if picking == .exportBackup {
+            fileReply = nil
+            discardExport()
+            result(urls.count == 1)
+            return
+        }
+        let backup = picking == .backup
+        let limit = backup ? 2048 : (picking == .lyrics ? 65536 : 8 * 1024 * 1024)
+        let code = backup ? "INVALID_BACKUP" : (picking == .cover ? "INVALID_COVER" : "INVALID_LYRICS")
         let hint: String
         let endings: [String]
         switch picking {
+        case .exportBackup: return
+        case .backup:
+            hint = "Choose your .dapbackup file."
+            endings = [".dapbackup"]
         case .collection:
             hint = "Choose a local .dx340-lyrics.json file up to 8 MB."
             endings = [".dx340-lyrics.json"]
@@ -167,7 +257,8 @@ import UniformTypeIdentifiers
                 return error == nil ? value : nil
             }.value
             fileReply = nil
-            if let bytes { result(FlutterStandardTypedData(bytes: bytes)) }
+            if backup, let bytes { result(String(data: bytes, encoding: .utf8)) }
+            else if let bytes { result(FlutterStandardTypedData(bytes: bytes)) }
             else { result(FlutterError(code: code, message: hint, details: nil)) }
         }
     }
@@ -240,6 +331,13 @@ import UniformTypeIdentifiers
                 releaseArtworkScreen()
             }
             result(nil); return
+        case "openAccountSignIn": signIn(args["url"] as? String ?? "", result); return
+        case "cancelAccountSignIn":
+            accountBrowser?.cancel()
+            completeLogin()
+            result(nil); return
+        case "openAccountBackup": openFile(result, kind: .backup); return
+        case "saveAccountBackup": openFile(result, kind: .exportBackup, backup: args["backup"] as? String); return
         case "pickLyricsFile": openFile(result, kind: .lyrics); return
         case "pickCoverFile": openFile(result, kind: .cover); return
         case "pickLyricsCollection": openFile(result, kind: .collection); return
@@ -340,7 +438,10 @@ import UniformTypeIdentifiers
             #endif
             return
         case "scan": remote.scan()
-        case "connectPlayer": remote.connectPlayer()
+        case "connectPlayer": remote.connectPlayer(account: args["account"] as? Bool == true)
+        case "authorizeAccount":
+            result(remote.authorizeAccount(binding: args["binding"] as? String ?? "",
+                proof: args["proof"] as? String ?? "")); return
         case "searchPlayers": remote.searchPlayers()
         case "searchNearby":
             guard let player = args["player"] as? String, remote.searchNearby(player: player) else {

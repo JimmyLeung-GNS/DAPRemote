@@ -29,16 +29,21 @@
       "required": ["args"],
       "properties": {"args": {
         "required": ["appAuth", "appKey", "appCert"],
+        "not": {"required": ["directApproval", "accountApproval"]},
         "properties": {
           "appAuth": {"const": "DAS1"},
           "appCert": {"const": "DIC1"},
           "directApproval": {"const": "DPA1"},
+          "accountApproval": {"const": "DAC1"},
           "appKey": {"type": "string", "pattern": "^MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE[A-Za-z0-9+/]{86}==$"}
         }
       }}
     }, "else": {"required": ["hostEpoch"], "properties": {"hostEpoch": {"minLength": 1}}}},
     {"if": {"properties": {"type": {"const": "AUTHORIZE"}}}, "then": {
-      "properties": {"args": {"$ref": "#/$defs/androidProof", "properties": {
+      "properties": {"args": {"$ref": "#/$defs/androidProof",
+        "not": {"required": ["accountProof"], "anyOf": [{"required": ["directChain"]}, {"required": ["certificateProof"]}]},
+        "properties": {
+        "accountProof": {"type": "string", "maxLength": 340, "pattern": "^DAC1\\|[1-9][0-9]{9}\\|[1-9][0-9]{9}\\|[A-Za-z0-9+/]{43}=\\|[A-Za-z0-9+/]{86}==\\|[A-Za-z0-9+/]{86}==$"},
         "approvalTest": {"const": "DPT1"},
         "certificateProof": {"type": "string", "minLength": 12, "maxLength": 96, "pattern": "^[A-Za-z0-9+/]+={0,2}$"},
         "watchUpdates": {"type": "boolean"},

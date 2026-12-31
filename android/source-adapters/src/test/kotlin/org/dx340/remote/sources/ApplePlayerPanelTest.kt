@@ -84,6 +84,88 @@ class ApplePlayerPanelTest {
             node("0.4.4.6", "player_queue", image, description = "Player Queue").copy(clickable = true)
         )
 
+    // Reduced 7.1.0 shape from the DX340 while the full player controls
+    // have faded. The first visible row is clipped to its translation.
+    private val hidden = listOf(
+        node("0.4.0", "current_player_item", "android.widget.LinearLayout").copy(clickable = true),
+        node("0.4.0.0", "lyrics_thumbnail_container", "androidx.cardview.widget.CardView", description = "Album Artwork"),
+        node("0.4.0.1", "mini_player_title", label, "Here"),
+        node("0.4.0.2", "mini_player_subtitle", label, "Band"),
+        node("0.4.1", "lyrics_main_content", list),
+        node("0.4.1.0", "karaoke_lyrics_line_container"),
+        node("0.4.1.0.22", "lyrics_translation_line", label),
+        node("0.4.1.1", "karaoke_lyrics_line_container"),
+        node("0.4.1.1.0", "song_lyrics_word", label),
+        node("0.4.1.1.1", "pronunciation_word", label),
+        node("0.4.1.1.2", "song_lyrics_word", label),
+        node("0.4.1.1.3", "lyrics_translation_line", label)
+    )
+
+    @Test fun visibleLyricsWithoutButtonsKeepTranslationsAndNeverOfferAnAction() {
+        val nodes = base + playlist + hidden
+        val panel = requireNotNull(AppleLyrics.inspect(nodes, track))
+        assertTrue(panel.selected && panel.expanded)
+        assertNull(panel.mini)
+        assertNull(panel.lyrics)
+        assertEquals(listOf("0.4.1.1"), panel.lines)
+        val values = mapOf("0.4.1.0.22" to "Clipped", "0.4.1.1.0" to "Test ",
+            "0.4.1.1.1" to "ignored", "0.4.1.1.2" to "row", "0.4.1.1.3" to "測試列")
+        val silent = AppleLyrics.TextCapture(false)
+        for (n in nodes) silent.visit(n.path, n.parent, n.id) { fail("Unexpected text read"); "" }
+        assertTrue(silent.text.isEmpty())
+        assertNull(AppleLyrics.display(panel, silent.text))
+        assertEquals(AppleLyrics.Display("Test row\n測試列", null, true, listOf(1)), AppleLyrics.display(panel, values))
+        assertNull(AppleLyrics.display(panel, values - "0.4.1.1.0"))
+        val line = hidden.take(5) + node("0.4.1.2", "song_lyrics_line", label)
+        assertEquals(listOf("0.4.1.2"), AppleLyrics.inspect(base + line, track)?.lines)
+    }
+
+    @Test fun hiddenLyricsAllowOnlyConfirmedNavigationAboveTheVerifiedPlaylist() {
+        val view = requireNotNull(inspect(playlist + hidden))
+        assertEquals(Panel.LYRICS, view.panel)
+        assertEquals(Page.PLAYLIST, view.page)
+        val next = albums.map {
+            when (it.id) {
+                id + "toolbar_title" -> it.copy(text = "Playlists")
+                id + "library_details_list" -> it.copy(className = list)
+                else -> it
+            }
+        }
+        val section = requireNotNull(inspect(next + hidden))
+        assertEquals(Page.SECTION, section.page)
+        val nav = Navigation()
+        assertFalse(nav.ready(view, 0))
+        assertFalse(nav.ready(view, 199))
+        assertTrue(nav.ready(view, 200))
+        nav.sent(view)
+        assertFalse(nav.ready(view, 500))
+        assertFalse(nav.ready(section, 700))
+        assertTrue(nav.ready(section, 901))
+        nav.sent(section)
+        assertFalse(nav.ready(view, 1200))
+        assertNull(inspect(playlist.dropLast(1) + hidden))
+        assertNull(inspect(hidden))
+    }
+
+    @Test fun missingControlsNeverAuthorizeAStaleTrackQueueDialogOrPartialTree() {
+        val original = base + playlist + hidden
+        fun reject(nodes: List<UiNode>) {
+            assertNull(AppleLyrics.inspect(nodes, track))
+            assertNull(ApplePlayerPanel.inspect(7, nodes, track))
+        }
+        for (n in hidden.take(5)) reject(original - n)
+        reject(original.filterNot { it.id == id + "song_lyrics_word" })
+        reject(original.map { if (it.text == track.title) it.copy(text = "Changed") else it })
+        reject(original.map { if (it.text == track.artist) it.copy(text = "Guest") else it })
+        reject(original.map { if (it.id == id + "lyrics_main_content") it.copy(enabled = false) else it })
+        reject(original.map { if (it.id == id + "lyrics_thumbnail_container") it.copy(description = "Other") else it })
+        reject(original + node("0.0.1", "", "android.view.View", "Prompt"))
+        reject(original + node("0.4.2", "player_controls").copy(enabled = false))
+        for (name in listOf("player_controls", "player_lyrics", "queue_main_content", "current_player_item",
+                "mini_player_content", "lyrics_main_content", "message"))
+            reject(original + node("0.4.2", name))
+    }
+
     @Test fun emptyLyricsOverSongsPermitsOnlyNavigationAfterTwoStableSamples() {
         val nodes = songs + emptyLyrics
         val view = requireNotNull(inspect(nodes))

@@ -80,6 +80,7 @@ object AppAuthentication {
         private val nonce = ByteArray(32).also(random::nextBytes)
         val challenge: String = Base64.getEncoder().encodeToString(nonce)
         val pin = InstallationRequest.fingerprint(key.encoded)
+        val accountBinding get() = challenge + "|" + Base64.getEncoder().encodeToString(key.encoded)
         fun testBinding() = ApprovalTestProtocol.binding(nonce, key.encoded)
         fun directBinding(checkOnly: Boolean = false) = DirectApproval.binding(challenge,
             Base64.getEncoder().encodeToString(key.encoded), checkOnly)
@@ -89,6 +90,11 @@ object AppAuthentication {
         }
         private val verifier = Verifier(key, nonce)
         fun trusted(savedPin: String?) = verifier.proven && pin == savedPin
+        /** Local display only. Do not put these digits in a reply or diagnostics. */
+        fun comparisonDigits(): String {
+            check(verifier.proven)
+            return code(key, nonce)
+        }
         fun matchesCode(input: String): Boolean = verifier.proven && input == code(key, nonce)
         fun verify(packet: ByteArray): ByteArray = verifier.verify(packet)
     }

@@ -87,17 +87,25 @@ object AppleLyrics {
                 !matches(mini, "mini_player_title", "mini_player_artist")) return null
             return Panel(mini.path, null, false, null, emptyList(), null)
         }
-        if (controls == null || controls.className != "android.view.ViewGroup") return null
         val current = child(coordinator, "current_player_item")
         if (current != null) {
             if (!matches(current, "mini_player_title", "mini_player_subtitle")) return null
         } else if (!matches(coordinator, "title", "subtitle")) return null
-        val action = nodes.singleOrNull {
-            it.parent == controls.path && it.id == PREFIX + "player_lyrics" &&
-                it.className == "android.widget.ImageView" && it.description == "View Full Lyrics"
-        } ?: return null
+        val action = if (controls == null) {
+            // On 7.1 the transport controls fade while the lyrics stay visible.
+            // A confirmed open panel has no button to press in this state.
+            if (current == null || !visibleLyricsOnly(nodes, coordinator, current)) return null
+            null
+        } else {
+            if (controls.className != "android.view.ViewGroup") return null
+            nodes.singleOrNull {
+                it.parent == controls.path && it.id == PREFIX + "player_lyrics" &&
+                    it.className == "android.widget.ImageView" && it.description == "View Full Lyrics"
+            } ?: return null
+        }
+        val selected = action?.selected ?: true
         val list = child(coordinator, "lyrics_main_content")?.takeIf {
-            it.className == "androidx.recyclerview.widget.RecyclerView" && current != null && action.selected
+            it.className == "androidx.recyclerview.widget.RecyclerView" && current != null && selected
         }
         val timedLines = mutableMapOf<String, TimedLine>()
         val lines = if (list == null) emptyList() else {
@@ -121,9 +129,36 @@ object AppleLyrics {
         val credit = list?.let { child(it, "writers_credits_line") }?.takeIf {
             it.className == "android.widget.TextView"
         }?.path
-        return Panel(null, action.path.takeIf { action.enabled && action.clickable }, action.selected,
+        if (controls == null && lines.isEmpty()) return null
+        return Panel(null, action?.takeIf { it.enabled && it.clickable }?.path, selected,
             list?.path, lines, credit, expanded = true, timedLines = timedLines)
     }
+
+    // Accept only the observed full-screen header and lyric list. The live
+    // title and artist already matched. An incomplete or competing control
+    // tree must never be mistaken for a panel with hidden controls.
+    private fun visibleLyricsOnly(nodes: List<UiNode>, coordinator: UiNode, current: UiNode): Boolean {
+        if (coordinator.parent != "0" || !coordinator.enabled || coordinator.clickable ||
+            current.className != "android.widget.LinearLayout" || !current.clickable ||
+            nodes.any { it.id in incompatible || it.id.startsWith("android:id/") ||
+                it.className == "android.widget.EditText" }) return false
+        val panel = nodes.filter { it.parent == coordinator.path }
+        if (panel.size != 2 || nodes.count { it.id == PREFIX + "player_coordinator" } != 1 ||
+            nodes.count { it.id == PREFIX + "current_player_item" } != 1 ||
+            nodes.count { it.id == PREFIX + "lyrics_main_content" } != 1) return false
+        val cover = nodes.singleOrNull { it.id == PREFIX + "lyrics_thumbnail_container" } ?: return false
+        if (cover.parent != current.path || !cover.enabled ||
+            cover.className != "androidx.cardview.widget.CardView" || cover.description != "Album Artwork") return false
+        val dialog = nodes.singleOrNull { it.id == PREFIX + "dialogs_host" } ?: return false
+        if (dialog.parent != coordinator.parent || dialog.className != "androidx.compose.ui.platform.ComposeView" ||
+            !dialog.enabled) return false
+        val empty = nodes.singleOrNull { it.path.startsWith(dialog.path + ".") } ?: return false
+        return empty.parent == dialog.path && empty.id.isEmpty() && empty.className == "android.view.View" &&
+            !empty.clickable && empty.text.isEmpty() && empty.description.isEmpty()
+    }
+
+    private val incompatible = setOf("player_controls", "player_lyrics", "player_queue", "mini_player_content",
+        "queue_main_content", "queue_thumbnail_container", "play_pause").mapTo(mutableSetOf()) { PREFIX + it }
 
     // On a line-timed track each RecyclerView row wraps one whole line. A
     // translation must belong to that very row, never to the next one.

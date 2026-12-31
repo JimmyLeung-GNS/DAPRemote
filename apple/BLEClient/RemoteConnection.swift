@@ -19,6 +19,7 @@ private final class AppSigningSession {
     var verificationCode: String? { needsCertificate ? nil : signer.verificationCode }
     var installationID: String { signer.installationID { Data(SHA256.hash(data: $0)) } }
     private(set) var needsCertificate = false
+    private(set) var compareCode = false
 
     func certificateProof() throws -> String {
         try signer.certificateProof { [key] in try key.signature(for: $0).derRepresentation }
@@ -53,6 +54,7 @@ private final class AppSigningSession {
 
     func begin(_ data: [String: Any]) throws {
         needsCertificate = try AppRequestSigner.certificateRequired(data)
+        compareCode = try AppRequestSigner.comparesCode(data)
         try signer.begin(version: data["appAuth"] as? String ?? "", challenge: data["challenge"] as? String ?? "") {
             Data(SHA256.hash(data: $0))
         }
@@ -162,6 +164,8 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     }
     private var hostEpoch = ""
     private var appAuth: AppSigningSession?
+    private var accountSetup = AccountHandshake()
+    private var verifyingAccount = false
     private var pendingInstallationID: String?
     private var certifyingPlayer: CBPeripheral?
     private var manager: CBCentralManager!
@@ -344,7 +348,15 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
                 "activeSuffix": nearby.activeSuffix ?? "",
                 "savedName": UserDefaults.standard.string(forKey: "approvedPlayerName") ?? "Player",
                 "hasSavedPlayer": approvedID != nil, "needsAppSetup": needsAppSetup, "resumeOnOpen": resumeOnOpen]
-        if phase == "approval" { setup["verificationCode"] = appAuth?.verificationCode }
+        if phase == "approval" {
+            if accountSetup.binding != nil || verifyingAccount {
+                setup["checkingAccount"] = true
+                setup["accountBinding"] = accountSetup.binding
+            } else {
+                setup["verificationCode"] = appAuth?.verificationCode
+                setup["compareCode"] = appAuth?.compareCode == true
+            }
+        }
         if phase == "certificate" { setup["installationID"] = pendingInstallationID }
         return setup
     }
@@ -362,7 +374,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             if pendingQuickConnect {
                 pendingQuickConnect = false
                 if let old = restoredTarget { central.cancelPeripheralConnection(old); restoredTarget = nil }
-                connectPlayer(); return
+                connectPlayer(account: accountSetup.pending); return
             }
             if let restored = restoredTarget {
                 restoredTarget = nil
@@ -415,14 +427,16 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     }
     func scan() { searchPlayers() }
     func searchPlayers() { disconnect(); discoverPlayers(automatic: false) }
-    func connectPlayer() {
+    func connectPlayer(account: Bool = false) {
         guard !authorized, !canRequestControl, !["searching", "connecting", "retrying", "waiting", "approval", "busy", "switching"].contains(connectionPhase) else { return }
+        accountSetup = AccountHandshake()
+        if account { accountSetup.start(at: setupNowMs) }
         guard manager.state == .poweredOn else {
             pendingQuickConnect = manager.state == .unknown || manager.state == .resetting
             connectionPhase = pendingQuickConnect ? "preparing" : (manager.state == .unauthorized ? "permission" : (manager.state == .unsupported ? "unsupported" : "bluetoothOff"))
             status = manager.state == .unsupported ? "Bluetooth is unavailable on this device." : "Allow Bluetooth access and turn on Bluetooth to connect."; return
         }
-        if connectionPhase == "certificate" {
+        if !account && connectionPhase == "certificate" {
             if let player = certifyingPlayer { startLink(player) }
             else { searchPlayers() }
             return
@@ -430,7 +444,11 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         if let id = approvedID,
            let device = manager.retrievePeripherals(withIdentifiers: [id]).first(where: { $0.identifier == id }) {
             startLink(device)
-        } else { disconnect(); discoverPlayers(automatic: true) }
+        } else {
+            disconnect()
+            if account { accountSetup.start(at: setupNowMs) }
+            discoverPlayers(automatic: true)
+        }
     }
     @discardableResult private func resumeSavedPlayer() -> Bool {
         guard PlayerLinkRecovery.canResumeOnOpen(wanted: resumeOnOpen, phase: connectionPhase),
@@ -512,6 +530,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         beginConnection(device, restored: restored && saved)
     }
     func disconnect() {
+        accountSetup = AccountHandshake()
         pendingQuickConnect = false
         resumeOnOpen = false
         if let restoredTarget, manager.state == .poweredOn { manager.cancelPeripheralConnection(restoredTarget) }
@@ -561,6 +580,8 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         stateCheck.clear(); actionCheck.clear(); requestSequence.clear(); stateSampleId = ""
         artworkPassActive = false
         rx = nil; tx = nil; writes.clear(); pending = [:]; browseLocations = [:]; queueLocations = [:]
+        if appAuth != nil { accountSetup = AccountHandshake() }
+        verifyingAccount = false
         activeBrowseId = nil; activeQueueId = nil; hostEpoch = ""; appAuth = nil; assembler.clear()
         pendingInstallationID = nil; certifyingPlayer = nil
     }
@@ -644,6 +665,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         }
     }
     private func finishRecovery(_ message: String) {
+        accountSetup = AccountHandshake()
         releaseLink(phase: "failed")
         status = message
     }
@@ -817,7 +839,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
                 return
             }
             resumeOnOpen = false
-            finishRecovery("Pairing failed. Open phone setup in Companion and try again."); return
+            finishRecovery("Pairing failed. Tap Add phone in Companion and try again."); return
         }
         beginHandshake()
     }
@@ -954,7 +976,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
                 guard bootstrap, hostEpoch.isEmpty else { throw WireError.incompatible }
                 let session = try AppSigningSession(player: p.identifier)
                 appAuth = session
-                request["args"] = session.greeting
+                request["args"] = try accountSetup.greeting(session.greeting, at: setupNowMs)
                 data = try JSONSerialization.data(withJSONObject: request)
             } else {
                 guard let appAuth else { throw WireError.incompatible }
@@ -1127,8 +1149,19 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         }
         catch { disconnect(); status = "Invalid Bluetooth reply. Reconnect." }
     }
+    func authorizeAccount(binding: String, proof: String) -> Bool {
+        guard visible, connectionPhase == "approval", !authorized,
+              !hostEpoch.isEmpty, pending.isEmpty, !expireSetupIfNeeded(),
+              peripheral?.state == .connected, appAuth != nil,
+              accountSetup.consume(binding, proof: proof, at: setupNowMs) else { return false }
+        verifyingAccount = true
+        controlProposal.clear()
+        send("AUTHORIZE", args: ["accountProof": proof], bootstrap: true)
+        return pending.values.contains("AUTHORIZE")
+    }
+
     func authorize() {
-        guard !authorized, !hostEpoch.isEmpty, pending.isEmpty, !expireSetupIfNeeded() else { return }
+        guard !accountSetup.pending, !verifyingAccount, !authorized, !hostEpoch.isEmpty, pending.isEmpty, !expireSetupIfNeeded() else { return }
         controlProposal.clear()
         send("AUTHORIZE", bootstrap: true)
     }
@@ -1290,11 +1323,16 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             do {
                 guard let appAuth else { throw WireError.incompatible }
                 try appAuth.begin(data)
+                try accountSetup.receive(data, key: appAuth.greeting["appKey"] ?? "", at: setupNowMs)
             } catch {
                 resumeOnOpen = false
-                finishRecovery(errorMessage("APP_AUTH_REQUIRED")); return
+                finishRecovery(errorMessage(accountSetup.pending ? "ACCOUNT_SETUP_REQUIRED" : "APP_AUTH_REQUIRED")); return
             }
-            controlProposal.clear(); hostEpoch = reply["hostEpoch"] as? String ?? ""; authorize(); return
+            controlProposal.clear(); hostEpoch = reply["hostEpoch"] as? String ?? ""
+            if accountSetup.binding != nil {
+                connectionPhase = "approval"; status = "Verifying this phone…"
+            } else { authorize() }
+            return
         }
         if type == "ERROR", operation == "HELLO" {
             journal.markTerminalApplied(id: id)
@@ -1330,7 +1368,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             case .failed:
                 journal.markTerminalApplied(id: id)
                 resumeOnOpen = false
-                let message = ["STALE_CONTROL", "CONTROL_REQUEST_USED", "APP_SETUP_REQUIRED", "APP_AUTH_REQUIRED", "APP_KEY_CHANGED"].contains(code)
+                let message = ["STALE_CONTROL", "CONTROL_REQUEST_USED", "APP_SETUP_REQUIRED", "APP_AUTH_REQUIRED", "APP_KEY_CHANGED", "ACCOUNT_SETUP_REQUIRED"].contains(code)
                     ? errorMessage(code) : "The player couldn’t confirm control. Connect again."
                 finishRecovery(message); return
             case .offer, .approval:
@@ -1341,6 +1379,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
                 if decision == .offer {
                     cancelApprovalCheck(); connectionPhase = "busy"
                 } else {
+                    verifyingAccount = false
                     connectionPhase = "approval"; awaitLocalApproval()
                 }
                 status = errorMessage(code); journal.markTerminalApplied(id: id); return
@@ -1580,14 +1619,18 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
                 ? "The list changed. Tap Library and choose the song again."
                 : "The library changed. Refresh before selecting a track."
         case "UI_BUSY", "SOURCE_BUSY": return "Wait for the current action to finish."
-        case "LOCAL_APPROVAL_REQUIRED": return "Enter the 8 digits from Remote in Companion on your player."
+        case "LOCAL_APPROVAL_REQUIRED":
+            return appAuth?.compareCode == true
+                ? "Compare all 8 digits. Tap Codes match on your player only if they match."
+                : "Enter the 8 digits from Remote in Companion on your player."
         case "APP_AUTH_REQUIRED": return "Update Companion and Remote together for installation certificates."
         case "CERTIFICATE_REQUIRED": return "Save the request in Companion. Read this installation ID to your trusted computer."
         case "CERTIFICATE_REQUEST_BUSY": return "Finish or discard the other certificate request in Companion first."
         case "CERTIFICATE_PROOF_INVALID": return "Installation verification failed. Reopen setup on your player and try again."
         case "APPROVAL_SAVE_FAILED": return "Companion couldn’t save the request. Check player storage."
         case "CONTROLLER_LIMIT": return "Remove an unused controller on the player first."
-        case "APP_SETUP_REQUIRED": return "Open phone setup in Companion and connect again."
+        case "ACCOUNT_SETUP_REQUIRED": return "In Companion, choose More options → Add a signed-in phone, then connect again."
+        case "APP_SETUP_REQUIRED": return "In Companion, tap Add phone and enter your player PIN. Then connect again."
         case "APP_KEY_CHANGED": return "Remote’s key changed. If you reinstalled Remote, revoke its old access in Companion and set up again."
         default: return "Action failed (\(code)). Refresh the player to check its state."
         }

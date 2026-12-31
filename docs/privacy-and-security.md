@@ -1,14 +1,22 @@
 # Privacy and security
 
+**Optional account setup in development.** Phone candidate 43 adds [sign-in and encrypted file recovery](account-recovery.md) for configured builds. The first explicit sign-in uses a browser and a dedicated backup service. The player requires a local PIN and code. The account verifies possession of a portable owner key independently of app publisher verification. The service receives no player ID, music or Windows signing key. Files can save an encrypted copy to a provider of your choice. Normal Bluetooth use stays offline. This path is disabled without configuration and is absent in build 42.
+
 This guide covers [direct approval on the DX340](direct-approval.md) and the [offline computer certificate option](offline-installation-certificates.md). See [direct-approval checks](test-results/2026-12-30-direct-approval.md), [certificate checks](test-results/2026-12-30-installation-certificates.md) and [the privacy review](test-results/2026-12-30-privacy.md).
 
-**Install Remote from a source you trust.** For supported Android phones the DX340 checks hardware-signed evidence of the app identity, verified boot and this session. An owner PIN opens direct setup. The computer certificate option records the operator’s decision to trust an installation key. Both paths require eight digits on the player and a signature on every request. Bluetooth pairing alone grants no control.
+**Install Remote from a source you trust.** For supported Android phones the DX340 checks hardware-signed evidence of the app identity, verified boot and this session. An owner PIN opens direct setup. The computer certificate option records the operator’s decision to trust an installation key. Compare all eight digits for **Add phone**. The separate computer option still uses a number field. Every command requires a signature. Bluetooth pairing alone grants no control.
 
 An approved remote can read music details and control playback. Depending on the source and enabled features, it can browse your library and queue, receive cover images and lyrics, change volume and wake the player. Several approved remotes can connect at once.
 
 ## Verify Remote once
 
-Existing certificate approvals survive an in-place update. To approve new Android phones directly, [set your owner PIN](direct-approval.md#set-the-owner-pin-once) before disconnecting your approved phone. The PIN stays on the player. Only user-initiated direct setup or a compatibility check sends Android hardware certificates to the player. They can identify a signing key and software versions. Companion checks the chain against a bundled snapshot and discards it. New revocations cannot be seen until an update. See [limits and fallback](direct-approval.md#what-is-verified-offline).
+Existing certificate approvals survive an in-place update. To approve a new iPhone or Android phone directly, [set your owner PIN](direct-approval.md#set-the-owner-pin-once) before disconnecting your approved phone. The PIN stays on the player. Only user-initiated direct setup or a compatibility check sends Android hardware certificates to the player. They can identify a signing key and software versions. Companion checks the chain against a bundled snapshot and discards it. New revocations cannot be seen until an update. See [limits and fallback](direct-approval.md#what-is-verified-offline).
+
+### On-player approval
+
+For [offline setup](connection-guide.md#first-setup), the DX340 owner taps **Add phone** and enters their private PIN on the player. During Android setup, tapping **Connect** on the new phone consents to a single Android verification for that attempt. Older versions may also ask the owner to tap **Verify this app**. Remote signs a fresh challenge with its installation key. The eight digits on the trusted phone link the owner's approval to that session. Compare all eight digits and tap **Codes match** only on the intended player. Cancel if the numbers differ, are missing or appear unexpectedly. The DX340 seals an approval for that key and Bluetooth bond. It has no need for an account, a computer or an imported certificate. The original computer issuer and Android hardware checks remain separate.
+
+The iPhone-compatible method relies on the owner’s decision about the installation in hand. It cannot identify a publisher or prove that the phone is running iOS. A different app could implement the same exchange. Use your own trusted copy, reject unexpected requests and keep the owner PIN private. Physical possession of an unlocked player and knowledge of that PIN can allow someone to add their own controller. Revoke a lost device in Controller access. Anyone who forgot the PIN can still use an already approved phone or their existing trusted-computer option. There is no PIN reset through the app, account or backup file.
 
 ### Test an existing Android phone
 
@@ -33,7 +41,7 @@ Music stays in the source app on the player. Bluetooth controls, local files and
 
 ## If a phone or Watch is lost
 
-On the player, open **Controller access → Show saved controllers → Revoke access** for that device and confirm **Remove access**. If unsure which device it is, **Advanced → Revoke all controller approvals** removes all controllers, certificates and pending requests. The trusted computer and owner PIN stay configured. See [issuer recovery](offline-installation-certificates.md#renew-remove-or-recover) to replace it. Use **Stop phone control** in the notification for an immediate pause in remote access. Stopping alone keeps the approvals.
+On the player, open **More options → Controller access → Show saved controllers → Revoke access** for that device and confirm **Remove access**. If unsure which device it is, **Advanced → Revoke all controller approvals** removes all controllers, certificates and pending requests. The trusted computer and owner PIN stay configured. See [issuer recovery](offline-installation-certificates.md#renew-remove-or-recover) to replace it. Use **Stop phone control** in the notification for an immediate pause in remote access. Stopping alone keeps the approvals.
 
 Revocation blocks new commands and reads on the player immediately. If the remote is still connected, Companion tries to tell it that access ended. A remote that misses the notice may still show its old connection status. Revocation leaves music playing, preserves the system Bluetooth pairing and cannot erase data already sent or saved. **Disconnect** on the phone stops automatic reconnect and keeps the player's approval. To remove the Bluetooth pairing too, use your OS Bluetooth settings.
 

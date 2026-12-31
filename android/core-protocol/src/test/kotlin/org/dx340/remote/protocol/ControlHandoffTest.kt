@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ControlHandoffTest {
+    @Test fun onlyOneNewcomerFitsBesideVerifiedPeersDuringAnOwnerWindow() {
+        for (live in 1 until PeerAdmission.MAX_CONTROLLERS) {
+            assertTrue(PeerAdmission.canInvite(live, live))
+            assertTrue(PeerAdmission.allowed(live, false, false, true, controlling = live))
+            assertTrue(PeerAdmission.allowed(live, false, true, true, controlling = live))
+            assertFalse(PeerAdmission.allowed(live, false, true, false, controlling = live))
+            assertFalse(PeerAdmission.allowed(live, false, true, true, draining = true, controlling = live))
+            assertFalse(PeerAdmission.canInvite(live, live - 1))
+            assertFalse(PeerAdmission.allowed(live, false, true, true, controlling = live - 1))
+            assertTrue(PeerAdmission.allowed(live, true, true, true, controlling = live - 1))
+        }
+        val full = PeerAdmission.MAX_CONTROLLERS
+        assertFalse(PeerAdmission.canInvite(full, full))
+        assertFalse(PeerAdmission.allowed(full, false, true, true, controlling = full))
+    }
+
     @Test fun aNewSubscriptionCannotInheritAnOutstandingIndicationOnTheSameDevice() {
         for (approved in listOf(true, false)) {
             assertFalse(PeerAdmission.allowed(0, approved, bonded = true, pairingOpen = true, draining = true))

@@ -33,6 +33,7 @@ dap-installation-request*.json
 artifacts/
 *.dx340-lyrics.json
 *.dxlc
+*.dapbackup
 *.lrc
 .impeccable/review/
 work/
