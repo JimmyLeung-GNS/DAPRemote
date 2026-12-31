@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ControlHandoffTest {
+    @Test fun aNewSubscriptionCannotInheritAnOutstandingIndicationOnTheSameDevice() {
+        for (approved in listOf(true, false)) {
+            assertFalse(PeerAdmission.allowed(0, approved, bonded = true, pairingOpen = true, draining = true))
+            assertTrue(PeerAdmission.allowed(0, approved, bonded = true, pairingOpen = true, draining = false))
+        }
+        assertFalse(PeerAdmission.allowed(0, approved = false, bonded = true, pairingOpen = false))
+        assertFalse(PeerAdmission.allowed(0, approved = true, bonded = false, pairingOpen = false))
+    }
+
     @Test fun legacyControlRequestJoinsAndNeverDisplacesAnApprovedController() {
         val authorization = AuthorizationSession()
         val a = authorization.authorize("phone-A")
@@ -60,6 +69,9 @@ class ControlHandoffTest {
     }
     @Test fun secondTransportRequiresExistingApprovalAndBondEvenWhilePairingIsOpen() {
         assertTrue(PeerAdmission.allowed(0, false, false, true))
+        // An old approval with a missing OS bond cannot bootstrap as a new peer.
+        assertFalse(PeerAdmission.allowed(0, true, false, true))
+        assertTrue(PeerAdmission.allowed(0, false, true, true))
         assertFalse(PeerAdmission.allowed(0, false, true, false))
         assertTrue(PeerAdmission.allowed(0, true, true, false))
         assertTrue(PeerAdmission.allowed(1, true, true, false))

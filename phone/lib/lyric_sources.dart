@@ -142,6 +142,21 @@ class _LyricSourcesState extends State<LyricSources> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.importing && widget.lookup.privacy != SearchPrivacy.manual) {
+      return ListView(
+        padding: const EdgeInsets.all(20),
+        children: const [
+          Text(
+            'Online lyric search is off',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+          ),
+          SizedBox(height: 12),
+          Text(
+            'You can still open a file or use saved lyrics. To search LRCLIB, go to Setup → Privacy.',
+          ),
+        ],
+      );
+    }
     Widget field(
       String label,
       TextEditingController controller, {
@@ -233,7 +248,7 @@ class _LyricSourcesState extends State<LyricSources> {
           ),
         ] else ...[
           const Text(
-            'Search sends just the title and artist below to LRCLIB over the phone’s internet connection. Choose the right recording to open it.',
+            'Search sends the title and any artist below to LRCLIB over HTTPS. LRCLIB can see your IP address. Leave Artist blank to send only the title.',
           ),
           field('Song title', _title),
           field('Artist', _artist),

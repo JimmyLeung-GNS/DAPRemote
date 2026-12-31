@@ -189,6 +189,9 @@ public enum HostReplyDecision: String { case ignore, hello, current, reconnect }
 /// Run before ERROR/ACCEPTED dispatch or publishing reply state.
 public enum HostReplyGate {
     public static let changedMessage = "Player connection changed. Connect again to refresh."
+    public static func currentNotice(id: String?, expectedHost: String, replyHost: String?, authorized: Bool) -> Bool {
+        authorized && id == "" && !expectedHost.isEmpty && replyHost == expectedHost
+    }
     public static func classify(type: String, operation: String?, expectedHost: String, replyHost: String, authorized: Bool) -> HostReplyDecision {
         if type == "STATE_CHANGED" {
             if !authorized { return .ignore }
@@ -676,6 +679,67 @@ public enum ReplyBudget {
         return 12000
     }
 }
+/// One DAS1 sequence per BLE link. The Apple client supplies CryptoKit operations.
+/// Sign the original UTF-8 bytes, before Bluetooth fragmentation.
+struct AppRequestSigner {
+    static let version = "DAS1"
+    static let certificateVersion = "DIC1"
+    static func certificateRequired(_ data: [String: Any]) throws -> Bool {
+        guard data["appCert"] as? String == certificateVersion,
+              let needed = data["needsCertificate"] as? NSNumber,
+              isBoolean(needed)
+        else { throw WireError.incompatible }
+        return needed.boolValue
+    }
+    private let key: Data
+    private var nonce: Data?
+    private var counter: Int64 = 0
+    private(set) var verificationCode: String?
+    var greeting: [String: String] {
+        ["appAuth": Self.version, "appCert": Self.certificateVersion, "appKey": key.base64EncodedString()]
+    }
+
+    func installationID(sha256: (Data) -> Data) -> String {
+        sha256(key).prefix(16).map { String(format: "%02X", $0) }.joined()
+    }
+
+    func certificateProof(sign: (Data) throws -> Data) throws -> String {
+        guard let nonce else { throw WireError.incompatible }
+        let proof = try sign(Data("DAP-REMOTE-CERT-1".utf8) + nonce + key)
+        guard (8...72).contains(proof.count) else { throw WireError.malformed }
+        return proof.base64EncodedString()
+    }
+
+    init(publicKey: Data) throws {
+        guard publicKey.count == 91,
+              publicKey.prefix(27).base64EncodedString() == "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE"
+        else { throw WireError.malformed }
+        key = publicKey
+    }
+
+    mutating func begin(version: String, challenge: String, sha256: (Data) -> Data) throws {
+        guard version == Self.version, nonce == nil, challenge.utf8.count == 44,
+              let decoded = Data(base64Encoded: challenge), decoded.count == 32,
+              decoded.base64EncodedString() == challenge else { throw WireError.incompatible }
+        let digest = sha256(Data("DAP-PAIR-1".utf8) + decoded + key)
+        guard digest.count == 32 else { throw WireError.malformed }
+        let value = digest.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        verificationCode = String(format: "%08u", value % 100_000_000)
+        nonce = decoded
+    }
+
+    mutating func packet(_ body: Data, sign: (Data) throws -> Data) throws -> Data {
+        guard let nonce, counter < Int64.max, (1...(65536 - 85)).contains(body.count) else { throw WireError.limit }
+        counter += 1
+        let sequence = withUnsafeBytes(of: counter.bigEndian) { Data($0) }
+        let magic = Data(Self.version.utf8)
+        let transcript = magic + nonce + key + sequence + body
+        let signature = try sign(transcript)
+        guard (8...72).contains(signature.count) else { throw WireError.malformed }
+        return magic + sequence + Data([UInt8(signature.count)]) + signature + body
+    }
+}
+
 public enum Wire {
     public static let service = "e7e01000-4a76-4b53-9c8f-c7a12b00d340"
     public static let info = "e7e01001-4a76-4b53-9c8f-c7a12b00d340"
@@ -791,16 +855,19 @@ public final class Reassembler {
 
 /// Main-thread FIFO. A successful final frame completes its logical write.
 public final class AcknowledgedWriteQueue<Tag> {
-    private struct Frame { let bytes: Data; let completion: Tag?; var submission: Tag? }
+    private struct Frame { let bytes: Data; let completion: Tag?; let submission: Tag?; var first: Bool }
     private let capacity: Int
     private var pending: [Frame] = []
     private var flight: Frame?
     public init(capacity: Int = 12000) { precondition((1...12000).contains(capacity)); self.capacity = capacity }
     public var pendingCount: Int { pending.count }
     public var busy: Bool { flight != nil }
+    /// Remains available on every fragment, even after the one-shot submission callback.
+    public var currentSubmission: Tag? { flight?.submission }
     public func enqueue(_ frames: [Data], completion: Tag? = nil, submission: Tag? = nil) throws {
         guard !frames.isEmpty, frames.count <= capacity - pending.count else { throw WireError.limit }
-        pending.append(contentsOf: frames.enumerated().map { Frame(bytes: $0.element, completion: $0.offset == frames.count - 1 ? completion : nil, submission: $0.offset == 0 ? submission : nil) })
+        pending.append(contentsOf: frames.enumerated().map { Frame(bytes: $0.element,
+            completion: $0.offset == frames.count - 1 ? completion : nil, submission: submission, first: $0.offset == 0) })
     }
     public func next() -> Data? {
         guard flight == nil, !pending.isEmpty else { return nil }
@@ -811,7 +878,9 @@ public final class AcknowledgedWriteQueue<Tag> {
     }
     /// Records only the first platform submission, without advancing the FIFO.
     public func submitted() -> Tag? {
-        let tag = flight?.submission; flight?.submission = nil; return tag
+        guard flight?.first == true else { return nil }
+        flight?.first = false
+        return flight?.submission
     }
     public func clear() { pending.removeAll(); flight = nil }
 }

@@ -36,10 +36,10 @@ internal data class PhoneControlScreen(val title: String, val hint: String, val 
                 !advertising -> PhoneControlScreen("Starting phone control…", "Waiting for Bluetooth to start.")
                 connected > 0 -> PhoneControlScreen(HostNotice.connectedTitle(connected),
                     "Approved remotes can control together. Use Home or Back to leave Companion running.", canLeaveRunning = readyToLeave)
-                pending && seconds > 0 -> PhoneControlScreen("Approve your phone", "Check the device below. Setup closes in ${seconds}s.")
-                pending -> PhoneControlScreen("Setup expired", "Reopen setup to review the request below.", "Reopen phone setup", "PAIR")
+                pending && seconds > 0 -> PhoneControlScreen("Approve your phone", "Enter the code from Remote below. Setup closes in ${seconds}s.")
+                pending -> PhoneControlScreen("Setup expired", "Reopen setup and tap Connect again on your phone.", "Reopen phone setup", "PAIR")
                 seconds > 0 -> PhoneControlScreen("Ready to pair · ${seconds}s",
-                    "Tap Connect on your phone. Swipe down for a pairing request. Confirm matching codes, then approve the phone here.")
+                    "Tap Connect in Remote. Swipe down for a pairing request. Confirm matching codes. Certify new installations before entering the 8 digits here.")
                 joining -> PhoneControlScreen("Connecting…", if (approved) "Waiting for your phone to finish connecting."
                     else "Swipe down for the Bluetooth pairing request. Confirm only matching codes on both devices.")
                 !approved -> PhoneControlScreen("Add your first phone", "Open setup here, then tap Connect in the phone app.", "Set up first phone", "PAIR")

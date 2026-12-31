@@ -225,8 +225,14 @@ final class WatchControlsTests: XCTestCase {
         series.install("dx1-" + revision, position: "6")
         let hint: JSON = ["v": 1, "type": "WATCH_IDLE", "hostEpoch": UUID().uuidString,
                           "id": series.next(bootstrap: false)]
-        let frames = try Wire.frames(JSONSerialization.data(withJSONObject: hint), capacity: 182, id: 8)
-        XCTAssertEqual(frames.count, 1)
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = root.appendingPathComponent("protocol/fixtures/app-authentication.json")
+        let fixture = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+        var signer = try AppRequestSigner(publicKey: Data(base64Encoded: fixture["appKey"]!)!)
+        try signer.begin(version: "DAS1", challenge: fixture["challenge"]!) { _ in Data(base64Encoded: fixture["digest"]!)! }
+        let bytes = try signer.packet(JSONSerialization.data(withJSONObject: hint)) { _ in Data(repeating: 1, count: 72) }
+        let frames = try Wire.frames(bytes, capacity: 182, id: 8)
+        XCTAssertEqual(frames.count, 2)
         let queue = AcknowledgedWriteQueue<String>()
         try queue.enqueue(frames, submission: WatchStateRefresh.idleTag)
         XCTAssertEqual(queue.next(), frames.first)
@@ -238,6 +244,10 @@ final class WatchControlsTests: XCTestCase {
         XCTAssertTrue(wake.hasSuffix("-8"))
         try queue.enqueue([Data([5])], completion: wake, submission: wake)
         XCTAssertNil(queue.next())
+        XCTAssertNil(queue.acknowledge())
+        XCTAssertEqual(queue.next(), frames.last)
+        XCTAssertEqual(queue.currentSubmission, WatchStateRefresh.idleTag)
+        XCTAssertNil(queue.submitted())
         XCTAssertNil(queue.acknowledge())
         XCTAssertEqual(queue.next(), Data([5]))
         XCTAssertEqual(queue.acknowledge(), wake)

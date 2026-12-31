@@ -4,6 +4,123 @@ import 'package:flutter/material.dart';
 import 'cover_store.dart' show ArtworkStage;
 import 'remote.dart';
 
+/// A separate action, not a Resume or a way to skip a full-sync list.
+class PlaylistArtworkButton extends StatelessWidget {
+  const PlaylistArtworkButton({
+    super.key,
+    required this.remote,
+    required this.ios,
+  });
+
+  final Remote remote;
+  final bool ios;
+
+  Future<void> _check(BuildContext context, Object gesture) async {
+    if (gesture != remote.playlistArtworkGesture) return;
+    if (remote.listLocation case final location?) {
+      remote.pauseLibraryPaging(location);
+    }
+    FocusScope.of(context).unfocus();
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    final connection = remote.connectionGesture;
+    final allowed = await showAdaptiveDialog<bool>(
+      context: context,
+      builder: (context) {
+        Widget option(String label, bool yes) {
+          void choose() => Navigator.pop(context, yes);
+          return ios
+              ? CupertinoDialogAction(onPressed: choose, child: Text(label))
+              : TextButton(onPressed: choose, child: Text(label));
+        }
+
+        return AlertDialog.adaptive(
+          scrollable: true,
+          title: const Text('Sync this playlist?'),
+          content: const Text(
+            'Remote will reopen this playlist and check its song covers over Bluetooth. '
+            'This can wake the player and scroll Apple Music. It won’t play music.\n\n'
+            'Keep the app open. The phone screen stays on during the check. '
+            'Your full sync progress stays in place.',
+          ),
+          actions: [option('Cancel', false), option('Sync playlist', true)],
+        );
+      },
+    );
+    if (!context.mounted ||
+        allowed != true ||
+        gesture != remote.playlistArtworkGesture) {
+      return;
+    }
+    final result = await remote.syncPlaylistArtwork(gesture);
+    // The working screen replaces this button. Present the result only on
+    // the same current route and connection, never after a cancelled job.
+    if (result == null ||
+        !navigator.mounted ||
+        navigator.overlay == null ||
+        route?.isCurrent != true ||
+        connection != remote.connectionGesture ||
+        remote.syncingArtwork) {
+      return;
+    }
+    final summary = result.complete
+        ? '${result.rows - result.gaps} of ${result.rows} song covers found.'
+        : 'Remote couldn’t verify the playlist. Reopen it to try again.';
+    await showAdaptiveDialog<void>(
+      context: navigator.overlay!.context,
+      builder: (context) {
+        void close() => Navigator.pop(context);
+        return AlertDialog.adaptive(
+          scrollable: true,
+          title: Text(
+            result.complete ? 'Playlist checked' : 'Check interrupted',
+          ),
+          content: Text(
+            [
+              summary,
+              if (result.temporary) 'Some pictures couldn’t be saved.',
+              if (remote.artworkPaused) 'Your full sync is still paused.',
+            ].join('\n\n'),
+          ),
+          actions: [
+            ios
+                ? CupertinoDialogAction(
+                    onPressed: close,
+                    child: const Text('Done'),
+                  )
+                : TextButton(onPressed: close, child: const Text('Done')),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gesture = remote.playlistArtworkGesture;
+    final onTap = gesture == null ? null : () => _check(context, gesture);
+    const label = Text('Sync playlist artwork', textAlign: TextAlign.center);
+    return ios
+        ? CupertinoButton(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            onPressed: onTap,
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(CupertinoIcons.photo_on_rectangle, size: 19),
+                SizedBox(width: 7),
+                Flexible(child: label),
+              ],
+            ),
+          )
+        : TextButton.icon(
+            onPressed: onTap,
+            icon: const Icon(Icons.image_outlined, size: 20),
+            label: label,
+          );
+  }
+}
+
 /// One entry in the Apple Music library. The existing small repair actions
 /// keep their original limits. Only this confirmation can start a full pass.
 class ArtworkSyncControls extends StatelessWidget {
@@ -25,6 +142,7 @@ class ArtworkSyncControls extends StatelessWidget {
       remote.pauseLibraryPaging(location);
     }
     FocusScope.of(context).unfocus();
+    var retry = false;
     final answer = await showAdaptiveDialog<String>(
       context: context,
       builder: (context) {
@@ -44,16 +162,49 @@ class ArtworkSyncControls extends StatelessWidget {
                 ? 'Resume artwork sync?'
                 : 'Sync all artwork?',
           ),
-          content: Text(
-            '${skip
-                ? 'Keep its saved pictures and leave its rows out of the totals. Remote will check the playlist order before continuing.\n\n'
-                : paused
-                ? 'Saved pictures stay on this phone. An unfinished list may be checked again.\n\n'
-                : ''}'
-            'This can wake the player, scroll downloaded playlists, songs, albums and artists, '
-            'and search within downloaded songs for missing covers. It won’t play music.\n\n'
-            'Large libraries can take hours. Keep the app open and the player nearby. '
-            'The phone screen stays on during sync.',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${skip
+                    ? 'Keep its saved pictures and exclude unfinished rows. Remote checks the playlist order before continuing.\n\n'
+                    : paused
+                    ? 'Saved pictures stay on this phone. An unfinished list may be checked again.\n\n'
+                    : ''}'
+                'This can wake the player to browse downloaded music and search downloaded songs for covers. It won’t play music.\n\n'
+                'Keep the app open and the player nearby. The screen may stay on for hours.',
+              ),
+              if (!skip)
+                StatefulBuilder(
+                  builder: (context, update) {
+                    void change(bool on) => update(() => retry = on);
+                    return MergeSemantics(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => change(!retry),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Retry a playlist once. After two failed page checks, list it and continue.',
+                                  textAlign: TextAlign.start,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              if (ios)
+                                CupertinoSwitch(value: retry, onChanged: change)
+                              else
+                                Switch(value: retry, onChanged: change),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+            ],
           ),
           actions: [
             option('Cancel'),
@@ -80,6 +231,32 @@ class ArtworkSyncControls extends StatelessWidget {
       gesture,
       restart: answer == 'Start over',
       skipPlaylist: skipPlaylist,
+      retryPlaylists: retry,
+    );
+  }
+
+  void _showDeferred(BuildContext context, List<int> numbers) {
+    showAdaptiveDialog<void>(
+      context: context,
+      builder: (context) {
+        void close() => Navigator.pop(context);
+        return AlertDialog.adaptive(
+          scrollable: true,
+          title: const Text('Deferred playlists'),
+          content: Text(
+            'These playlists failed twice. Numbers refer to the order during this scan. '
+            'Saved pictures stay on this phone.\n\n'
+            '${numbers.join(', ')}\n\n'
+            'To recheck one, open the playlist and choose Sync playlist artwork.',
+          ),
+          actions: [
+            if (ios)
+              CupertinoDialogAction(onPressed: close, child: const Text('Done'))
+            else
+              TextButton(onPressed: close, child: const Text('Done')),
+          ],
+        );
+      },
     );
   }
 
@@ -139,7 +316,10 @@ class ArtworkSyncControls extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 12),
-            _StageIndicator(mark.stage, ios: ios),
+            if (remote.syncingPlaylistArtwork)
+              const Text('This playlist only')
+            else
+              _StageIndicator(mark.stage, ios: ios),
             const SizedBox(height: 24),
             SizedBox(
               height: 56,
@@ -186,9 +366,11 @@ class ArtworkSyncControls extends StatelessWidget {
             Text(totals, textAlign: TextAlign.center, style: theme.bodyMedium),
             const SizedBox(height: 12),
             Text(
-              capacity.isEmpty
-                  ? 'The same song can count in several lists. More covers may appear as pages are rechecked.'
-                  : capacity,
+              capacity.isNotEmpty
+                  ? capacity
+                  : remote.syncingPlaylistArtwork
+                  ? 'Stop at any time. Your full sync progress stays saved.'
+                  : 'The same song can count in several lists. More covers may appear as pages are rechecked.',
               textAlign: TextAlign.center,
               style: theme.bodySmall,
             ),
@@ -245,18 +427,30 @@ class ArtworkSyncControls extends StatelessWidget {
         children: [
           if (mark != null)
             Semantics(
+              container: true,
               liveRegion: true,
               child: Text(
                 '${paused ? (remote.libraryLoading ? 'Finishing this page…' : 'Artwork sync paused') : 'Artwork checked'}\n$totals'
                 '${number == null ? '' : '\nPaused at playlist $number'}'
                 '${reason.isNotEmpty ? '\n$reason' : ''}'
                 '${capacity.isNotEmpty ? '\n$capacity' : ''}'
-                '${remote.artworkProgressTemporary ? (paused ? '\nProgress couldn’t be saved. Resume before closing the app.' : '\nAn older progress marker may return after restart.') : ''}'
+                '${remote.artworkProgressTemporary ? (paused ? '\nProgress couldn’t be saved. Resume before closing the app.' : '\nResults couldn’t be saved. An older progress marker may return after restart.') : ''}'
                 '${remote.artworkTemporary ? '\nSome pictures couldn’t be saved.' : ''}',
                 style: theme.bodyMedium,
               ),
             ),
           button,
+          if (mark != null && mark.deferred.isNotEmpty)
+            if (ios)
+              CupertinoButton(
+                onPressed: () => _showDeferred(context, mark.deferred),
+                child: const Text('Deferred playlists'),
+              )
+            else
+              TextButton(
+                onPressed: () => _showDeferred(context, mark.deferred),
+                child: const Text('Deferred playlists'),
+              ),
           if (number != null && remote.canSyncArtwork)
             if (ios)
               CupertinoButton(

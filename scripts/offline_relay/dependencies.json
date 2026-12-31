@@ -1,0 +1,18 @@
+{
+  "python": {
+    "bumble": "d883d0c6c895219a520c91211b24c00e0865c5c1c0f4f0147d92eff8d8d62934",
+    "bumble-0.0.236.dist-info": "40d83f90931acd9b724171d66e957c0cbdedfa32e766f2744077494fd30e0544",
+    "platformdirs": "2c3800c8760a6b1b7c077f733a1ba9e36b5b797b7e8937260e86c4d1a685118f",
+    "platformdirs-4.16.0.dist-info": "8293b43678faebfa867fa053c84b275f0a91ee5181174ec9c6844d553cddee3e",
+    "pyee": "098fe624716569b5b9501c18bb4bb706b04a17df797f6a3adc4ce6464b442111",
+    "pyee-13.0.1.dist-info": "b58a97f48b1c127a7b55d8ed7264088d214fd1dcbb8515eb227c314d017a2f61",
+    "typing_extensions-4.16.0.dist-info": "f0ad6393f30e3e2bcdfcb3ab9b8b5d78cb38e5f496f00e4b65c1b20e240f4b83",
+    "typing_extensions.py": "39d26a2d6362d136969eae61763486141ae47fab0034ccf1d4cf0bf55975cf76"
+  },
+  "wheels": {
+    "cffi-1.17.1-1-cp311-cp311-android_24_x86_64.whl": "7da440706719d4cce43de1ccae1feba11b55871e2cf279949a97571155b02536",
+    "chaquopy_libffi-3.3-3-py3-none-android_24_x86_64.whl": "bf5e4a533efe7c1b2687c8db33e5c93c102de12aea40d860570e5ec11e29dc31",
+    "cryptography-42.0.8-0-cp311-cp311-android_24_x86_64.whl": "9edef96c41a8a7c48d565ee9a706cb436242a43531616a74819c1d7bf32c67b8",
+    "pycparser-2.22-py3-none-any.whl": "c3702b6d3dd8c7abc1afa565d7e63d53a1d0bd86cdc24edd75470f4de499cfcc"
+  }
+}

@@ -1,5 +1,7 @@
 # Build, installation and first use
 
+**Offline approval update, 30 December 2026.** Update Companion and Remote in place using their existing signing identities. Keep the app data, Bluetooth bonds and approved computer certificates. Older address-only or key-only approvals stay inactive. For a new Android phone see [direct approval](direct-approval.md). For iPhone, Watch or a phone without supported Android hardware evidence see [computer certificate setup](offline-installation-certificates.md). Both require eight digits on the player. See [privacy and security](privacy-and-security.md) for a reinstalled or lost phone.
+
 See the [current connection guide](connection-guide.md) and [personal iPhone installation](iphone-without-app-store.md). The shared phone target is `phone/lib/main.dart`. Use the original Android signing identity for in-place upgrades. Check [status](status.md) for current versions before following an older procedure.
 
 For current Android and Apple build numbers, see [the dated installation record](test-results/2026-12-29-dap-remote.md#device-builds-and-preservation). Keep the existing application IDs and verify the installed and proposed signing identities before replacing an app in place. A player with a different model name still needs the [hardware and source checks](distribution-and-player-compatibility.md#player-compatibility).
@@ -32,7 +34,9 @@ Windows: install pinned Flutter3.41.4, JDK21 and SDK36; run `./scripts/build-pho
 
 Mac: install the pinned Flutter3.41.4 SDK and Xcode, run `flutter pub get --enforce-lockfile` in phone/, then open phone/ios/Runner.xcworkspace. Choose your signing team and connected iPhone; build/run Runner. Bundle ID remains org.dx340.remote.ios. Record exact Mac/Xcode/iPhone model/OS/build. The reported iOS27.2 requires a compatible Xcode; hosted simulator evidence does not establish that compatibility or device signing. To verify a simulator, run `sh scripts/build-phone-ios.sh <UDID>` from the root.
 
-On the player, open Companion and choose **Set up first phone** (or **Enable phone control** if it already has approved controllers). On the shared phone app, open **Setup → Connect** and allow Bluetooth/Nearby Devices if prompted. Previously approved players are remembered. For a new phone, choose **Set up a new phone** in the running Companion, confirm matching OS codes on both devices and approve the identified controller under **Controller access**. The updated app observes approval automatically within its bounded setup attempt; reconnect if the attempt expired. Multiple discovered players require your choice. Use **Connection help → Choose another player** to switch deliberately. **Open Player** continues after connection; **Disconnect** leaves source playback running. Another controller's ownership needs the explicit **Take control on this phone** action when offered; it is never automatic.
+**Already approved?** Reconnect normally after the in-place update. To enable [direct Android approval](direct-approval.md), keep one certified Android phone connected during first PIN setup. For each new phone, disconnect all remotes, tap **Approve new phone** on the player and follow the prompts.
+
+**Computer certificate option.** On the player, [verify your offline computer](offline-installation-certificates.md) in Companion and choose **Use computer certificate** if shown, or **Set up first phone**. If you already verified another controller, disconnect it first and choose **Set up a new phone**. On the shared phone app, open **Setup → Connect** and allow Bluetooth or Nearby Devices if prompted. Confirm matching Bluetooth codes, sign the installation request offline and import the certificate on the player. Reopen setup and reconnect, then enter the eight digits from your trusted Remote app under **Phone request** in Companion. Tap **Approve**. Remote checks the approval automatically. Reconnect if the attempt expired. Choose the intended device when several appear. **Open Player** continues after connection. **Disconnect** leaves source playback running.
 
 Test Player/Library/Queue with Wi-Fi and controller cellular data off. Switching source does not start playback. Optional assisted source browsing needs DX340 awake/unlocked. Continue the separate-phone sleep/range/revocation matrix in compatibility-matrix.md; no framework promises physical stability. Current granted-Pixel reconnect evidence does not prove fresh-phone approval or iPhone acceptance.
 
@@ -104,14 +108,15 @@ Use `d` only when `adb devices -l` still identifies it as this DX340. No firmwar
 
 The latest source preserves pending tests across Activity recreation, puts result controls above the list, and provides Open Mango/Retry on errors. The first installed local-test build put those controls below its list; scroll to its bottom if using that preserved candidate. Its APK is saved as artifacts/dx340-companion-installed-local-test.apk. Do not replace an in-progress test until recording its result; updating can restart the companion while source playback remains independent.
 
-Use **Export diagnostics** to save an internal capability/event snapshot through Android's document picker. Debug evidence can also be retrieved:
+In the privacy build, **Advanced → Export diagnostics** saves a limited connection and capability report through Android's document picker. Choose a local folder for an offline copy. Companion no longer writes a rolling `files/diagnostic.json`. See [Privacy and security](privacy-and-security.md) before sharing any report.
+
+For the separate developer-only Mango playback test, retrieve its private evidence only after recording a result. Treat the file as listening data.
 
 ```powershell
-& $adb -s d shell run-as org.dx340.remote.host cat files/diagnostic.json > artifacts/dx340-diagnostic.json
 & $adb -s d shell run-as org.dx340.remote.host cat files/mango-playback-tests.jsonl > artifacts/mango-playback-tests.jsonl
 ```
 
-Only run the second command after recording a result. A file's absence is not a failed audio test.
+A missing file does not establish a failed audio test.
 
 ## Android phone remote (retained native reference)
 
@@ -123,11 +128,11 @@ Use a separate physical phone, API 31 or newer. Do not install on DX340 and coun
 ```
 
 1. Open DAP Remote → **Setup**, grant Nearby Devices and notification access, then tap **Find a player**.
-2. In DAP Companion choose **Set up a new phone** (older builds label it Open pairing for60 seconds). On the reference phone select the discovered DX340 and accept the OS authenticated pairing prompts on both devices.
-3. On DX340 review the requesting identity under **Controller access**, then tap **Approve** for that named controller. Updated native connection code observes approval automatically; older installed clients may need **Retry authorization after approval**. If the pairing window expired, reopen it first. A changed request must be reviewed again.
+2. In DAP Companion choose **Set up first phone** or **Set up a new phone**. On the reference phone select the discovered DX340. Confirm matching Bluetooth pairing codes on the two devices if prompted.
+3. [Certify this reference installation](offline-installation-certificates.md) on the trusted computer, import its certificate and reconnect in a new setup window. Under **Phone request** on the DX340, check the request and enter the eight digits displayed by the trusted Remote app. Tap **Approve**. Remote checks approval automatically. A changed request needs a fresh code. If the window expires, start setup again. Update both apps if either one lacks app verification.
 4. Player shows individually supported controls. Library browses the selected source; Queue displays only a source-provided queue. Disabled controls are not implemented by pretending a BLE write succeeded. Actual volume remains disabled pending output verification.
 5. The connection foreground service survives Activity recreation. Range recovery makes bounded retries and discards unsent commands; reconnection observes state without changing playback. Actual background/radio behavior remains untested on a separate phone.
-6. The beta accepts one controlling peer. Tap **Disconnect** before switching, or use the offered explicit **Take control on this phone** action on the shared phone app. Handoff is never automatic. In DX340's **Controller access**, **Revoke access for…** removes only that identity's approval and disconnects its active session, retaining other approvals and OS bonds. Management also works while the remote service is stopped. **Revoke all controller approvals** removes all application approvals and closes pairing. These actions leave source playback running; actual multi-controller revocation/reapproval still requires physical acceptance. Do not repeat revocation tests against retained development approvals without owner instruction.
+6. Approved phones and watches can share control. Disconnect the active remotes before enrolling another one. In **Controller access**, **Revoke access for…** disconnects that remote and keeps other approvals and OS bonds. Management also works while the remote service is stopped. **Revoke all controller approvals** removes every application approval and closes pairing. Check multi-controller revocation on dedicated test devices. Preserve development approvals unless the owner instructs otherwise.
 
 ## Mac and iPhone
 

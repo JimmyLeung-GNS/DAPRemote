@@ -28,6 +28,9 @@ class _ProtectedPhone extends _Disk implements NativeBridge {
   @override
   Future<dynamic> call(String method, [Json args = const {}]) {
     if (method == 'previousCoverDirectory') return Future.value(null);
+    if (method == 'privacyDirectory') {
+      return Future.value(unlocked ? '${directory.path}/privacy' : null);
+    }
     if (method == 'coverCacheDirectory') {
       attempts++;
       if (!unlocked) return locked.future;

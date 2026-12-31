@@ -1,5 +1,7 @@
 # Shared controller checks
 
+With app verification enabled, first update Companion and each Remote. Use the [installation certificate and eight-digit setup](offline-installation-certificates.md) separately for each installation, including devices with older approvals. Disconnect all active remotes while enrolling the next one. Reconnect the verified remotes together for these tests.
+
 The 24 December 2026 owner decision permits all approved controllers to share the DX340. The application accepts up to eight approved identities. Record the number actually tested on hardware. The earlier handoff test below applies to older hosts.
 
 1. Keep saved approvals and bonds. Confirm the Companion signing certificate matches before any in-place update. Record app builds, source, track position, output and comfortable paused level. Avoid touching the music library or Bluetooth settings.

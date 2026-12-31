@@ -933,6 +933,8 @@ class _AppleLibraryState extends State<AppleLibrary> {
                   ),
           ),
         ],
+        if (remote.showsPlaylistArtwork)
+          PlaylistArtworkButton(remote: remote, ios: widget.ios),
         const SizedBox(height: 16),
       ],
     );

@@ -1,10 +1,67 @@
 import Foundation
 import CoreFoundation
 import CoreBluetooth
+import CryptoKit
+import Security
 #if os(iOS)
 import UIKit
 #endif
 import Observation
+
+/// The app keeps only a device-bound Secure Enclave representation in its own
+/// non-backed-up container. A read error must never silently replace a key.
+@MainActor
+private final class AppSigningSession {
+    private typealias Key = SecureEnclave.P256.Signing.PrivateKey
+    private let key: Key
+    private var signer: AppRequestSigner
+    var greeting: [String: String] { signer.greeting }
+    var verificationCode: String? { needsCertificate ? nil : signer.verificationCode }
+    var installationID: String { signer.installationID { Data(SHA256.hash(data: $0)) } }
+    private(set) var needsCertificate = false
+
+    func certificateProof() throws -> String {
+        try signer.certificateProof { [key] in try key.signature(for: $0).derRepresentation }
+    }
+
+    init(player: UUID) throws {
+        guard SecureEnclave.isAvailable else { throw WireError.incompatible }
+        let files = FileManager.default
+        var directory = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                      appropriateFor: nil, create: true).appendingPathComponent("Controller", isDirectory: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        let scope = SHA256.hash(data: Data(("DAP-APP-1:" + player.uuidString).utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        let file = directory.appendingPathComponent("signing-p256-v1-" + scope)
+        let saved: Data
+        do {
+            saved = try Data(contentsOf: file)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                                                               .privateKeyUsage, nil) else { throw WireError.incompatible }
+            let fresh = try Key(compactRepresentable: false, accessControl: access)
+            saved = fresh.dataRepresentation
+            try saved.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        let identity = try Key(dataRepresentation: saved)
+        key = identity
+        signer = try AppRequestSigner(publicKey: identity.publicKey.derRepresentation)
+    }
+
+    func begin(_ data: [String: Any]) throws {
+        needsCertificate = try AppRequestSigner.certificateRequired(data)
+        try signer.begin(version: data["appAuth"] as? String ?? "", challenge: data["challenge"] as? String ?? "") {
+            Data(SHA256.hash(data: $0))
+        }
+    }
+
+    func signed(_ body: Data) throws -> Data {
+        try signer.packet(body) { [key] in try key.signature(for: $0).derRepresentation }
+    }
+}
 
 @MainActor @Observable
 // CoreBluetooth delivers these delegates on the explicitly configured .main queue.
@@ -104,6 +161,9 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         return playbackArt.offlineImage(state["artworkKey"] as? String, approved: approvedID)
     }
     private var hostEpoch = ""
+    private var appAuth: AppSigningSession?
+    private var pendingInstallationID: String?
+    private var certifyingPlayer: CBPeripheral?
     private var manager: CBCentralManager!
     private var peripheral: CBPeripheral?
     private var rx: CBCharacteristic?
@@ -124,8 +184,11 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     private var quickSearch = false
     private var restoredTarget: CBPeripheral?
     private var discardedRestorations: [CBPeripheral] = []
+    private var needsAppSetup: Bool {
+        approvedID != nil && UserDefaults.standard.string(forKey: "approvedAppAuth") != AppRequestSigner.certificateVersion
+    }
     private var resumeOnOpen: Bool {
-        get { UserDefaults.standard.bool(forKey: "resumeApprovedPlayer") }
+        get { !needsAppSetup && UserDefaults.standard.bool(forKey: "resumeApprovedPlayer") }
         set { UserDefaults.standard.set(newValue, forKey: "resumeApprovedPlayer") }
     }
     private var approvedID: UUID? {
@@ -237,9 +300,10 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         // No app-level reply while the screen sleeps. Keep the normal ATT
         // acknowledgement and FIFO so a fast reopen always reads after this hint.
         let hint: [String: Any] = ["v": 1, "id": id, "type": WatchStateRefresh.idleTag, "hostEpoch": hostEpoch]
-        guard let data = try? JSONSerialization.data(withJSONObject: hint),
-              let frames = try? Wire.frames(data, capacity: min(512, p.maximumWriteValueLength(for: .withResponse)), id: serial),
-              frames.count == 1 else { return }
+        guard let appAuth, let body = try? JSONSerialization.data(withJSONObject: hint),
+              let data = try? appAuth.signed(body),
+              let frames = try? Wire.frames(data, capacity: min(512, p.maximumWriteValueLength(for: .withResponse)), id: serial)
+        else { return }
         do {
             try writes.enqueue(frames, submission: WatchStateRefresh.idleTag)
             serial &+= 1
@@ -276,10 +340,13 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         else if authorized { phase = "connected" }
         else if canRequestControl { phase = "busy" }
         else { phase = connectionPhase }
-        return ["phase": phase, "coverScope": coverScope, "nearbyPhase": nearby.phase ?? "", "nearbyTicket": nearby.ticket ?? "",
+        var setup: [String: Any] = ["phase": phase, "coverScope": coverScope, "nearbyPhase": nearby.phase ?? "", "nearbyTicket": nearby.ticket ?? "",
                 "activeSuffix": nearby.activeSuffix ?? "",
                 "savedName": UserDefaults.standard.string(forKey: "approvedPlayerName") ?? "Player",
-                "hasSavedPlayer": approvedID != nil, "resumeOnOpen": resumeOnOpen]
+                "hasSavedPlayer": approvedID != nil, "needsAppSetup": needsAppSetup, "resumeOnOpen": resumeOnOpen]
+        if phase == "approval" { setup["verificationCode"] = appAuth?.verificationCode }
+        if phase == "certificate" { setup["installationID"] = pendingInstallationID }
+        return setup
     }
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         if central.state == .poweredOn {
@@ -355,6 +422,11 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             connectionPhase = pendingQuickConnect ? "preparing" : (manager.state == .unauthorized ? "permission" : (manager.state == .unsupported ? "unsupported" : "bluetoothOff"))
             status = manager.state == .unsupported ? "Bluetooth is unavailable on this device." : "Allow Bluetooth access and turn on Bluetooth to connect."; return
         }
+        if connectionPhase == "certificate" {
+            if let player = certifyingPlayer { startLink(player) }
+            else { searchPlayers() }
+            return
+        }
         if let id = approvedID,
            let device = manager.retrievePeripherals(withIdentifiers: [id]).first(where: { $0.identifier == id }) {
             startLink(device)
@@ -405,6 +477,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             UserDefaults.standard.set(history, forKey: "recentPlayers")
         }
         UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: "approvedPlayerId")
+        UserDefaults.standard.set(AppRequestSigner.certificateVersion, forKey: "approvedAppAuth")
         let label = String(String.UnicodeScalarView(name)).trimmingCharacters(in: .whitespacesAndNewlines)
         UserDefaults.standard.set(label.isEmpty ? "Player" : String(label.prefix(60)), forKey: "approvedPlayerName")
         resumeOnOpen = true
@@ -431,7 +504,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     }
     private func startLink(_ device: CBPeripheral, resume: Bool = false, restored: Bool = false) {
         pendingQuickConnect = false
-        let saved = approvedID == device.identifier
+        let saved = !needsAppSetup && approvedID == device.identifier
         if !saved { resumeOnOpen = false }
         releaseLink()
         recovery.begin(saved: saved, resume: resume)
@@ -488,7 +561,8 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         stateCheck.clear(); actionCheck.clear(); requestSequence.clear(); stateSampleId = ""
         artworkPassActive = false
         rx = nil; tx = nil; writes.clear(); pending = [:]; browseLocations = [:]; queueLocations = [:]
-        activeBrowseId = nil; activeQueueId = nil; hostEpoch = ""; assembler.clear()
+        activeBrowseId = nil; activeQueueId = nil; hostEpoch = ""; appAuth = nil; assembler.clear()
+        pendingInstallationID = nil; certifyingPlayer = nil
     }
     private func cancelSetupDeadline() { setupTimeout?.cancel(); setupTimeout = nil; setupDeadline.clear() }
     private func beginSetupDeadline() {
@@ -873,10 +947,36 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
                 assisted: true, requestedRevision: args["revision"] as? String ?? "", pageRevision: library["revision"] as? String ?? "") {
             payload["renewPage"] = true
         }
-        let request: [String: Any] = ["v": 1, "id": id, "type": type, "hostEpoch": hostEpoch, "source": state["source"] ?? "", "sourceEpoch": state["sourceEpoch"] ?? "", "args": payload]
+        var request: [String: Any] = ["v": 1, "id": id, "type": type]
+        let data: Data
+        do {
+            if type == "HELLO" {
+                guard bootstrap, hostEpoch.isEmpty else { throw WireError.incompatible }
+                let session = try AppSigningSession(player: p.identifier)
+                appAuth = session
+                request["args"] = session.greeting
+                data = try JSONSerialization.data(withJSONObject: request)
+            } else {
+                guard let appAuth else { throw WireError.incompatible }
+                if appAuth.needsCertificate {
+                    guard type == "AUTHORIZE", bootstrap else { throw WireError.incompatible }
+                    payload["certificateProof"] = try appAuth.certificateProof()
+                }
+                request["hostEpoch"] = hostEpoch
+                request["args"] = payload
+                if !bootstrap {
+                    request["source"] = state["source"] ?? ""
+                    request["sourceEpoch"] = state["sourceEpoch"] ?? ""
+                }
+                data = try appAuth.signed(JSONSerialization.data(withJSONObject: request, options: [.sortedKeys]))
+            }
+        } catch {
+            resumeOnOpen = false
+            finishRecovery("Remote couldn’t use its app key. Unlock this device and connect again.")
+            return
+        }
         journal.begin(id: id, operation: type, source: state["source"] as? String ?? "")
         do {
-            let data = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])
             let frames = try Wire.frames(data, capacity: min(512, p.maximumWriteValueLength(for: .withResponse)), id: serial)
             guard writes.pendingCount + frames.count <= 12000 else { journal.finish(id: id, reason: "send_failed"); status = "Too many queued messages."; return }
             if type == "BROWSE" || mutations.contains(type) { mangoStopped = false }
@@ -986,17 +1086,15 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
     private func pump() {
         guard let p = peripheral, let rx, let frame = writes.next() else { return }
         p.writeValue(frame, for: rx, type: .withResponse)
-        if let id = writes.submitted() {
-            #if os(watchOS)
-            if id == WatchStateRefresh.idleTag {
-                // This single-frame hint has no application-level timeout.
-                // A quick reopen may already have queued a fresh read behind it.
-                if wrist.active { armWriteTimeout(p) }
-                return
-            }
-            #endif
-            journal.writeSubmitted(id: id)
+        #if os(watchOS)
+        // A signed hint can span several writes. While dim, suspension may
+        // delay any of their callbacks. Reopening rearms the current write.
+        if writes.currentSubmission == WatchStateRefresh.idleTag {
+            if wrist.active { armWriteTimeout(p) }
+            return
         }
+        #endif
+        if let id = writes.submitted() { journal.writeSubmitted(id: id) }
         armWriteTimeout(p)
     }
     private func armWriteTimeout(_ p: CBPeripheral) {
@@ -1123,9 +1221,19 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             return
         }
         if type == "CONTROL_CHANGED" {
-            if authorized, reply["hostEpoch"] as? String == hostEpoch, data["code"] as? String == "CONTROL_MOVED" {
+            guard HostReplyGate.currentNotice(id: reply["id"] as? String, expectedHost: hostEpoch,
+                replyHost: reply["hostEpoch"] as? String, authorized: authorized) else { return }
+            switch data["code"] as? String {
+            case "ACCESS_REVOKED":
+                if approvedID == peripheral?.identifier {
+                    UserDefaults.standard.removeObject(forKey: "approvedAppAuth")
+                }
+                disconnect(); connectionPhase = "failed"
+                status = "The player removed Remote’s access. Open phone setup on the player to verify again."
+            case "CONTROL_MOVED":
                 disconnect(); connectionPhase = "moved"
                 status = "Control moved to another device. Music stays on your player."
+            default: break
             }
             return
         }
@@ -1177,7 +1285,17 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             }
             return
         }
-        if route == .hello { journal.markTerminalApplied(id: id); controlProposal.clear(); hostEpoch = reply["hostEpoch"] as? String ?? ""; authorize(); return }
+        if route == .hello {
+            journal.markTerminalApplied(id: id)
+            do {
+                guard let appAuth else { throw WireError.incompatible }
+                try appAuth.begin(data)
+            } catch {
+                resumeOnOpen = false
+                finishRecovery(errorMessage("APP_AUTH_REQUIRED")); return
+            }
+            controlProposal.clear(); hostEpoch = reply["hostEpoch"] as? String ?? ""; authorize(); return
+        }
         if type == "ERROR", operation == "HELLO" {
             journal.markTerminalApplied(id: id)
             resumeOnOpen = false
@@ -1185,6 +1303,23 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
         }
         if let operation, operation == "AUTHORIZE" || operation == "REQUEST_CONTROL" {
             let code = data["code"] as? String ?? ""
+            if appAuth?.needsCertificate == true || code == "CERTIFICATE_REQUIRED" {
+                journal.markTerminalApplied(id: id)
+                resumeOnOpen = false
+                if appAuth?.needsCertificate == true, type == "ERROR", code == "CERTIFICATE_REQUIRED",
+                   let installationID = appAuth?.installationID {
+                    let player = peripheral
+                    releaseLink(phase: "certificate")
+                    pendingInstallationID = installationID
+                    certifyingPlayer = player
+                    status = errorMessage(code)
+                } else {
+                    let known = ["CERTIFICATE_REQUEST_BUSY", "CONTROLLER_LIMIT", "APP_SETUP_REQUIRED",
+                                 "APP_KEY_CHANGED", "APPROVAL_SAVE_FAILED"]
+                    finishRecovery(errorMessage(known.contains(code) ? code : "CERTIFICATE_PROOF_INVALID"))
+                }
+                return
+            }
             let grant = data["authorized"] as? NSNumber
             let granted = grant.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
             let decision = controlProposal.reply(operation: operation, type: type, granted: granted, code: code,
@@ -1195,7 +1330,7 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
             case .failed:
                 journal.markTerminalApplied(id: id)
                 resumeOnOpen = false
-                let message = ["STALE_CONTROL", "CONTROL_REQUEST_USED"].contains(code)
+                let message = ["STALE_CONTROL", "CONTROL_REQUEST_USED", "APP_SETUP_REQUIRED", "APP_AUTH_REQUIRED", "APP_KEY_CHANGED"].contains(code)
                     ? errorMessage(code) : "The player couldn’t confirm control. Connect again."
                 finishRecovery(message); return
             case .offer, .approval:
@@ -1445,7 +1580,15 @@ final class RemoteConnection: NSObject, @preconcurrency CBCentralManagerDelegate
                 ? "The list changed. Tap Library and choose the song again."
                 : "The library changed. Refresh before selecting a track."
         case "UI_BUSY", "SOURCE_BUSY": return "Wait for the current action to finish."
-        case "LOCAL_APPROVAL_REQUIRED": return "On the player, open pairing and approve this phone. Connection will finish automatically."
+        case "LOCAL_APPROVAL_REQUIRED": return "Enter the 8 digits from Remote in Companion on your player."
+        case "APP_AUTH_REQUIRED": return "Update Companion and Remote together for installation certificates."
+        case "CERTIFICATE_REQUIRED": return "Save the request in Companion. Read this installation ID to your trusted computer."
+        case "CERTIFICATE_REQUEST_BUSY": return "Finish or discard the other certificate request in Companion first."
+        case "CERTIFICATE_PROOF_INVALID": return "Installation verification failed. Reopen setup on your player and try again."
+        case "APPROVAL_SAVE_FAILED": return "Companion couldn’t save the request. Check player storage."
+        case "CONTROLLER_LIMIT": return "Remove an unused controller on the player first."
+        case "APP_SETUP_REQUIRED": return "Open phone setup in Companion and connect again."
+        case "APP_KEY_CHANGED": return "Remote’s key changed. If you reinstalled Remote, revoke its old access in Companion and set up again."
         default: return "Action failed (\(code)). Refresh the player to check its state."
         }
     }

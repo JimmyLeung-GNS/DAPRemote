@@ -1814,7 +1814,11 @@ void main() {
         await tap;
         expect(b.calls, hasLength(2));
         expect(b.calls.last.$1, 'browse');
-        expect(b.calls.last.$2, {'parent': 'ui:new:1', 'knownCovers': []});
+        expect(b.calls.last.$2, {
+          'parent': 'ui:new:1',
+          if (section == 'Playlists') 'artworkSync': true,
+          'knownCovers': [],
+        });
         expect(r.busy, isFalse);
         expect(r.listIdentity, isNot(same(old)));
         await r.activateRow(old, 1, first);

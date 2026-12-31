@@ -2,11 +2,15 @@
 
 Control music on an Android digital audio player (DAP) from your phone over Bluetooth. Music stays on the player. Daily controls, local folders, saved covers and local lyrics work without internet.
 
+[Privacy and security](docs/privacy-and-security.md) explains what an approved remote can see, how to revoke a lost device, how to block online lyric searches and which protections still need hardware checks.
+
+**Offline approval.** [Approve supported Android phones directly on the DX340](docs/direct-approval.md) with an owner PIN, Android app verification and eight digits. The [trusted computer certificate path](docs/offline-installation-certificates.md) stays available for Android, iPhone and Watch. Keep existing approvals and app data when updating both apps. Daily control uses Bluetooth. [Test approval on your existing Android phone](docs/direct-approval.md#test-with-your-current-phone) without replacing its saved access.
+
 Use **DAP Remote** on your phone and **DAP Companion** on the player. Earlier builds use the DX340 name. The iBasso DX340 is the first tested player. Other players need Android 12 or later, Bluetooth LE advertising, a GATT server and a supported music app. Pairing an audio device alone does not enable remote control. Check [player compatibility](docs/distribution-and-player-compatibility.md) before installing.
 
 ## Connect from your phone
 
-* **Once per phone** — Turn on Bluetooth and open Companion on your player. Tap **Set up first phone** or **Set up a new phone**, then **Connect** on Remote’s Player screen. Check the system pairing prompts and approve the identified phone on the player. The phone finishes setup automatically.
+* **Once per new installation** — Disconnect other remotes. In Companion choose **Approve new phone** and enter the owner PIN, or choose computer certificate setup. Connect from Remote. Confirm matching Bluetooth codes if prompted. Tap **Verify this app** for Android direct approval or [sign and import the certificate](docs/offline-installation-certificates.md#2-certify-one-phone-or-watch) and reconnect. Enter the eight digits shown by Remote on the player and tap **Approve**.
 * **Another player** — On a connected phone, open **Setup → Choose another player**. You can search while the current connection stays active. Select a different player to switch, or choose **Stay with** to cancel. Each new player requires its own approval.
 * **Everyday use** — When Companion is ready, press **Home** or **Back**, or choose **Keep running in background**. You can turn off the display. Open Remote to reconnect to your approved player. No Wi-Fi, hotspot, PC or cloud service is required for playback control. The connected-device notification shows the Bluetooth state.
 * **If Android stopped Companion** — Reopen it once. A DX340 Recents swipe can forcibly stop the app and remove optional accessibility access. Use Home, Back or the background button. If just the Mango folders remain unavailable, see [browsing access](docs/connection-guide.md#browsing-and-playback). Leave Remote open while the player starts. It can wait up to three extra minutes. If it has stopped waiting, reopen Remote or tap the saved player. **Disconnect** and **Cancel connection** pause automatic reconnection. **Stop phone control** on the player stays off until you enable it again.

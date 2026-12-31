@@ -8,6 +8,10 @@ During development the assistant runs this handoff when the owner says they need
 2. Tell the owner promptly when the devices can be unplugged. If a write is still active, identify it and report as soon as it finishes. GitHub and Teams can finish afterwards without hardware.
 3. Update `docs/status.md`, `docs/development-handoff.md` and affected evidence with dated results, commands, versions, built versus installed packages, unknowns, restrictions and next actions. Keep hardware, hearing, builds, simulation and CI distinct. Preserve private reports and local logs.
 
+## When chats share a checkout
+
+Use one handoff for each unplug. The chat receiving the unplug request coordinates publication. If the owner asks to update another project chat, confirm the project and checkout before sending that chat the stop notice and the link to this workflow. Include the last safe device state. Check for an existing handoff before committing. Other chats should finish their own reports and leave the index, branch updates and Teams delivery to the coordinating chat. Review the combined changes and keep private evidence local. Leave unrelated or unreviewed work untouched. Share the verified commit and remaining checks with the requested chat. Do not start a second deployment or repeat the Teams message.
+
 ## Publish and verify
 
 The assistant runs these steps. Use Python 3.9+ (`python` on Windows or `python3` on Mac), Git and the existing HTTPS credential manager or signed-in GitHub CLI. Do not request or share credentials. Work in the checkout root.

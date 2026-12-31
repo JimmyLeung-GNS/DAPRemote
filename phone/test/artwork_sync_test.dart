@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:dx340_phone/cover_store.dart';
 import 'package:dx340_phone/main.dart' show DapRemoteApp;
 import 'package:dx340_phone/remote.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,6 +13,12 @@ import 'apple_library_test.dart' show apple;
 import 'continuous_library_test.dart' show assisted;
 import 'cover_store_test.dart' show digest, variant, player, other;
 import 'remote_test.dart' show FakeBridge;
+
+part 'artwork_overlap_cases.dart';
+part 'artwork_retry_cases.dart';
+part 'artwork_stable_window_cases.dart';
+part 'artwork_confirmed_tail_cases.dart';
+part 'artwork_numbered_return_cases.dart';
 
 class _Bridge extends FakeBridge {
   _Bridge([this.directory]);
@@ -113,7 +120,2034 @@ void _readOnly(_Bridge b) {
   }
 }
 
+Future<void> _visit(Remote r, _Bridge b, {String mode = ''}) async {
+  final opening = _frame('Playlists', 'before', [4]);
+  if (mode == 'no position') opening['items'][0].remove('position');
+  r.accept(apple(frame: opening));
+  await r.activateRow(r.listIdentity!, 0, r.libraryRows.first);
+  final detail = _frame(
+    '',
+    'open',
+    [1, 2, 3],
+    playlist: 'Track 4',
+    from: 'ui:before:4',
+    gaps: {2},
+  );
+  if (mode == 'album') detail['albumTracks'] = true;
+  detail.addAll(_image(500));
+  r.accept(apple(frame: detail));
+  await r.covers.settled;
+  b.requests.clear();
+  b.calls.clear();
+}
+
+ArtworkBookmark _receipt() => ArtworkBookmark(
+  stage: ArtworkStage.tracks,
+  index: 30,
+  order: 'd' * 64,
+  checked: 7901,
+  missing: 685,
+  pendingRows: 84,
+  pendingMissing: 26,
+);
+
+Json _playlistResponse(Json q, int step) {
+  if (q['section'] == 'Playlists') {
+    return _frame('Playlists', 'fresh$step', [3, 4, 5]);
+  }
+  return _frame(
+    '',
+    'checked$step',
+    [1, 2, 3],
+    from: q['parent'] as String,
+    playlist: 'Track 4',
+  )..addAll(_image(500));
+}
+
 void main() {
+  _artworkOverlapCases();
+  _artworkRetryCases();
+  _sameLastViewCases();
+  _confirmedTailCases();
+  _numberedReturnCases();
+  for (final mode in [
+    'fresh',
+    'paused',
+    'stop on request',
+    'stop before request',
+    'background',
+    'changed section',
+    'different playlist',
+    'stale gesture',
+    'changed grant',
+    'album',
+    'no position',
+    'new order',
+    'changed scope',
+    'stale header',
+    'wrong live control',
+    'late sibling',
+    'many pages',
+    'missing picture',
+    'pending bookmark',
+  ]) {
+    test('Check one playlist only, $mode', () async {
+      final dir = await Directory.systemTemp.createTemp('one-playlist-');
+      addTearDown(() => dir.delete(recursive: true));
+      final b = _Bridge(dir.path);
+      final r = await _start(b);
+      final hasReceipt = mode != 'fresh';
+      if (hasReceipt) await r.covers.markArtwork(player, _receipt());
+      expect(r.playlistArtworkGesture, isNull);
+      await _visit(r, b, mode: mode);
+      if (mode == 'album' || mode == 'no position') {
+        expect(r.playlistArtworkGesture, isNull);
+        expect(r.showsPlaylistArtwork, isFalse);
+        expect(b.calls, isEmpty);
+        return;
+      }
+      final tap = r.playlistArtworkGesture!;
+      if (mode == 'stale gesture') {
+        r.setForeground(false);
+        r.setForeground(true);
+      } else if (mode == 'changed grant') {
+        r.accept(apple(covers: false));
+      } else if (mode == 'pending bookmark') {
+        await r.covers.markArtwork(
+          player,
+          ArtworkBookmark(stage: ArtworkStage.songs, checked: 108),
+        );
+      }
+      final mark = r.artworkBookmark;
+      var step = 0;
+      void onStart() {
+        if (r.syncingPlaylistArtwork && mode == 'stop before request') {
+          r.stopArtworkSync();
+        }
+      }
+
+      r.addListener(onStart);
+      b.reply = (q) {
+        expect(r.syncingPlaylistArtwork, isTrue);
+        expect(r.artworkBookmark, same(mark));
+        if (mode == 'stop on request') {
+          r.stopArtworkSync();
+          return;
+        }
+        if (mode == 'background') {
+          r.setForeground(false);
+          return;
+        }
+        final i = step++;
+        expect(q['songQuery'], isNull);
+        if (i == 0) expect(q['section'], 'Playlists');
+        if (i == 1) expect(q['parent'], 'ui:fresh0:4');
+        Json frame = _playlistResponse(q, i);
+        if (i == 0 && mode == 'changed section') {
+          frame = _frame('Albums', 'f$i', [4]);
+        }
+        if (i == 0 && mode == 'new order') frame['items'][1]['position'] = 9;
+        if (i == 0 && mode == 'stale header') {
+          frame['items'][1]['id'] = 'ui:before:4';
+        }
+        if (i == 1 && mode == 'different playlist') {
+          frame['title'] = 'Not Track 4';
+        }
+        if (i == 1 && mode == 'wrong live control') {
+          frame['requestedParent'] = 'ui:old:4';
+        }
+        if (i == 1 && mode == 'changed scope') frame['scopeEpoch'] = 'new';
+        if (i == 1 && mode == 'late sibling') frame['albumTracks'] = true;
+        if (i == 1 && mode == 'missing picture') {
+          frame['items'][1]
+            ..remove('thumbKey')
+            ..remove('thumb');
+        }
+        if (i >= 1 && mode == 'many pages') {
+          frame = _frame(
+            '',
+            'step$i',
+            [i * 2 - 1, i * 2, i * 2 + 1],
+            from: q['parent'] as String,
+            playlist: 'Track 4',
+            page: i - 1,
+            more: i < 8,
+          );
+          if (i == 1) frame.addAll(_image(500));
+        }
+        r.accept(apple(frame: frame));
+      };
+      final result = await r.syncPlaylistArtwork(tap);
+      r.removeListener(onStart);
+      _readOnly(b);
+      final good = const {
+        'fresh',
+        'paused',
+        'missing picture',
+        'many pages',
+      }.contains(mode);
+      if (good) {
+        expect(result?.complete, isTrue);
+        expect(result?.rows, mode == 'many pages' ? 17 : 3);
+        expect(result?.gaps, mode == 'missing picture' ? 1 : 0);
+        expect(r.library['title'], 'Track 4');
+        expect(
+          r.thumbnail(r.libraryRows[1]),
+          mode == 'missing picture' ? isNull : variant(2),
+        );
+        expect(step, mode == 'many pages' ? 9 : 2);
+      } else {
+        expect(result?.complete, isNot(true));
+      }
+      if (const {
+        'stop before request',
+        'changed grant',
+        'pending bookmark',
+        'stale gesture',
+      }.contains(mode)) {
+        expect(b.calls, isEmpty);
+      }
+      if (const {
+        'stale header',
+        'new order',
+        'changed section',
+      }.contains(mode)) {
+        expect(b.requests, hasLength(1));
+      }
+      expect(r.syncingArtwork, isFalse);
+      expect(r.artworkBookmark, same(mark));
+      expect(r.artworkPaused, hasReceipt);
+      await r.covers.settled;
+      final restarted = await _start(_Bridge(dir.path));
+      expect(restarted.artworkBookmark?.index, mark?.index);
+      expect(restarted.artworkBookmark?.total, mark?.total);
+      expect(restarted.artworkBookmark?.gaps, mark?.gaps);
+      expect(restarted.artworkBookmark?.order, mark?.order);
+      expect(restarted.artworkBookmark?.stage, mark?.stage);
+    });
+  }
+
+  for (final mode in [
+    'matching positions',
+    'unnumbered opening',
+    'mixed return',
+    'one matching anchor',
+    'shifted',
+    'hole',
+    'changed label',
+    'newly adjacent',
+    'wrong playlist',
+    'stale control',
+    'back without positions',
+  ]) {
+    test('Playlist positions restored near the top, $mode', () async {
+      final dir = await Directory.systemTemp.createTemp('playlist-positions-');
+      addTearDown(() => dir.delete(recursive: true));
+      final b = _Bridge(dir.path);
+      final r = await _start(b);
+      var serial = 0, reads = 0;
+      final unnumbered = mode == 'unnumbered opening';
+      final valid = const {
+        'matching positions',
+        'back without positions',
+      }.contains(mode);
+      b.reply = (request) {
+        if (request['section'] case final String section) {
+          r.accept(
+            apple(
+              frame: _frame(section, 'grid${serial++}', [
+                if (section == 'Playlists') 0,
+              ]),
+            ),
+          );
+          return;
+        }
+        final step = reads++;
+        final returning = step == 3;
+        final page = [0, 1, 2, 1][step];
+        final rowNumbers = switch (step) {
+          0 => [1, 2, 3, 4, 5],
+          1 => [5, 6, 7, 8, 9],
+          2 => [9, 10, 11, 12, 13],
+          _ => [
+            for (
+              var i = mode == 'one matching anchor' ? 5 : 1;
+              i <= (mode == 'newly adjacent' ? 8 : 10);
+              i++
+            )
+              i,
+          ],
+        };
+        final frame = _frame(
+          '',
+          'p$step',
+          rowNumbers,
+          from: request['parent'] as String,
+          page: page,
+          playlist: 'Track 0',
+          more: page != 2,
+          gaps: returning ? {} : {3, 7},
+        );
+        if (page == 0) frame.addAll(_image(98));
+        final rows = frame['items'] as List<Json>;
+        if (!returning && (page != 0 || unnumbered) ||
+            returning && mode == 'back without positions') {
+          for (final row in rows) {
+            row.remove('position');
+          }
+        }
+        if (returning) {
+          switch (mode) {
+            case 'mixed return':
+              rows.last.remove('position');
+            case 'shifted':
+              for (final row in rows) {
+                row['position'] = (row['position'] as int) + 1;
+              }
+            case 'hole':
+              rows.last['position'] = 11;
+            case 'changed label':
+              rows[1]['subtitle'] = 'Guest';
+            case 'wrong playlist':
+              frame['collectionId'] = 'different';
+            case 'stale control':
+              rows[0]['id'] = 'ui:p0:1';
+          }
+        }
+        r.accept(apple(frame: frame));
+      };
+      expect(await r.syncArtwork(r.artworkGesture), valid);
+      _readOnly(b);
+      expect(reads, 4);
+      expect(r.artworkProgress?.total, 14);
+      expect(r.artworkProgress?.gaps, valid ? 0 : 2);
+      await r.covers.settled;
+      if (!valid) {
+        expect(r.pausedArtworkPlaylist, 1);
+        return;
+      }
+      final check = _Bridge(dir.path);
+      final cold = await _start(check);
+      var steps = 0;
+      final restored = <List<int>?>[];
+      check.reply = (request) {
+        if (request['section'] case final String section) {
+          cold.accept(
+            apple(
+              frame: _frame(section, 'fresh${serial++}', [
+                if (section == 'Playlists') 0,
+              ]),
+            ),
+          );
+          return;
+        }
+        final page = steps++;
+        if (page == 2) {
+          restored.addAll([
+            for (final i in [2, 6]) cold.thumbnail(cold.libraryRows[i]),
+          ]);
+          cold.stopArtworkSync();
+        }
+        final response = _frame(
+          '',
+          'fresh$page',
+          [for (int n = page * 4 + 1; n <= page * 4 + 5; n++) n],
+          page: page,
+          from: request['parent'] as String,
+          playlist: 'Track 0',
+          more: page < 2,
+          gaps: {3, 7},
+        );
+        if (page == 0) response.addAll(_image(98));
+        if (page != 0) {
+          for (final row in response['items'] as List<Json>) {
+            row.remove('position');
+          }
+        }
+        cold.accept(apple(frame: response));
+      };
+      await cold.syncArtwork(cold.artworkGesture);
+      expect(steps, 3);
+      expect(restored, [variant(3), variant(7)]);
+      await cold.covers.settled;
+      _readOnly(check);
+    });
+  }
+  // The source can scroll its header out of sight without adding a song.
+  // Playlist 11 returned the same single numbered row on the second page.
+  for (final mode in [
+    'one',
+    'several',
+    'old handle',
+    'changed label',
+    'missing position',
+    'position gap',
+    'wrong player epoch',
+    'missing previous',
+    'other collection',
+    'mismatched credit',
+    'reused scroll',
+    'playlist action',
+    'unexpected filter',
+    'changed track number',
+    'unverified opening',
+  ]) {
+    test('Numbered playlist end on a header scroll, $mode', () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      var reads = 0, serial = 0;
+      final many = mode == 'several' || mode == 'position gap';
+      b.reply = (q) {
+        if (q['section'] case final String section) {
+          r.accept(
+            apple(
+              frame: _frame(section, 's${serial++}', [
+                if (section == 'Playlists') 0,
+              ]),
+            ),
+          );
+          return;
+        }
+        final step = reads++;
+        expect(step, lessThan(2));
+        final data = _frame(
+          '',
+          'short$step',
+          [
+            1,
+            if (many) ...[2, 3],
+          ],
+          from: q['parent'] as String,
+          page: step,
+          more: step == 0,
+          playlist: 'Track 0',
+          gaps: {if (step == 0) 1},
+        );
+        final first = data['items'][0] as Json;
+        if (mode == 'position gap') data['items'][2]['position'] = 4;
+        if (step == 0) {
+          data.addAll(_image(76));
+          if (mode == 'unverified opening') first.remove('position');
+        } else {
+          switch (mode) {
+            case 'old handle':
+              first['id'] = 'ui:short0:1';
+            case 'changed label':
+              first['title'] = 'Other';
+            case 'mismatched credit':
+              first['subtitle'] = 'Different';
+            case 'changed track number':
+              first['trackNumber'] = 3;
+            case 'missing position':
+              first.remove('position');
+            case 'wrong player epoch':
+              data['scopeEpoch'] = 'old';
+            case 'missing previous':
+              data.remove('previousId');
+            case 'other collection':
+              data['collectionId'] = 'other';
+            case 'reused scroll':
+              data['backId'] = 'ui:short0:scroll';
+            case 'playlist action':
+              data['playlistPlayId'] = 'ui:short1:playlist-play';
+            case 'unexpected filter':
+              data['appleSongQuery'] = 'other';
+          }
+        }
+        r.accept(apple(frame: data));
+      };
+      final ok = mode == 'one' || mode == 'several';
+      expect(await r.syncArtwork(r.artworkGesture), ok);
+      expect(reads, 2);
+      expect(r.artworkProgress?.total, many ? 4 : 2);
+      expect(r.artworkProgress?.gaps, ok ? 0 : 1);
+      expect(r.pausedArtworkPlaylist, ok ? null : 1);
+      _readOnly(b);
+    });
+  }
+
+  // Synthetic row keys with repeated credits at the two measured joins of
+  // playlist 5. Different rows with the same credit have different JPEGs.
+  for (final example in [
+    'distinct occurrences',
+    'one-row joins',
+    'one-row joins without new pictures on restart',
+    'one-row joins with no images on return',
+    'one-row joins with conflicting images',
+    'one-row joins stopped before confirmation',
+    'one-row joins after a changed ending',
+    'one-row joins after an unnumbered return',
+    'one-row joins with a repeated numbered song',
+    'one-row joins with an unnumbered duplicate',
+    'one-row joins with a different tail',
+    'one-row joins with no confirmed opening',
+    'one-row joins with an edited return',
+    'one-row joins with a clipped boundary',
+    'one-row joins with a reused control',
+    'changed prefix',
+    'new parent',
+    'different following song',
+    'edited return',
+    'ambiguous join',
+    'one repeated anchor',
+    'no opening positions',
+    'incomplete opening',
+    'reused control',
+    'changed offset',
+    'fresh live image',
+    'missing left neighbour',
+    'missing right neighbour',
+  ]) {
+    test('Playlist occurrence covers, $example', () async {
+      final dir = await Directory.systemTemp.createTemp('proof-art-');
+      addTearDown(() => dir.delete(recursive: true));
+      final duplicateStart =
+          example == 'one-row joins with a repeated numbered song' ||
+          example == 'one-row joins with an unnumbered duplicate';
+      final lostPositions =
+          example == 'one-row joins with an unnumbered duplicate';
+      final repeated = {
+        25: 17,
+        29: 18,
+        30: 22,
+        31: 19,
+        32: 21,
+        34: duplicateStart ? 4 : 13,
+        35: 20,
+        37: 36,
+      };
+      final gaps = {
+        if (duplicateStart) 4,
+        17,
+        18,
+        19,
+        29,
+        30,
+        31,
+        32,
+        43,
+        44,
+        45,
+        46,
+      };
+      const windows = [
+        (0, 1, 5),
+        (1, 5, 19),
+        (2, 18, 32),
+        (3, 31, 45),
+        (4, 44, 58),
+        (5, 50, 58),
+        (4, 37, 51),
+        (3, 23, 37),
+        (2, 10, 24),
+        (1, 1, 10),
+      ];
+      for (
+        var pass = 0;
+        pass < (example == 'fresh live image' ? 3 : 2);
+        pass++
+      ) {
+        final cold = pass > 0;
+        final b = _Bridge(dir.path);
+        final r = await _start(b);
+        var serial = 0, step = 0;
+        final restored = <int>[];
+        final refs = <int>[];
+        final direct = <int>[];
+        final narrow = example.startsWith('one-row joins');
+        final stopped = example == 'one-row joins stopped before confirmation';
+        final unconfirmed =
+            example == 'one-row joins after an unnumbered return';
+        final changedEnd = example == 'one-row joins after a changed ending';
+        final retired = stopped || unconfirmed || changedEnd;
+        final retention =
+            retired ||
+            example == 'one-row joins without new pictures on restart' ||
+            example == 'one-row joins with no images on return' ||
+            example == 'one-row joins with conflicting images';
+        final quiet = example == 'one-row joins with no images on return';
+        final conflict = example == 'one-row joins with conflicting images';
+        final edited =
+            example == 'edited return' ||
+            example == 'one-row joins with an edited return';
+        void snapshot() {
+          for (final n in gaps) {
+            final row = r.libraryRows[n - 1];
+            final image = r.thumbnail(row);
+            if (image == null) continue;
+            expect(
+              image,
+              variant(
+                cold && example == 'fresh live image' && n == 43 ? 99 : n,
+              ),
+              reason: 'row $n',
+            );
+            restored.add(n);
+          }
+        }
+
+        b.reply = (q) {
+          if (q['section'] case final String section) {
+            final data = _frame(section, 'folders${serial++}', [
+              if (section == 'Playlists') 0,
+            ]);
+            if (section == 'Playlists' && cold && example == 'new parent') {
+              data['items'][0]['position'] = 9;
+            }
+            r.accept(apple(frame: data));
+            return;
+          }
+          final i = step++;
+          final (page, base, limit) = windows[i];
+          if (i == 5 && !narrow) snapshot();
+          final back = i >= 6;
+          final first =
+              example == 'one-row joins with a clipped boundary' && i == 8
+              ? 21
+              : (example == 'one repeated anchor' && page == 3 ||
+                        narrow && page >= 2 && page <= 4) &&
+                    !back
+              ? base + 1
+              : base;
+          final data = _frame(
+            '',
+            'view-$cold-$i',
+            [for (int n = first; n <= limit; n++) n],
+            page: page,
+            from: q['parent'] as String,
+            playlist: 'Track 0',
+            more: page != 5,
+            gaps: retention && (cold || back && quiet)
+                ? {for (int n = first; n <= limit; n++) n}
+                : back && !cold
+                ? {}
+                : gaps,
+          );
+          if (i == 0) data.addAll(_image(92));
+          for (final (offset, row) in (data['items'] as List<Json>).indexed) {
+            final n = first + offset;
+            final id = example == 'ambiguous join' && n == 21
+                ? 18
+                : example == 'ambiguous join' && n == 22
+                ? 19
+                : repeated[n] ?? n;
+            row['title'] = 'Track $id';
+            row['rowKey'] = id.toRadixString(16).padLeft(32, '0');
+            if (page != 0 && i != 9 ||
+                i == 9 && (unconfirmed && !cold || lostPositions) ||
+                i == 9 &&
+                    (example == 'one repeated anchor' ||
+                        example == 'one-row joins with no confirmed opening') ||
+                example == 'no opening positions' ||
+                example == 'incomplete opening' && n == 4) {
+              row.remove('position');
+            } else if (cold && example == 'changed offset') {
+              row['position'] = n + 2;
+            }
+            if (cold && changedEnd && n == 57) {
+              row['subtitle'] = 'Different version';
+            }
+            if (cold && example == 'changed prefix' && n == 2) {
+              row['subtitle'] = 'Edited';
+            }
+            if (cold && example == 'different following song' && n == 20) {
+              row['subtitle'] = 'Other';
+            }
+            if (cold &&
+                example == 'one-row joins with a different tail' &&
+                n == 57) {
+              row['subtitle'] = 'Changed last part';
+            }
+            if ((example == 'reused control' ||
+                    example == 'one-row joins with a reused control') &&
+                i == 2 &&
+                n == 28) {
+              row['id'] = 'ui:view-$cold-1:6';
+            }
+            if (pass == 1 && example == 'fresh live image' && n == 43) {
+              row.addAll(_image(99));
+            }
+            if (back && !cold && conflict && n == 24) {
+              row.addAll(_image(99));
+            }
+            if (back && edited && n == (narrow ? 7 : 40)) {
+              row['subtitle'] = 'Changed';
+            }
+            if (back && example == 'missing left neighbour' && n == 23) {
+              row['subtitle'] = 'Changed';
+            }
+            if (back && example == 'missing right neighbour' && n == 24) {
+              row['subtitle'] = 'Changed';
+            }
+            if (back && gaps.contains(n) && row['thumbKey'] != null) {
+              refs.add(n);
+            }
+          }
+          if (back) direct.add(i);
+          if (stopped && !cold && i == 9) r.stopArtworkSync();
+          r.accept(apple(frame: data));
+          if (i == 5 && narrow) {
+            snapshot();
+            if (cold && retired) {
+              for (final n in [20, 24, 29, 43, 51, 58]) {
+                expect(
+                  r.thumbnail(r.libraryRows[n - 1]),
+                  isNull,
+                  reason: 'Discard a provisional match on row $n',
+                );
+              }
+            } else if (cold && retention) {
+              for (var n = 1; n <= 58; n++) {
+                // The two consecutive copies have different pictures.
+                final unknown =
+                    n == 36 ||
+                    n == 37 ||
+                    (quiet && gaps.contains(n)) ||
+                    (conflict && n == 24);
+                expect(
+                  r.thumbnail(r.libraryRows[n - 1]),
+                  unknown ? isNull : variant(n),
+                  reason: 'Cold row $n',
+                );
+              }
+            }
+          }
+        };
+        final ok = await r.syncArtwork(r.artworkGesture);
+        await r.covers.settled;
+        _readOnly(b);
+        if (stopped && !cold) {
+          expect(ok, isFalse);
+          expect(direct, [6, 7, 8, 9]);
+          continue;
+        }
+        if (edited ||
+            example.startsWith('missing ') ||
+            example == 'one-row joins with a clipped boundary') {
+          expect(ok, isFalse);
+          expect(direct, isNotEmpty);
+          expect(r.artworkProgress?.gaps, greaterThan(0));
+          break;
+        }
+        expect(ok, isTrue);
+        expect(r.artworkProgress?.total, 59);
+        final blocked = const {
+          'ambiguous join',
+          'one repeated anchor',
+          'one-row joins with no confirmed opening',
+          'one-row joins with a reused control',
+          'no opening positions',
+          'incomplete opening',
+          'reused control',
+        }.contains(example);
+        if (!cold) {
+          expect(restored, isEmpty);
+          if (quiet || unconfirmed || lostPositions) {
+            expect(r.artworkProgress?.gaps, gaps.length);
+          } else if (blocked) {
+            expect(r.artworkProgress?.gaps, greaterThanOrEqualTo(7));
+          } else {
+            expect(refs.toSet(), gaps);
+            expect(r.artworkProgress?.gaps, 0);
+          }
+        } else if (lostPositions) {
+          expect(restored, isEmpty);
+          expect(r.artworkProgress?.gaps, gaps.length);
+        } else if (retired) {
+          expect(restored, isEmpty);
+          expect(r.artworkProgress?.gaps, greaterThanOrEqualTo(gaps.length));
+        } else if (retention) {
+          expect(restored.toSet(), quiet ? isEmpty : gaps);
+          expect(
+            r.artworkProgress?.gaps,
+            2 + (conflict ? 1 : 0) + (quiet ? gaps.length : 0),
+          );
+        } else if (duplicateStart ||
+            example == 'distinct occurrences' ||
+            example == 'one-row joins' ||
+            example == 'fresh live image') {
+          expect(restored.toSet(), gaps);
+          expect(r.artworkProgress?.gaps, 0);
+          expect(direct, isEmpty);
+        } else if (!blocked) {
+          expect(restored, isEmpty);
+          expect(r.artworkProgress?.gaps, gaps.length);
+        }
+      }
+    });
+  }
+
+  for (final example in [
+    'five rows',
+    'seven rows',
+    'mirrored neighbours',
+    'mirrored group',
+    'mirrored with adjacent centre',
+    'identical windows',
+    'adjacent copies',
+    'no centre',
+    'clipped left',
+    'clipped right',
+    'changed before',
+    'changed after',
+    'different key',
+  ]) {
+    test('Wider playlist artwork context, $example', () async {
+      final dir = await Directory.systemTemp.createTemp('artwork-groups-');
+      addTearDown(() => dir.delete(recursive: true));
+      final radius = switch (example) {
+        'seven rows' => 2,
+        'identical windows' => 3,
+        _ => 1,
+      };
+      final recover = !const {
+        'mirrored group',
+        'mirrored with adjacent centre',
+        'identical windows',
+        'adjacent copies',
+        'no centre',
+        'clipped left',
+        'clipped right',
+      }.contains(example);
+      for (final cold in [false, true]) {
+        final b = _Bridge(dir.path);
+        final r = await _start(b);
+        final backStart = example == 'clipped left' ? 21 : 18;
+        final backEnd = example == 'clipped right' ? 23 : 27;
+        final parts = [
+          (0, 1, 5),
+          (1, 5, 14),
+          (2, 14, 18),
+          (3, 18, example == 'clipped right' ? 23 : 26),
+          (4, example == 'clipped right' ? 23 : 26, 32),
+          (3, backStart, backEnd),
+          (2, 10, 21),
+          (1, 1, 11),
+        ];
+        var step = 0, serial = 0, shown = false;
+        b.reply = (request) {
+          if (request['section'] case final String section) {
+            final data = _frame(section, 'f-${serial++}', [
+              if (section == 'Playlists') 0,
+            ]);
+            r.accept(apple(frame: data));
+            return;
+          }
+          final j = step++;
+          if (cold && j == 5) r.stopArtworkSync();
+          final (page, start, end) = parts[j];
+          final ids = [for (int i = start; i <= end; i++) i];
+          final data = _frame(
+            '',
+            'w-$cold-$j',
+            ids,
+            from: request['parent'] as String,
+            page: page,
+            playlist: 'Track 0',
+            more: j != 4,
+            gaps: cold || j < 5 || example == 'no centre' ? {22} : {},
+          );
+          if (j == 0) data.addAll(_image(299));
+          for (final row in data['items'] as List<Json>) {
+            final n = row['position'] as int;
+            final id = switch ((example, n)) {
+              ('adjacent copies', 23) => 9,
+              ('mirrored group', 24) => 20,
+              ('mirrored with adjacent centre', 24) => 9,
+              (_, 23) when example.startsWith('mirrored') => 8,
+              _ => (n - 22).abs() <= radius ? n - 13 : n,
+            };
+            row['rowKey'] = id.toRadixString(16).padLeft(32, '0');
+            row['title'] = 'Track $id';
+            if (page != 0) row.remove('position');
+            if (cold) {
+              if (example == 'changed before' && n == 4) row['title'] = 'Other';
+              if (example == 'changed after' && n == 24) {
+                row['subtitle'] = 'Other';
+              }
+              if (example == 'different key' && n == 22) {
+                row['rowKey'] = 'a' * 32;
+              }
+            }
+          }
+          r.accept(apple(frame: data));
+          if (j == 4) {
+            final hit = r.thumbnail(r.libraryRows[21]);
+            if (hit != null) {
+              expect(hit, variant(22));
+              shown = true;
+            }
+            expect(r.thumbnail(r.libraryRows[8]), variant(9));
+          }
+        };
+        final ok = await r.syncArtwork(r.artworkGesture);
+        await r.covers.settled;
+        _readOnly(b);
+        if (!cold) {
+          expect(ok, isTrue);
+          expect(shown, isFalse);
+          expect(r.artworkProgress?.gaps, recover ? 0 : 1);
+        } else {
+          expect(
+            shown,
+            const {
+              'five rows',
+              'seven rows',
+              'mirrored neighbours',
+            }.contains(example),
+          );
+        }
+      }
+    });
+  }
+
+  // A distant duplicate can straddle a later pair of windows. Do not
+  // let it retire every subsequent display-only match in a long list.
+  for (final mode in [
+    'far repeated song',
+    'far repeated pair',
+    'unavailable earlier song',
+    'availability changed',
+    'unavailable anchor',
+    'unavailable near anchor',
+    'unknown artist',
+    'unavailable on return',
+    'same anchor twice on next page',
+    'unavailable next song',
+    'incomplete list',
+    'local repeat',
+    'changed opening',
+    'changed later row',
+    'different playlist',
+    'fresh photo',
+    'missing overlap',
+    'old id',
+    'incomplete positions',
+    'wrong session',
+  ]) {
+    test('Offline artwork beyond a repeated boundary, $mode', () async {
+      final dir = await Directory.systemTemp.createTemp('later-pages-');
+      addTearDown(() => dir.delete(recursive: true));
+      final pair = mode == 'far repeated pair';
+      final available = const {
+        'far repeated song',
+        'far repeated pair',
+        'fresh photo',
+        'unavailable earlier song',
+        'unavailable next song',
+      }.contains(mode);
+      final first = pair ? 18 : 19;
+      final windows = [
+        (0, 1, 5),
+        (1, 5, 12),
+        (2, 11, 19),
+        (3, mode == 'missing overlap' ? 20 : first, 27),
+        (4, 26, 34),
+        (5, 33, 40),
+        (4, 25, 36),
+        (3, 17, 28),
+        (2, 8, 20),
+        (1, 1, 10),
+      ];
+      for (final cold in [false, true]) {
+        final b = _Bridge(dir.path);
+        final r = await _start(b);
+        var step = 0, serial = 0;
+        final visible = <int>{};
+        void inspect() {
+          for (final i in [18, 19, 23, 24, 29, 30, 32, 35, 36, 38]) {
+            final bytes = r.thumbnail(r.libraryRows[i - 1]);
+            if (bytes != null) {
+              expect(
+                bytes,
+                variant(mode == 'fresh photo' && cold && i == 24 ? 97 : i),
+                reason: 'Row $i',
+              );
+              visible.add(i);
+            }
+          }
+        }
+
+        b.reply = (request) {
+          if (request['section'] case final String name) {
+            final frame = _frame(name, 'root-${serial++}', [
+              if (name == 'Playlists') 0,
+            ]);
+            if (cold && mode == 'different playlist' && name == 'Playlists') {
+              frame['items'][0]['position'] = 20;
+            }
+            r.accept(apple(frame: frame));
+            return;
+          }
+          final stepNow = step++;
+          if (stepNow == 6 && cold) {
+            r.stopArtworkSync();
+          }
+          final (page, start, end) = windows[stepNow];
+          final ids = [for (var i = start; i <= end; i++) i];
+          final response = _frame(
+            '',
+            't-$cold-$stepNow',
+            ids,
+            page: page,
+            from: request['parent'] as String,
+            playlist: 'Track 0',
+            more: stepNow != 5 || mode == 'incomplete list' && cold,
+            gaps: cold
+                ? ids.toSet()
+                : stepNow >= 6
+                ? {}
+                : {18, 19, 23, 29, 30},
+          );
+          if (page == 0) response.addAll(_image(91));
+          for (final (i, row) in (response['items'] as List<Json>).indexed) {
+            final n = start + i;
+            final id = n == 19
+                ? (mode == 'local repeat' ? 14 : 8)
+                : pair && n == 18
+                ? 7
+                : n == 30
+                ? 9
+                : mode == 'same anchor twice on next page' && n == 26
+                ? 8
+                : n;
+            row['rowKey'] = id.toRadixString(16).padLeft(32, '0');
+            row['title'] = 'Track $id';
+            if ((mode == 'unavailable earlier song' && n == 6) ||
+                (mode == 'unavailable anchor' && n == 19) ||
+                (mode == 'unavailable near anchor' && n == 20) ||
+                (mode == 'availability changed' && n == 6 && !cold) ||
+                (mode == 'unavailable on return' && n == 23 && stepNow >= 6) ||
+                (mode == 'unavailable next song' && n == 37)) {
+              row['playable'] = false;
+            }
+            if (mode == 'unknown artist' && n == 6) row['subtitle'] = '';
+            if (page != 0 || n == 2 && mode == 'incomplete positions') {
+              row.remove('position');
+            }
+            if (mode == 'old id' && stepNow == 3 && n == 24) {
+              row['id'] = 'ui:t-$cold-2:16';
+            }
+            if (cold && mode == 'changed opening' && n == 3) {
+              row['subtitle'] = 'New';
+            }
+            if (cold && mode == 'changed later row' && n == 22) {
+              row['subtitle'] = 'Changed';
+            }
+            if (cold && mode == 'fresh photo' && n == 24) {
+              row.addAll(_image(97));
+            }
+          }
+          if (cold && mode == 'wrong session' && stepNow == 4) {
+            response['scopeEpoch'] = 'other';
+          }
+          r.accept(apple(frame: response));
+          if (stepNow == 5 && cold) inspect();
+        };
+        final ok = await r.syncArtwork(r.artworkGesture);
+        await r.covers.settled;
+        _readOnly(b);
+        if (!cold) {
+          if (mode == 'unavailable on return') {
+            expect(ok, isFalse);
+            expect(r.artworkProgress?.gaps, greaterThanOrEqualTo(1));
+            break;
+          }
+          expect(ok, isTrue);
+          expect(r.artworkProgress?.total, 41);
+          if (available) {
+            expect(r.artworkProgress?.gaps, lessThanOrEqualTo(2));
+          }
+        } else {
+          if (mode == 'wrong session') {
+            expect(ok, isFalse);
+            expect(visible, isEmpty);
+          } else if (available || mode == 'incomplete list') {
+            expect(
+              visible,
+              containsAll([
+                23,
+                24,
+                29,
+                30,
+                32,
+                35,
+                if (mode != 'unavailable next song') 36,
+              ]),
+            );
+            if (mode == 'unavailable next song') {
+              expect(visible, isNot(contains(36)));
+            }
+            expect(visible, isNot(contains(19)));
+            if (pair) expect(visible, isNot(contains(18)));
+            if (mode == 'incomplete list') expect(visible, isNot(contains(38)));
+          } else {
+            expect(visible.where((i) => i >= 23), isEmpty);
+          }
+        }
+      }
+    });
+  }
+
+  for (final mode in [
+    'same picture',
+    'different picture',
+    'left only',
+    'right only',
+    'stale picture',
+    'clipped pair',
+    'changed tail',
+    'replacement picture',
+    'third copy',
+    'another parent',
+  ]) {
+    test('Consecutive songs need the same live picture, $mode', () async {
+      final dir = await Directory.systemTemp.createTemp('art-pair-');
+      addTearDown(() => dir.delete(recursive: true));
+      for (final cold in [false, true]) {
+        final b = _Bridge(dir.path);
+        final r = await _start(b);
+        var serial = 0, step = 0;
+        final shared = const {
+          'same picture',
+          'changed tail',
+          'replacement picture',
+          'another parent',
+        }.contains(mode);
+        b.reply = (q) {
+          if (q['section'] case final String section) {
+            final frame = _frame(section, 'folder${serial++}', [
+              if (section == 'Playlists') 0,
+            ]);
+            if (section == 'Playlists' && cold && mode == 'another parent') {
+              frame['items'][0]['position'] = 42;
+            }
+            r.accept(apple(frame: frame));
+            return;
+          }
+          final i = step++;
+          final (page, first, last) = [
+            (0, 1, 5),
+            (1, 5, 17),
+            (2, 17, 25),
+            (1, mode == 'clipped pair' ? 9 : 6, 19),
+            (0, 1, 9),
+          ][i];
+          if (cold && i == 3) r.stopArtworkSync();
+          final back = i >= 3;
+          final data = _frame(
+            '',
+            'view-$cold-$i',
+            [for (int n = first; n <= last; n++) n],
+            from: q['parent'] as String,
+            playlist: 'Track 0',
+            page: page,
+            more: i != 2,
+            gaps: {10, 11},
+          );
+          if (i == 0) data.addAll(_image(200));
+          for (final row in data['items'] as List<Json>) {
+            final n = row['position'] as int;
+            if (page != 0) row.remove('position');
+            if (n == 11 || mode == 'third copy' && n == 22) {
+              row['title'] = 'Track 10';
+              row['rowKey'] = 'a'.padLeft(32, '0');
+            }
+            if (n == 10 || n == 11) {
+              if (back &&
+                  !(mode == 'left only' && n == 11 ||
+                      mode == 'right only' && n == 10)) {
+                row.addAll(_image(mode == 'different picture' ? n : 10));
+              }
+              if (!back &&
+                  n == 10 &&
+                  (mode == 'stale picture' ||
+                      cold && mode == 'replacement picture')) {
+                row.addAll(_image(89));
+              }
+            }
+            if (cold && mode == 'changed tail' && n == 24) {
+              row['title'] = 'Edited';
+            }
+          }
+          r.accept(apple(frame: data));
+          if (i == 2 && cold) {
+            final visible = mode == 'same picture';
+            expect(
+              r.thumbnail(r.libraryRows[9]),
+              visible
+                  ? variant(10)
+                  : mode == 'replacement picture' || mode == 'stale picture'
+                  ? variant(89)
+                  : isNull,
+            );
+            expect(
+              r.thumbnail(r.libraryRows[10]),
+              visible ? variant(10) : isNull,
+            );
+          }
+        };
+        final ok = await r.syncArtwork(r.artworkGesture);
+        await r.covers.settled;
+        _readOnly(b);
+        if (!cold) {
+          expect(ok, isTrue);
+          expect(
+            r.artworkProgress?.gaps,
+            shared
+                ? 0
+                : mode == 'stale picture'
+                ? 1
+                : 2,
+          );
+        }
+      }
+    });
+  }
+
+  // Two lists with a nine-track final window. A long run of repeated
+  // credits ends at two independent anchors. Only distinct rows can take
+  // new images from that window. Its repeated rows keep their first images.
+  for (final mode in [
+    'inner and last anchors',
+    'two final anchors',
+    'split image delivery',
+    'one numbered repeat',
+    'three unique anchors',
+    'interrupted numbered start',
+    'missing last anchor',
+    'previously seen ending',
+    'different title',
+    'stale controls',
+    'overlapping previous window',
+    'reordered repeat',
+    'broken prefix',
+    'repeated credit in window',
+    'changed position',
+    'missing context',
+    'no unique inner anchor',
+    'old opening',
+    'lost parent',
+    'disabled repeat',
+  ]) {
+    test('Dense repeats at the end of a playlist, $mode', () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final long = mode == 'two final anchors';
+      final labels = List.generate(long ? 68 : 30, (i) => i + 1);
+      final repeats = long
+          ? <int, int>{
+              16: 3,
+              21: 4,
+              22: 6,
+              29: 2,
+              33: 5,
+              37: 3,
+              38: 15,
+              39: 4,
+              40: 18,
+              41: 17,
+              42: 19,
+              43: 6,
+              44: 30,
+              45: 27,
+              46: 28,
+              47: 24,
+              49: 25,
+              50: 32,
+              55: 35,
+              56: 12,
+              58: 9,
+              59: 34,
+              60: 1,
+              61: 7,
+              62: 10,
+              63: 36,
+              64: 8,
+              65: 11,
+              66: 5,
+            }
+          : <int, int>{22: 9, 24: 7, 25: 6, 26: 5, 27: 4, 28: 3, 29: 2};
+      repeats.forEach((at, earlier) => labels[at - 1] = earlier);
+      if (mode == 'one numbered repeat') {
+        labels.setRange(25, 28, [10, 11, 12]);
+      }
+      if (mode == 'three unique anchors') labels[25] = 26;
+      final windows = long
+          ? [(1, 5), (5, 18), (18, 32), (32, 45), (45, 58), (58, 68), (60, 68)]
+          : [(1, 5), (5, 18), (18, 30), (22, 30)];
+      if (mode == 'missing last anchor') labels[29] = 11;
+      if (mode == 'previously seen ending') labels[9] = 30;
+      if (mode == 'no unique inner anchor') labels[22] = 10;
+      if (mode == 'repeated credit in window') labels[23] = 9;
+      final count = labels.length;
+      final first = count - 8;
+      final valid =
+          long ||
+          mode == 'inner and last anchors' ||
+          mode == 'split image delivery' ||
+          mode == 'three unique anchors';
+      final unpictured = {first, count};
+      var step = 0, serial = 0;
+      b.reply = (q) {
+        if (q['section'] case final String section) {
+          r.accept(
+            apple(
+              frame: _frame(section, 'sec${serial++}', [
+                if (section == 'Playlists') 0,
+              ]),
+            ),
+          );
+          return;
+        }
+        final i = step++;
+        final (lo, hi) = windows[i];
+        final tail = i == windows.length - 1;
+        final data = _frame(
+          '',
+          'dense$i',
+          [for (int n = lo; n <= hi; n++) n],
+          from: q['parent'] as String,
+          page: i,
+          more: !tail,
+          playlist: 'Track 0',
+          gaps: tail ? {} : unpictured,
+        );
+        if (i == 0) data.addAll(_image(310));
+        final rows = data['items'] as List<Json>;
+        for (final row in rows) {
+          final n = row['position'] as int;
+          final id = labels[n - 1];
+          row['title'] = 'Track $id';
+          row['rowKey'] = id.toRadixString(16).padLeft(32, '0');
+          if (i != 0 || mode == 'interrupted numbered start') {
+            row.remove('position');
+          }
+          if (mode == 'broken prefix' && i == 1 && n == 8) row['subtitle'] = '';
+          if (tail && n != count) row.addAll(_image(n + 400));
+        }
+        if (tail) {
+          switch (mode) {
+            case 'different title':
+              rows[4]['title'] = 'Else';
+            case 'stale controls':
+              rows[4]['id'] = 'ui:dense1:7';
+            case 'overlapping previous window':
+              data['revision'] = 'dense1';
+            case 'reordered repeat':
+              rows.insert(2, rows.removeAt(5));
+            case 'changed position':
+              rows[2]['position'] = 1;
+            case 'missing context':
+              rows[2]['subtitle'] = '';
+            case 'old opening':
+              data['applePlaylistFirstRead'] = true;
+            case 'lost parent':
+              data['requestedParent'] = 'wrong';
+            case 'disabled repeat':
+              rows[2]['playable'] = false;
+          }
+        }
+        if (tail && mode == 'split image delivery') {
+          r.accept(
+            apple(
+              frame: {
+                ...data,
+                'items': [
+                  for (final row in rows) Json.of(row)..remove('thumb'),
+                ],
+              },
+            ),
+          );
+          expect(r.thumbnail(r.libraryRows.last), isNull);
+        }
+        r.accept(apple(frame: data));
+        if (tail && valid) {
+          expect(r.libraryRows, hasLength(count));
+          for (int n = first; n <= count; n++) {
+            final repeated = labels.where((v) => v == labels[n - 1]).length > 1;
+            if (repeated) {
+              expect(
+                r.covers.lookup(player, digest(variant(n + 400))),
+                isNull,
+                reason: 'ambiguous payload $n',
+              );
+            }
+            expect(
+              r.thumbnail(r.libraryRows[n - 1]),
+              n == first
+                  ? isNull
+                  : variant(n == count || repeated ? n : n + 400),
+              reason: 'row $n',
+            );
+          }
+        }
+      };
+      final ok = await r.syncArtwork(r.artworkGesture);
+      _readOnly(b);
+      expect(ok, valid);
+      expect(step, windows.length);
+      expect(r.artworkProgress?.total, 1 + count);
+      expect(r.artworkProgress?.gaps, valid ? 1 : 2);
+      expect(r.pausedArtworkPlaylist, valid ? isNull : 1);
+    });
+  }
+
+  // Synthetic 108-row playlist with the repeated credits observed on the
+  // Pixel. The last two labels coincide. They are not a shared cover.
+  for (final scenario in [
+    'already pictured',
+    'different cover bytes',
+    'one missing',
+    'both missing',
+    'stale row',
+    'other collection',
+    'changed order',
+    'changed action',
+    'removed number',
+    'triple ending',
+    'earlier copy',
+    'broken prefix',
+    'one anchor',
+    'duplicate anchor',
+    'pair with a new control',
+    'renewed folder',
+    'search',
+    'different previous',
+    'different epoch',
+    'return to opening',
+    'changed artist',
+    'hidden credit',
+    'changed first key',
+    'different first song',
+    'changed first action',
+    'recycled revision',
+  ]) {
+    test('Two equal labels at the playlist end, $scenario', () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final repeats = {
+        87: 86,
+        93: 86,
+        95: 1,
+        96: 60,
+        97: 54,
+        98: 55,
+        100: 57,
+        103: 59,
+        108: 107,
+        if (scenario == 'triple ending') 106: 107,
+        if (scenario == 'earlier copy') 77: 107,
+        if (scenario == 'duplicate anchor') 75: 106,
+      };
+      final windows = [
+        (1, 5),
+        (5, 19),
+        (19, 32),
+        (32, 45),
+        (45, 58),
+        (58, 72),
+        (72, 85),
+        (85, 98),
+        (98, 108),
+        (scenario == 'one anchor' ? 106 : 100, 108),
+      ];
+      var step = 0, sequence = 0;
+      final gaps = {
+        104,
+        if (scenario == 'one missing' || scenario == 'both missing') 107,
+        if (scenario == 'both missing') 108,
+      };
+      const accepted = {
+        'already pictured',
+        'different cover bytes',
+        'one missing',
+        'both missing',
+      };
+      b.reply = (q) {
+        if (q['section'] case final String section) {
+          r.accept(
+            apple(
+              frame: _frame(section, 'item${sequence++}', [
+                if (section == 'Playlists') 0,
+              ]),
+            ),
+          );
+          return;
+        }
+        final i = step++;
+        final (start, end) = windows[i];
+        final tail = i == windows.length - 1;
+        final data = _frame(
+          '',
+          'clip$i',
+          [for (var n = start; n <= end; n++) n],
+          page: i,
+          from: q['parent'] as String,
+          playlist: 'Track 0',
+          more: !tail,
+          gaps: tail ? {} : gaps,
+        );
+        if (i == 0) data.addAll(_image(300));
+        final items = data['items'] as List<Json>;
+        for (final row in items) {
+          final n = row['position'] as int;
+          final id = repeats[n] ?? n;
+          row['title'] = 'Track $id';
+          row['rowKey'] = id.toRadixString(16).padLeft(32, '0');
+          if (i > 0 || scenario == 'broken prefix') row.remove('position');
+          if (n == 107 && scenario == 'removed number' && !tail) {
+            row['trackNumber'] = 9;
+          }
+          if (tail && n >= 107 && scenario != 'already pictured') {
+            row.addAll(_image(400 - n));
+          }
+        }
+        if (tail) {
+          switch (scenario) {
+            case 'pair with a new control':
+              data['playlistShuffleId'] = 'ui:extra';
+            case 'renewed folder':
+              data['viewRevision'] = 'clip8';
+            case 'search':
+              data['appleSongSearch'] = true;
+            case 'different previous':
+              data['previousId'] = 'ui:clip4:previous';
+            case 'different epoch':
+              data['scopeEpoch'] = 'another';
+            case 'return to opening':
+              data['applePlaylistReturn'] = true;
+            case 'changed artist':
+              items.last['subtitle'] = 'Another';
+            case 'hidden credit':
+              items.first['subtitle'] = '';
+            case 'changed first key':
+              items.first['rowKey'] = 'a' * 32;
+            case 'different first song':
+              items.first['rowKey'] = 'b' * 32;
+              items.first['title'] = 'New recording';
+            case 'changed first action':
+              items.first['playable'] = false;
+            case 'recycled revision':
+              data['revision'] = 'clip3';
+            case 'stale row':
+              items.last['id'] = 'ui:clip3:43';
+            case 'other collection':
+              data['collectionId'] = 'another';
+            case 'changed order':
+              items.insert(3, items.removeAt(2));
+            case 'changed action':
+              items.last['playable'] = false;
+          }
+        }
+        r.accept(apple(frame: data));
+        if (tail && accepted.contains(scenario)) {
+          expect(r.libraryRows, hasLength(108));
+          for (final n in [107, 108]) {
+            expect(
+              r.covers.lookup(player, digest(variant(400 - n))),
+              isNull,
+              reason: 'ambiguous payload $n',
+            );
+            expect(
+              r.thumbnail(r.libraryRows[n - 1]),
+              gaps.contains(n) ? isNull : variant(n),
+            );
+          }
+        }
+      };
+      final result = await r.syncArtwork(r.artworkGesture);
+      _readOnly(b);
+      expect(step, windows.length);
+      expect(result, accepted.contains(scenario));
+      expect(r.artworkProgress?.total, 109);
+      if (result) {
+        expect(r.artworkProgress?.gaps, gaps.length - 1);
+        expect(r.artworkBookmark, isNull);
+      } else {
+        expect(r.artworkProgress?.gaps, gaps.length);
+        expect(r.pausedArtworkPlaylist, 1);
+      }
+    });
+  }
+
+  // The second instance of the opening song and a repeated seam are
+  // different recordings from their earlier namesakes. Neither can use
+  // the first instance or its neighbours as a source of artwork.
+  for (final mode in [
+    'confirmed',
+    'no photos',
+    'stopped',
+    'no opening',
+    'changed ending',
+    'changed opening',
+    'changed return',
+    'clipped left',
+    'clipped right',
+    'new live images',
+    'third copies',
+    'repeated context',
+    'same neighbour',
+    'stale image hash',
+    'conflicting crop before',
+    'conflicting crop after',
+    'agreeing crop',
+  ]) {
+    test('Return-only artwork for repeated labels, $mode', () async {
+      final dir = await Directory.systemTemp.createTemp('return-art-');
+      addTearDown(() => dir.delete(recursive: true));
+      // One ambiguous seam at 32 requires a return. At 58 the earlier
+      // occurrence lies outside both adjacent views.
+      final repeats = {
+        19: 1,
+        32: 20,
+        58: 33,
+        if (mode == 'third copies') ...{8: 1, 10: 33},
+        if (mode == 'repeated context') ...{17: 18, 60: 57},
+        if (mode == 'same neighbour') ...{2: 20, 34: 59},
+      };
+      final windows = [
+        (0, 1, 5),
+        (1, 5, 18),
+        (2, 18, 32),
+        (3, 32, 45),
+        (4, 45, 58),
+        (5, 58, 71),
+        (6, 71, 84),
+        (7, 76, 84),
+        (6, mode == 'conflicting crop before' ? 58 : 63, 77),
+        (5, mode == 'clipped left' ? 57 : 50, 64),
+        (
+          4,
+          37,
+          mode == 'clipped left'
+              ? 57
+              : mode.endsWith('crop after') || mode == 'agreeing crop'
+              ? 58
+              : 51,
+        ),
+        (3, mode == 'clipped right' ? 20 : 23, 37),
+        (2, 10, mode == 'clipped right' ? 20 : 24),
+        (1, 1, 10),
+      ];
+      for (final cold in [false, true]) {
+        final b = _Bridge(dir.path);
+        final r = await _start(b);
+        var step = 0, sectionNumber = 0;
+        final saved = <int, List<int>?>{};
+        b.reply = (q) {
+          if (q['section'] case final String section) {
+            r.accept(
+              apple(
+                frame: _frame(section, 'sec${sectionNumber++}', [
+                  if (section == 'Playlists') 0,
+                ]),
+              ),
+            );
+            return;
+          }
+          final i = step++;
+          final (page, lo, hi) = windows[i];
+          final returning = i >= 8;
+          final fresh = cold && mode == 'new live images';
+          final provide = !cold && returning && mode != 'no photos';
+          final response = _frame(
+            '',
+            'r$i',
+            [for (int n = lo; n <= hi; n++) n],
+            page: page,
+            from: q['parent'] as String,
+            playlist: 'Track 0',
+            more: page != 7,
+            gaps: {19, 58},
+          );
+          if (i == 0) response.addAll(_image(300));
+          for (final row in response['items'] as List<Json>) {
+            final n = row['position'] as int;
+            final id = repeats[n] ?? n;
+            row['rowKey'] = id.toRadixString(16).padLeft(32, '0');
+            row['title'] = 'Track $id';
+            if (page != 0 && (lo != 1 || mode == 'no opening')) {
+              row.remove('position');
+            }
+            if (cold &&
+                    (mode == 'changed ending' && n == 83 ||
+                        mode == 'changed opening' && n == 3) ||
+                !cold && returning && mode == 'changed return' && n == 31) {
+              row['subtitle'] = 'Another edition';
+            }
+            if ((n == 19 || n == 58) && (provide || fresh)) {
+              row.addAll(_image(fresh ? n + 400 : n));
+              if (mode == 'stale image hash') row['thumbKey'] = 'a' * 64;
+              if (n == 58 &&
+                  ((mode == 'conflicting crop before' && i == 8) ||
+                      (mode == 'conflicting crop after' && i == 10))) {
+                row.addAll(_image(358));
+              }
+            }
+          }
+          if (i == 13 && mode == 'stopped' && !cold) r.stopArtworkSync();
+          r.accept(apple(frame: response));
+          if (i == 7) {
+            for (final n in [19, 58]) {
+              saved[n] = r.thumbnail(r.libraryRows[n - 1]);
+            }
+          }
+        };
+        final done = await r.syncArtwork(r.artworkGesture);
+        _readOnly(b);
+        await r.covers.settled;
+        expect(saved.keys, containsAll([19, 58]));
+        if (!cold) {
+          expect(saved.values, everyElement(isNull));
+          expect(done, mode != 'stopped' && mode != 'changed return');
+        } else {
+          expect(done, isTrue);
+          for (final n in [19, 58]) {
+            final expected =
+                mode == 'confirmed' ||
+                mode == 'agreeing crop' ||
+                (mode.startsWith('conflicting crop') && n == 19) ||
+                (mode == 'clipped left' && n == 19) ||
+                (mode == 'clipped right' && n == 58);
+            expect(
+              saved[n],
+              mode == 'new live images'
+                  ? variant(n + 400)
+                  : expected
+                  ? variant(n)
+                  : isNull,
+              reason: 'row $n',
+            );
+          }
+        }
+      }
+    });
+  }
+
+  // 84 rows ending in a nine-row scroll. Four of the final nine
+  // repeat earlier songs, three within the preceding viewport.
+  for (final sample in [
+    'stable',
+    'unrelated earlier repeat',
+    'repeat of opening',
+    'stale screen',
+    'stale previous row',
+    'reused scroll from opening',
+    'edited last',
+    'reordered middle',
+    'duplicate on tail',
+    'same complete suffix',
+    'changed identity',
+    'changed epoch',
+    'changed action',
+    'no numbered start',
+    'different first',
+    'different last',
+    'unknown credit',
+    'short previous',
+    'edited position',
+    'wrong header',
+  ]) {
+    test('Repeated songs on a final artwork scroll, $sample', () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      final repeats = <int, int>{
+        19: 1,
+        24: 4,
+        23: 12,
+        30: 26,
+        31: 27,
+        32: 20,
+        38: 15,
+        40: 18,
+        41: 17,
+        43: 16,
+        47: 42,
+        48: 39,
+        49: 34,
+        51: 11,
+        52: 13,
+        55: 15,
+        57: 14,
+        58: 33,
+        60: 29,
+        61: 9,
+        62: 2,
+        63: 8,
+        65: 7,
+        66: 5,
+        75: 70,
+        79: 74,
+        80: 73,
+        81: 69,
+        83: 72,
+        if (sample == 'unrelated earlier repeat') 67: 3,
+        if (sample == 'repeat of opening') 78: 1,
+        if (sample == 'duplicate on tail') 82: 74,
+        if (sample == 'different first') 76: 68,
+        if (sample == 'different last') 84: 68,
+        if (sample == 'same complete suffix')
+          for (int i = 0; i < 9; i++)
+            46 + i: [76, 77, 78, 74, 73, 69, 82, 72, 84][i],
+      };
+      const windows = [
+        (1, 5),
+        (5, 18),
+        (18, 32),
+        (32, 45),
+        (45, 58),
+        (58, 71),
+        (71, 84),
+        (76, 84),
+      ];
+      var step = 0, serial = 0;
+      b.reply = (q) {
+        if (q['section'] case final String section) {
+          r.accept(
+            apple(
+              frame: _frame(section, 's${serial++}', [
+                if (section == 'Playlists') 0,
+              ]),
+            ),
+          );
+          return;
+        }
+        final i = step++;
+        final (start, end) = windows[i];
+        final data = _frame(
+          '',
+          'q$i',
+          [for (var n = start; n <= end; n++) n],
+          page: i,
+          from: q['parent'] as String,
+          playlist: 'Track 0',
+          more: i != 7,
+          gaps: {
+            if (i < 7) ...[82, 83, 84],
+          },
+        );
+        if (i == 0) data.addAll(_image(97));
+        for (final row in data['items'] as List<Json>) {
+          final n = row['position'] as int;
+          final id = repeats[n] ?? n;
+          row['title'] = 'Track $id';
+          row['rowKey'] = id.toRadixString(16).padLeft(32, '0');
+          if (i > 0 || sample == 'no numbered start') row.remove('position');
+          if (sample == 'unknown credit' && n == 81) row['subtitle'] = '';
+        }
+        if (i == 7) {
+          final rows = data['items'] as List<Json>;
+          switch (sample) {
+            case 'stale screen':
+              data['revision'] = 'q3';
+            case 'stale previous row':
+              rows[1]['id'] = 'ui:q6:72';
+            case 'reused scroll from opening':
+              data['previousId'] = 'ui:q2:scroll';
+            case 'edited last':
+              rows.last['title'] = 'Another';
+            case 'reordered middle':
+              rows.insert(4, rows.removeAt(3));
+            case 'changed identity':
+              rows[3]['rowKey'] = 'a' * 32;
+            case 'changed epoch':
+              data['scopeEpoch'] = 'older';
+            case 'changed action':
+              rows[1]['playable'] = false;
+            case 'short previous':
+              data.remove('previousId');
+            case 'edited position':
+              rows[1]['position'] = 43;
+            case 'wrong header':
+              data['title'] = 'Other folder';
+          }
+        }
+        r.accept(apple(frame: data));
+      };
+      final ok = await r.syncArtwork(r.artworkGesture);
+      _readOnly(b);
+      expect(step, 8);
+      final valid = sample == 'stable' || sample == 'unrelated earlier repeat';
+      expect(ok, valid);
+      expect(r.artworkProgress?.total, 85);
+      if (valid) {
+        expect(r.artworkProgress?.gaps, 0);
+        expect(r.artworkBookmark, isNull);
+      } else {
+        expect(r.pausedArtworkPlaylist, 1);
+        expect(r.artworkProgress?.gaps, 3);
+      }
+    });
+  }
+
+  // Measured shape of the 58-track playlist. The fold repeats the final
+  // nine rows. Reverse scrolls have different boundaries and the source
+  // supplies positions again at the top. All test data is synthetic.
+  test(
+    'A numbered return closes a long playlist after a short last scroll',
+    () async {
+      final b = _Bridge();
+      final r = await _start(b);
+      const windows = [
+        (0, 1, 5),
+        (1, 5, 19),
+        (2, 18, 32),
+        (3, 31, 45),
+        (4, 44, 58),
+        (5, 50, 58),
+        (4, 37, 51),
+        (3, 23, 37),
+        (2, 10, 24),
+        (1, 1, 10),
+      ];
+      var step = 0, serial = 0;
+      b.reply = (request) {
+        if (request['section'] case final String section) {
+          r.accept(
+            apple(
+              frame: _frame(section, 'grid${serial++}', [
+                if (section == 'Playlists') 0,
+              ]),
+            ),
+          );
+          return;
+        }
+        final (page, first, last) = windows[step];
+        final response = _frame(
+          '',
+          'window$step',
+          [for (int i = first; i <= last; i++) i],
+          from: request['parent'] as String,
+          page: page,
+          playlist: 'Track 0',
+          more: page != 5,
+          gaps: {
+            if (step < 9) ...[4, 6],
+            if (step < 5) ...[56, 57, 58],
+          },
+        );
+        if (step == 0) response.addAll(_image(88));
+        if (step > 0 && step < 9) {
+          for (final row in response['items'] as List<Json>) {
+            row.remove('position');
+          }
+        }
+        step++;
+        r.accept(apple(frame: response));
+      };
+      expect(await r.syncArtwork(r.artworkGesture), isTrue);
+      expect(step, windows.length);
+      expect(r.artworkProgress?.gaps, 0);
+      expect(r.artworkProgress?.total, 59);
+      expect(r.pausedArtworkPlaylist, isNull);
+      _readOnly(b);
+    },
+  );
+  for (final sample in [
+    'same numbered row',
+    'changed position',
+    'new thumbnail',
+    'duplicate credit',
+    'changed row key',
+    'new playlist thumbnail',
+    'orphaned image',
+  ]) {
+    test(
+      'A second offline scan handles a saved Songs picture, $sample',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('artwork-second-');
+        addTearDown(() => dir.delete(recursive: true));
+        final first = _Bridge(dir.path);
+        final app = await _start(first);
+        final original = _frame('Songs', 'earlier', [17, 18]);
+        original['items'][0]['rowKey'] = 'e4382d1510887f0db58ba98c8900a9f4';
+        final firstPages = [
+          _frame('Playlists', 'root', []),
+          original,
+          _frame('Albums', 'albums', []),
+          _frame('Artists', 'artists', []),
+        ];
+        first.reply = (_) => app.accept(apple(frame: firstPages.removeAt(0)));
+        expect(await app.syncArtwork(app.artworkGesture), isTrue);
+        expect(firstPages, isEmpty);
+        expect(app.artworkProgress?.gaps, 0);
+        _readOnly(first);
+        await app.covers.settled;
+        final b = _Bridge(dir.path);
+        final r = await _start(b);
+        final root = _frame('Playlists', 'root', [0]);
+        final songs = _frame('Songs', 'list', [17, 18], gaps: {17});
+        final detail = _frame(
+          '',
+          'tracks',
+          [17, 20],
+          from: 'ui:new:0',
+          playlist: 'Track 0',
+          gaps: {17},
+        )..addAll(_image(92));
+        final source = songs['items'][0] as Json;
+        final target = detail['items'][0] as Json;
+        source['rowKey'] = 'e4382d1510887f0db58ba98c8900a9f4';
+        target['rowKey'] = '097beb49b76ee28a8ddc90e82b5ac2fc';
+        target['position'] = 1;
+        final previous = CoverStore.slot('Songs', source);
+        expect(r.covers.lookup(player, '', slot: previous), variant(17));
+        switch (sample) {
+          case 'changed position':
+            source['position'] = 16;
+          case 'new thumbnail':
+            source.addAll(_image(45));
+          case 'duplicate credit':
+            songs['items'][1]['title'] = source['title'];
+          case 'changed row key':
+            source['rowKey'] = '6' * 32;
+          case 'new playlist thumbnail':
+            target.addAll(_image(61));
+          case 'orphaned image':
+            source['thumb'] = _image(45)['thumb'];
+        }
+        final pages = [
+          root,
+          songs,
+          _frame('Playlists', 'new', [0]),
+          detail,
+          _frame('Albums', 'albums', []),
+          _frame('Artists', 'artists', []),
+        ];
+        b.reply = (_) => r.accept(apple(frame: pages.removeAt(0)));
+        expect(await r.syncArtwork(r.artworkGesture), isTrue);
+        expect(b.requests, hasLength(6));
+        expect(pages, isEmpty);
+        _readOnly(b);
+        final offline = CoverStore(() async => dir.path);
+        await offline.start();
+        final folder = CoverStore.slot('Playlists', root['items'][0] as Json);
+        final slot = CoverStore.playlistTrackSlot(folder, target);
+        final expected = switch (sample) {
+          'same numbered row' => variant(17),
+          'new thumbnail' => variant(45),
+          'new playlist thumbnail' => variant(61),
+          _ => null,
+        };
+        expect(
+          offline.lookup(player, '', slot: previous),
+          sample == 'new thumbnail' ? variant(45) : variant(17),
+        );
+        expect(offline.lookup(player, '', slot: slot), expected);
+        expect(
+          r.artworkProgress?.gaps,
+          expected != null
+              ? 0
+              : sample == 'duplicate credit'
+              ? 1
+              : 2,
+        );
+        expect(offline.lookup(other, '', slot: slot), isNull);
+      },
+    );
+  }
+
   for (final kind in [
     'single',
     'other identity',
@@ -969,6 +3003,254 @@ void main() {
     );
   }
 
+  for (final variation in [
+    'same epoch',
+    'Apple layout',
+    'duplicate song',
+    'duplicate track',
+    'different source key',
+    'different playlist key',
+    'updated source image',
+    'missing file',
+    'corrupted file',
+    'older receipt',
+    'blocked save',
+    'expired epoch',
+    'fresh image',
+    'stopped twice',
+    'deleted jpeg',
+    'prior list changed',
+    'second player',
+    'other pass',
+    'start over',
+    'clear',
+  ]) {
+    test('Local song proof after restart, $variation', () async {
+      final dir = await Directory.systemTemp.createTemp('art-local-');
+      addTearDown(() => dir.delete(recursive: true));
+      final cache = File.fromUri(dir.uri.resolve('artwork-songs-v1.json'));
+      final mark = File.fromUri(dir.uri.resolve('artwork-progress-v1.json'));
+      if (variation == 'blocked save') {
+        await Directory('${cache.path}.tmp').create();
+      }
+      var b = _Bridge(dir.path);
+      var r = await _start(b);
+      var serial = 0, stops = 0, reads = 0, songs = 0;
+      final source = _frame('Songs', 'songs', [17, 18]);
+      final original = source['items'][0] as Json;
+      if (variation == 'duplicate song') {
+        source['items'][1]['title'] = original['title'];
+      }
+      final layout = const {
+        'Apple layout',
+        'different source key',
+        'different playlist key',
+      }.contains(variation);
+      if (layout) {
+        original['rowKey'] = variation == 'different source key'
+            ? '4' * 32
+            : 'e4382d1510887f0db58ba98c8900a9f4';
+      }
+      final songSlot = CoverStore.slot('Songs', original);
+      var epoch = 'live-${Remote.appleMusic}';
+      Json result(Json f) {
+        f['scopeEpoch'] = epoch;
+        final value = apple(frame: f);
+        value['state']['sourceEpoch'] = epoch;
+        return value;
+      }
+
+      String? target;
+      void serve(Json q) {
+        final rev = 'fresh-${serial++}';
+        if (q['section'] case final String section) {
+          if (section == 'Songs') {
+            songs++;
+            r.accept(result(songs == 1 ? source : _frame('Songs', rev, [45])));
+          } else {
+            final root = _frame(section, rev, [if (section == 'Playlists') 0]);
+            if (section == 'Playlists') {
+              if (stops > 0 && variation == 'prior list changed') {
+                root['items'][0]['position'] = 33;
+              }
+              target = CoverStore.slot('Playlists', root['items'][0] as Json);
+            }
+            r.accept(result(root));
+          }
+          return;
+        }
+        reads++;
+        if (stops == 0 || stops == 1 && variation == 'stopped twice') {
+          stops++;
+          r.stopArtworkSync();
+          return;
+        }
+        final page = _frame(
+          '',
+          rev,
+          [17, 19],
+          from: q['parent'] as String,
+          playlist: 'Track 0',
+          gaps: {17},
+        )..addAll(_image(60));
+        final row = page['items'][0] as Json;
+        if (variation == 'fresh image') row.addAll(_image(67));
+        if (layout) {
+          row['rowKey'] = variation == 'different playlist key'
+              ? '5' * 32
+              : '097beb49b76ee28a8ddc90e82b5ac2fc';
+        }
+        if (variation == 'duplicate track') {
+          page['items'][1]['title'] = row['title'];
+        }
+        target = CoverStore.playlistTrackSlot(target!, row);
+        r.accept(result(page));
+      }
+
+      b.reply = serve;
+      expect(await r.syncArtwork(r.artworkGesture), isFalse);
+      await r.covers.settled;
+      expect(r.pausedArtworkPlaylist, 1);
+      expect(
+        await cache.exists(),
+        !const {'blocked save', 'duplicate song'}.contains(variation),
+      );
+      _readOnly(b);
+      if (await cache.exists()) {
+        final data = await cache.readAsBytes();
+        final text = latin1.decode(data);
+        for (final value in [
+          'Track 17',
+          'Artist',
+          'ui:',
+          player,
+          epoch,
+          'fresh-',
+          'Playlists',
+          'appleMusic',
+        ]) {
+          expect(text, isNot(contains(value)));
+        }
+      }
+      switch (variation) {
+        case 'deleted jpeg':
+          final key = digest(variant(17));
+          final files = dir
+              .listSync()
+              .whereType<File>()
+              .where((f) => f.path.endsWith('-$key.jpg'))
+              .toList();
+          expect(files, isNotEmpty);
+          for (final f in files) {
+            await f.delete();
+          }
+        case 'updated source image':
+          r.covers.acceptPreview(
+            player,
+            digest(variant(61)),
+            base64Encode(variant(61)),
+            slot: songSlot,
+          );
+          await r.covers.settled;
+        case 'corrupted file':
+          final bytes = await cache.readAsBytes();
+          bytes[bytes.length ~/ 2] ^= 1;
+          await cache.writeAsBytes(bytes);
+        case 'missing file':
+          await cache.delete();
+        case 'expired epoch':
+          epoch = 'another';
+        case 'older receipt':
+          final data = jsonDecode(await mark.readAsString()) as Map;
+          final key = data.keys.single;
+          final old = (data[key][0] as List).take(8).toList();
+          data[key] = [
+            old,
+            digest(utf8.encode(jsonEncode([key, ...old]))),
+          ];
+          await mark.writeAsString(jsonEncode(data));
+        case 'second player':
+          final next = await _start(_Bridge(dir.path));
+          next.accept(
+            apple(scope: other, frame: _frame('Playlists', 'another', [0])),
+          );
+          await next.covers.start();
+          expect(next.artworkBookmark, isNull);
+          expect(next.covers.lookup(other, digest(variant(17))), isNull);
+          await next.covers.settled;
+          return;
+        case 'other pass':
+          final data = jsonDecode(await mark.readAsString()) as Map;
+          final key = data.keys.single;
+          final v = data[key][0] as List;
+          v[8] = '3' * 64;
+          data[key] = [
+            v,
+            digest(utf8.encode(jsonEncode([key, ...v]))),
+          ];
+          await mark.writeAsString(jsonEncode(data));
+        case 'clear':
+          await r.covers.clear();
+          expect(await cache.exists(), isFalse);
+          expect(await mark.exists(), isFalse);
+          expect(r.artworkBookmark, isNull);
+          return;
+      }
+      for (
+        var attempt = 0;
+        attempt < (variation == 'stopped twice' ? 2 : 1);
+        attempt++
+      ) {
+        b = _Bridge(dir.path);
+        r = await _start(b);
+        await r.covers.start();
+        if (variation == 'expired epoch') {
+          r.accept(result(_frame('Playlists', 'reload', [0])));
+        }
+        expect(r.pausedArtworkPlaylist, 1);
+        expect(b.calls, isEmpty);
+        b.reply = serve;
+        final ok = await r.syncArtwork(
+          r.artworkGesture,
+          restart: variation == 'start over',
+        );
+        await r.covers.settled;
+        _readOnly(b);
+        expect(b.requests.first['section'], 'Playlists');
+        if (variation == 'prior list changed') {
+          expect(ok, isFalse);
+          expect(reads, 1);
+          expect(r.artworkPauseReason, contains('changed'));
+          return;
+        }
+        if (variation == 'stopped twice' && attempt == 0) {
+          expect(ok, isFalse);
+          expect(await cache.exists(), isTrue);
+          continue;
+        }
+        expect(ok, isTrue);
+      }
+      expect(songs, variation == 'start over' ? 2 : 1);
+      final match = const {
+        'same epoch',
+        'Apple layout',
+        'stopped twice',
+      }.contains(variation);
+      final own = variation == 'fresh image';
+      expect(r.artworkProgress?.gaps, match || own ? 0 : 1);
+      expect(
+        r.covers.lookup(player, '', slot: target!),
+        match
+            ? variant(17)
+            : own
+            ? variant(67)
+            : null,
+      );
+      expect(await mark.exists(), isFalse);
+      expect(await cache.exists(), isFalse);
+    });
+  }
+
   for (final continuation in ['resume', 'skip', 'restart', 'cold']) {
     test('Verified song hints on playlist $continuation', () async {
       final directory = await Directory.systemTemp.createTemp('song-hints-');
@@ -1028,10 +3310,7 @@ void main() {
         isTrue,
       );
       expect(songs, continuation == 'restart' ? 2 : 1);
-      expect(
-        r.artworkProgress?.gaps,
-        continuation == 'resume' || continuation == 'skip' ? 0 : 1,
-      );
+      expect(r.artworkProgress?.gaps, continuation == 'restart' ? 1 : 0);
       expect(r.artworkProgress?.skipped, continuation == 'skip' ? 1 : 0);
       _readOnly(b);
     });
@@ -2194,6 +4473,89 @@ void main() {
   );
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final mode in ['paused', 'stop', 'changed header', 'first']) {
+      testWidgets(
+        '$platform single playlist action, $mode',
+        (t) async {
+          t.view.physicalSize = const Size(340, 730);
+          t.view.devicePixelRatio = 1;
+          addTearDown(t.view.reset);
+          final b = _Bridge();
+          final r = Remote(b);
+          await t.pumpWidget(DapRemoteApp(remote: r));
+          await t.pumpAndSettle();
+          if (mode != 'first') await r.covers.markArtwork(player, _receipt());
+          r.accept(apple(frame: _frame('Playlists', 'before', [4])));
+          final mark = r.artworkBookmark;
+          if (mode != 'first') expect(mark?.index, 30);
+          await t.pump();
+          await t.tap(find.text('Library').last);
+          await t.pumpAndSettle();
+          await _visit(r, b);
+          await t.pumpAndSettle();
+          expect(find.text('Sync playlist artwork'), findsOneWidget);
+          Future<void> press(String text) async {
+            await t.ensureVisible(find.text(text).last);
+            await t.pumpAndSettle();
+            await t.tap(find.text(text).hitTestable().last);
+            await t.pumpAndSettle();
+          }
+
+          await press('Sync playlist artwork');
+          expect(find.text('Sync this playlist?'), findsOneWidget);
+          expect(find.textContaining('wake the player'), findsOneWidget);
+          expect(find.text('Start over'), findsNothing);
+          await press('Cancel');
+          expect(b.calls, isEmpty);
+          await press('Sync playlist artwork');
+          var step = 0;
+          if (mode == 'stop') {
+            await t.tap(find.text('Sync playlist').hitTestable().last);
+            await t.pump();
+            await t.pump(const Duration(milliseconds: 500));
+            expect(r.syncingPlaylistArtwork, isTrue);
+            expect(find.text('Stop').hitTestable(), findsOneWidget);
+            expect(find.textContaining('Stage 4'), findsNothing);
+            expect(find.text('This playlist only'), findsOneWidget);
+            await t.tap(find.text('Stop').hitTestable());
+            await t.pump();
+            r.accept(apple(frame: _frame('Playlists', 'late', [4])));
+            await t.pumpAndSettle();
+            expect(r.syncingArtwork, isFalse);
+            expect(b.requests, hasLength(1));
+            expect(find.text('Playlist checked'), findsNothing);
+          } else {
+            b.reply = (q) {
+              final frame = _playlistResponse(q, step++);
+              if (mode == 'changed header' && q['section'] == 'Playlists') {
+                frame['items'][1]['title'] = 'Other';
+              }
+              r.accept(apple(frame: frame));
+            };
+            await press('Sync playlist');
+            final changed = mode == 'changed header';
+            expect(
+              find.text(changed ? 'Check interrupted' : 'Playlist checked'),
+              findsOneWidget,
+            );
+            if (!changed) {
+              expect(
+                find.textContaining('3 of 3 song covers found.'),
+                findsOneWidget,
+              );
+            }
+            await press('Done');
+            expect(step, changed ? 1 : 2);
+          }
+          expect(r.artworkBookmark, same(mark));
+          if (mark != null) expect(find.text('Resume'), findsOneWidget);
+          _readOnly(b);
+          expect(t.takeException(), isNull);
+          await t.pumpWidget(const SizedBox());
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
+    }
     testWidgets(
       '$platform Skip needs its own confirmation and cannot skip a changed list',
       (t) async {

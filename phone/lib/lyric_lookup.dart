@@ -22,10 +22,68 @@ class LookupFailure implements Exception {
 typedef LyricHttp =
     Future<({int status, String? retryAfter, String data})> Function(Uri uri);
 
+enum SearchPrivacy { loading, manual, blocked, unavailable }
+
 class LyricLookup {
-  LyricLookup({LyricHttp? request, DateTime Function()? now})
-    : _request = request,
-      _now = now ?? DateTime.now;
+  LyricLookup({
+    LyricHttp? request,
+    DateTime Function()? now,
+    Future<String?> Function()? privacyDirectory,
+  }) : _request = request,
+       _directory = privacyDirectory,
+       _privacy = privacyDirectory == null
+           ? SearchPrivacy.manual
+           : SearchPrivacy.loading,
+       _now = now ?? DateTime.now;
+  final Future<String?> Function()? _directory;
+  SearchPrivacy _privacy;
+  SearchPrivacy get privacy => _privacy;
+  bool _updating = false;
+  bool _retryBlock = false;
+
+  // An empty marker in a dedicated private directory survives clearing all
+  // lyrics and covers. Only a successful directory read may enable searches.
+  Future<void> updatePrivacy({bool? block}) async {
+    if (_updating) return;
+    _updating = true;
+    _privacy = SearchPrivacy.loading;
+    cancel();
+    // If the user tried to block while storage was unavailable, a later
+    // foreground retry must not silently restore manual search.
+    if (block == true) _retryBlock = true;
+    if (_retryBlock) block = true;
+    try {
+      final directory = _directory;
+      if (directory == null) {
+        _privacy = block == true ? SearchPrivacy.blocked : SearchPrivacy.manual;
+        _retryBlock = false;
+        return;
+      }
+      final path = await directory();
+      if (path == null || path.isEmpty) throw const FileSystemException();
+      final root = await Directory(path).create(recursive: true);
+      final marker = Directory(
+        '${root.path}${Platform.pathSeparator}block-online-lyrics',
+      );
+      Future<bool> blocked() => root
+          .list(followLinks: false)
+          .any((entry) => entry.path == marker.path);
+      if (block == true) {
+        await marker.create();
+      } else if (block == false && await blocked()) {
+        await marker.delete();
+      }
+      final actual = await blocked();
+      if (block != null && actual != block) throw const FileSystemException();
+      _privacy = actual ? SearchPrivacy.blocked : SearchPrivacy.manual;
+      _retryBlock = false;
+    } catch (_) {
+      _privacy = SearchPrivacy.unavailable;
+    } finally {
+      _updating = false;
+    }
+  }
+
   final LyricHttp? _request;
   final DateTime Function() _now;
   static const _userAgent =
@@ -91,6 +149,11 @@ class LyricLookup {
   }
 
   Future<List<LyricMatch>> search(SongQuery song) async {
+    if (_privacy != SearchPrivacy.manual) {
+      throw const LookupFailure(
+        'Online search is off. Check Privacy in Setup.',
+      );
+    }
     if (_operation != null) {
       throw const LookupFailure('A search is already running.');
     }

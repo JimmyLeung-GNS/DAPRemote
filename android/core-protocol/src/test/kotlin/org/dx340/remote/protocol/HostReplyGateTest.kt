@@ -7,6 +7,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HostReplyGateTest {
+    @Test fun revocationIsAContentFreeNoticeForTheCurrentAuthorizedLinkOnly() {
+        val host = Wire.hostEpoch()
+        val notice = HostReplyGate.revocationNotice(host)
+        val frames = Wire.frames(notice, 20, 17)
+        val receiver = Reassembler()
+        frames.dropLast(1).forEach { assertNull(receiver.accept(it)) }
+        val json = JSONObject(receiver.accept(frames.last())!!.decodeToString())
+        assertEquals(setOf("v", "id", "type", "hostEpoch", "data"), json.keySet())
+        assertEquals(1, json.getInt("v"))
+        assertEquals("CONTROL_CHANGED", json.getString("type"))
+        assertEquals(setOf("code"), json.getJSONObject("data").keySet())
+        assertEquals("ACCESS_REVOKED", json.getJSONObject("data").getString("code"))
+        assertTrue(HostReplyGate.currentNotice(json.getString("id"), host, json.getString("hostEpoch"), true))
+        assertFalse(HostReplyGate.currentNotice(null, host, host, true))
+        assertFalse(HostReplyGate.currentNotice("read", host, host, true))
+        assertFalse(HostReplyGate.currentNotice("", host, host, false))
+        assertFalse(HostReplyGate.currentNotice("", host, "old", true))
+        assertFalse(HostReplyGate.currentNotice("", "", "", true))
+        assertThrows(IllegalArgumentException::class.java) { HostReplyGate.revocationNotice("not an epoch") }
+    }
+
     @Test fun compactEpochPreservesEveryBitAndFitsTheLongestTimerInOne182ByteValue() {
         val id = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff")
         val epoch = Wire.hostEpoch(id)

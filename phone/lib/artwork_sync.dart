@@ -19,9 +19,53 @@ extension ArtworkSync on Remote {
       RegExp(r'^[a-f0-9]{32}$').hasMatch(_coverScope);
 
   bool get syncingArtwork => _artworkSync != null;
+  bool get syncingPlaylistArtwork => _artworkSync?.singlePlaylist == true;
   bool get offersArtworkSync => _artworkAllowed && !findingCovers;
   bool get canSyncArtwork =>
       offersArtworkSync && !busy && !savingSection && !libraryLoading;
+
+  // A display-only preview, restored detail or album is never a folder
+  // target. Keep the button in place while the next page is arriving.
+  bool get showsPlaylistArtwork {
+    final parent = _collectionCover;
+    final title = textValue(parent?['title']);
+    final slot = textValue(parent?['slot']);
+    return _matchesCollection &&
+        parent?['section'] == 'Playlists' &&
+        parent?['playlistPage'] is int &&
+        title.trim().isNotEmpty &&
+        title.length < 128 &&
+        slot == _displayParent &&
+        RegExp(r'^[0-9a-f]{64}$').hasMatch(slot) &&
+        library['albumTracks'] != true &&
+        _previews &&
+        canWake;
+  }
+
+  Object? get playlistArtworkGesture {
+    final run = _run;
+    if (!showsPlaylistArtwork ||
+        !canSyncArtwork ||
+        !_earlierContext ||
+        run == null ||
+        !run.fromBeginning ||
+        run.expired ||
+        run.filtering ||
+        run.checkOnly ||
+        !run.sameFrame(library) ||
+        library['appleSongQuery'] != null ||
+        textValue(library['collectionId']).isEmpty) {
+      return null;
+    }
+    return (
+      artworkGesture,
+      run.gesture,
+      run.location,
+      _displayParent,
+      _collectionCover!['title'],
+      library['collectionId'],
+    );
+  }
 
   Object get artworkGesture => (
     _connectionGesture,
@@ -37,7 +81,8 @@ extension ArtworkSync on Remote {
   ArtworkBookmark? get artworkProgress =>
       _artworkSync?.mark ??
       artworkBookmark ??
-      (_artworkResult?.player == _coverScope ? _artworkResult?.mark : null);
+      (_artworkResult?.player == _coverScope ? _artworkResult?.mark : null) ??
+      covers.lastArtworkResult(_coverScope);
   bool get artworkPaused => !syncingArtwork && artworkBookmark != null;
   int? get pausedArtworkPlaylist {
     final saved = artworkBookmark;
@@ -94,7 +139,7 @@ extension ArtworkSync on Remote {
     _keepSyncVisible(false);
     // Stop can arrive synchronously from the first notification, before
     // loading the existing receipt. Never overwrite it with page zero.
-    if (!job.prepared) return;
+    if (job.singlePlaylist || !job.prepared) return;
     _pausedSync = job;
     // The receipt is already available in memory. Only this exact Stop
     // may publish a later disk failure. A fresh Resume owns its own write.
@@ -121,20 +166,86 @@ extension ArtworkSync on Remote {
     _notifyCoverResult();
   }
 
+  /// Recheck only this playlist. Never consume, replace or clear the
+  /// separate full-library receipt, even on Stop, a timeout or disconnect.
+  Future<({int rows, int gaps, bool temporary, bool complete})?>
+  syncPlaylistArtwork(Object gesture) async {
+    if (playlistArtworkGesture != gesture) return null;
+    final folder = (
+      title: textValue(_collectionCover!['title']),
+      slot: _displayParent,
+      missing: false,
+    );
+    final job = _ArtworkSync(_coverScope, scope, singlePlaylist: true)
+      ..stage = ArtworkStage.tracks
+      .._folders = [folder]
+      .._playlistHandles = {_run!.parent}
+      ..activity = 'Opening this playlist…';
+    _artworkSync = job;
+    _libraryIntent = false;
+    _forgetAppleStart();
+    _keepSyncVisible(true);
+    _notifyCoverResult();
+    try {
+      await covers.start();
+      if (!job.active(this)) return null;
+      final done = await job._playlists(this, headers: false);
+      if (!job.active(this)) return null;
+      if (!done) {
+        return (
+          rows: job._count,
+          gaps: job._gaps.length,
+          temporary: covers.hasTemporary,
+          complete: false,
+        );
+      }
+      // A reverse pass keeps only its current viewport. Return to the
+      // actual playlist with new controls, never the old row handles.
+      if (!fromBeginning) {
+        if (!job._update(this, 'Returning to this playlist…') ||
+            !await job._open(this, folder.slot, folder.title)) {
+          return null;
+        }
+        await job._images(this, header: true);
+      }
+      await covers.settled;
+      if (!job.active(this) ||
+          !_matchesCollection ||
+          _displayParent != folder.slot) {
+        return null;
+      }
+      return (
+        rows: job.checked,
+        gaps: job.missing,
+        temporary: covers.hasTemporary,
+        complete: true,
+      );
+    } finally {
+      if (identical(_artworkSync, job)) stopArtworkSync();
+    }
+  }
+
   Future<bool> syncArtwork(
     Object gesture, {
     bool restart = false,
+    bool retryPlaylists = false,
     int? skipPlaylist,
   }) async {
     if (!canSyncArtwork ||
         gesture != artworkGesture ||
         skipPlaylist != null &&
-            (restart || skipPlaylist != pausedArtworkPlaylist)) {
+            (restart ||
+                retryPlaylists ||
+                skipPlaylist != pausedArtworkPlaylist)) {
       return false;
     }
     final confirmed = artworkBookmark;
     final player = _coverScope;
-    final job = _artworkSync = _ArtworkSync(player, scope);
+    final job = _artworkSync = _ArtworkSync(
+      player,
+      scope,
+      retryPlaylists: retryPlaylists,
+    );
     _libraryIntent = false;
     _artworkResult = null;
     _forgetAppleStart();
@@ -158,11 +269,17 @@ extension ArtworkSync on Remote {
       if (!await job.run(this) || !job.active(this)) return false;
       await covers.settled;
       if (!job.active(this)) return false;
-      final ok = await covers.markArtwork(player, null);
+      // Only a run with deferred lists needs a lasting report. This
+      // receipt can never be used to resume, open a list or grant a retry.
+      final result = job.receipt(finished: true);
+      final ok = await covers.markArtwork(
+        player,
+        result.deferred.isEmpty ? null : result,
+      );
       if (!job.active(this)) return false;
       _artworkResult = (
         player: player,
-        mark: job.mark,
+        mark: result,
         temporary: covers.hasTemporary,
         progressTemporary: !ok,
       );
@@ -188,6 +305,7 @@ class _ArtworkReturn {
   _ArtworkReturn(_LibraryRun source)
     : revision = source.frame['revision'] as String,
       _seen = {
+        ...?source.playlistPreviews?.pictures._seen,
         source._first['revision'],
         source.frame['revision'],
         source._first['parent'],
@@ -419,8 +537,8 @@ class _SongRepair {
 // inventory. Keep neither names nor handles. A hash is a display hint,
 // never a playback ID. A later live image always takes precedence.
 class _ScannedSongs {
-  final _unique =
-      <String, ({String identity, String jpeg, bool songsLayout})?>{};
+  final _unique = <String, ArtworkSongProof?>{};
+  String digest = '';
 
   static String _credit(Json row) {
     final title = textValue(row['title']);
@@ -476,7 +594,13 @@ class _ScannedSongs {
     for (final (i, row) in rows.indexed) {
       final credit = _credit(row);
       if (credit.isEmpty) continue;
-      final key = repaired[i] ?? textValue(row['thumbKey']);
+      // A fresh scan can show a row from its verified saved link without
+      // receiving a new thumbnail. Use that same link for playlist recovery
+      // only after identifying the row in this pass's full Songs inventory.
+      final key =
+          repaired[i] ??
+          covers.songPreviewKey(player, row) ??
+          textValue(row['thumbKey']);
       final identity = _SongCoverSearch._identity(row);
       // Keep a duplicate disqualified even if only one edition had a JPEG.
       final verified =
@@ -490,6 +614,7 @@ class _ScannedSongs {
           ? (
               identity: identity,
               jpeg: key,
+              slot: CoverStore.slot('Songs', row),
               songsLayout: _knownLayout(row, playlist: false),
             )
           : null;
@@ -521,13 +646,25 @@ class _ScannedSongs {
       if (hit == null ||
           many.contains(credit) ||
           row.containsKey('thumbKey') ||
+          row.containsKey('thumb') ||
           identity.isEmpty ||
           hit.identity != identity &&
               !(hit.songsLayout && _knownLayout(row, playlist: true)) ||
-          r.covers.lookup(player, hit.jpeg) == null) {
+          r.covers.lookup(player, hit.jpeg) == null ||
+          !identical(
+            r.covers.lookup(player, hit.jpeg),
+            r.covers.lookup(player, '', slot: hit.slot),
+          )) {
         continue;
       }
-      final slot = r._previewSlot(row, displayOnly: true);
+      final saved = r._previewSlot(row, displayOnly: true);
+      if (saved.isEmpty &&
+          list.playlistPreviews?.pictures.needsReturn == true) {
+        continue;
+      }
+      final slot = saved.isEmpty
+          ? r._occurrenceSlot(row, complete: true)
+          : saved;
       if (slot.isEmpty || r.covers.lookup(player, '', slot: slot) != null) {
         continue;
       }
@@ -541,10 +678,26 @@ class _ScannedSongs {
 // first page. A verified forward chain can still identify a returning
 // window. This is a display-only proof for one visit to one playlist.
 class _ArtworkPlaylist extends _ArtworkReturn {
-  _ArtworkPlaylist(super.source, this.keys, this.slots) : start = source._start;
+  _ArtworkPlaylist(super.source, this.keys, this.slots)
+    : _at = Map.of(source._at),
+      _positions = Map.of(source._positions),
+      _joins = {...?source.playlistPreviews?.pictures._joins},
+      start = source._start;
 
+  final Map<int, int> _at;
+  final Map<int, int> _positions;
   final List<String> keys;
   final List<String> slots;
+  final _context = <int, int>{};
+  final _pairs = <int, (int, String)>{};
+  final Set<({int first, int last})> _joins;
+  final _pending = <int, String>{};
+  final _observed = <int, String>{};
+  final _forward = <int>{};
+  bool _numberedOpening = false;
+  Json? _opening;
+  bool _freshReturn = false;
+  late final bool doublePass = _joins.isNotEmpty;
   int start;
 
   static _ArtworkPlaylist? begin(Remote r, _LibraryRun list, Set<int> gaps) {
@@ -561,9 +714,9 @@ class _ArtworkPlaylist extends _ArtworkReturn {
         r._collectionCover?['collectionId'] != list.frame['collectionId']) {
       return null;
     }
-    // A duplicate in a long list must not invalidate unrelated tracks. A
-    // complete ordered window identifies where we are. Only an individually
-    // unique track with its own verified slot can receive a returning image.
+    // A duplicate must not invalidate unrelated tracks. If the usual
+    // single-row proof fails, require verified two-sided context, both
+    // here and in the incoming window. Never borrow a different row's JPEG.
     final keys = list.rows.map(_identity).toList();
     if (keys.contains('')) return null;
     final counts = <String, int>{};
@@ -572,19 +725,80 @@ class _ArtworkPlaylist extends _ArtworkReturn {
     }
     final used = <String>{};
     final slots = List.filled(keys.length, '');
+    final result = _ArtworkPlaylist(list, keys, slots);
+    // A complete, unambiguous forward walk can prove the boundary
+    // between the opening and the next row even if the return clips it.
+    // Keep the original frame only during this visit, never for actions.
+    if (list.page >= 2 &&
+        !list.displayTail &&
+        prefix._chain.length == keys.length &&
+        prefix.pictures._labels.length == keys.length &&
+        prefix.pictures._page == list.page &&
+        prefix.pictures._uncertain.isEmpty &&
+        !result.doublePass &&
+        counts.length == keys.length &&
+        list._first['previousId'] == null &&
+        list._first['viewRevision'] == null &&
+        list._first['nextPage'] == 1) {
+      result._opening = list._first;
+    }
     for (final i in gaps) {
       final row = list.rows[i];
-      if ((!byView && i >= prefix._chain.length) ||
-          counts[keys[i]] != 1 ||
-          row.containsKey('thumbKey') ||
+      if (row.containsKey('thumbKey') ||
+          row.containsKey('thumb') ||
           _SongCoverSearch._identity(row).isEmpty) {
         continue;
       }
-      final slot = r._previewSlot(row, displayOnly: byView);
+      var slot = counts[keys[i]] == 1 && (byView || i < prefix._chain.length)
+          ? r._previewSlot(row, displayOnly: byView)
+          : '';
+      if (slot.isEmpty) {
+        slot = r._occurrenceSlot(row, complete: true, shared: true);
+        final first = slot.isEmpty ? null : prefix.pictures.pairAt(i);
+        if (first != null) {
+          final sibling = list.rows[i == first ? i + 1 : i - 1];
+          if ((sibling.containsKey('thumbKey') ||
+                  sibling.containsKey('thumb')) &&
+              textValue(sibling['thumbKey']).isEmpty) {
+            continue;
+          }
+          result._pairs[i] = (first, textValue(sibling['thumbKey']));
+        }
+        if (slot.isNotEmpty) {
+          result._context[i] = prefix.pictures._returnOnly(i)
+              ? 2
+              : prefix.pictures.radius(i);
+        }
+      }
       if (slot.isNotEmpty && used.add(slot)) slots[i] = slot;
     }
     if (!gaps.any((i) => i < list._start && slots[i].isNotEmpty)) return null;
-    return _ArtworkPlaylist(list, keys, slots);
+    if (result.doublePass) {
+      // Forward photos beyond a provisional overlap have no durable
+      // occurrence yet. Stage just their hashes alongside the repairs.
+      // Commit neither until the same walk proves every join and returns
+      // to the numbered opening. Never request more pages just for this.
+      for (final (i, row) in list.rows.indexed) {
+        final key = textValue(row['thumbKey']);
+        if (gaps.contains(i) ||
+            key.isEmpty ||
+            row['position'] != null ||
+            r.covers.lookup(r._coverScope, key) == null) {
+          continue;
+        }
+        final slot = r._occurrenceSlot(row);
+        if (slot.isEmpty || !used.add(slot)) continue;
+        final prior = r.covers.lookup(r._coverScope, '', slot: slot);
+        if (prior == null &&
+            r._previewSlot(row, displayOnly: true).isNotEmpty) {
+          continue;
+        }
+        slots[i] = slot;
+        result._forward.add(i);
+        result._pending[i] = key;
+      }
+    }
+    return result;
   }
 
   // A disabled row can establish ordering, but cannot supply or receive
@@ -600,15 +814,71 @@ class _ArtworkPlaylist extends _ArtworkReturn {
     return jsonEncode([key, row['title'], row['subtitle'], row['playable']]);
   }
 
-  bool check(_LibraryRun live, Json page) {
-    final window = objects(page['items']);
-    if (!_fresh(live, page, window) ||
-        window.length < 2 ||
-        window.any((row) => row['position'] != null)) {
+  // On the way back, Apple Music can restore numbers near the top of
+  // the playlist. They may corroborate a unique match, never create one.
+  // Do not infer any missing positions or copy them into the live list.
+  bool _agrees(int offset, List<Json> window) {
+    if (window.every((row) => row['position'] == null)) return true;
+    final first = window.first['position'];
+    if (first is! int || first < 0) return false;
+    var anchors = 0;
+    for (final (i, row) in window.indexed) {
+      final position = row['position'];
+      final index = offset + i;
+      if (position is! int || position != first + i) return false;
+      if (_at.containsKey(index) || _positions.containsKey(position)) {
+        if (_at[index] != position || _positions[position] != index) {
+          return false;
+        }
+        anchors++;
+      }
+    }
+    return anchors >= 2;
+  }
+
+  // The last backward scroll may end immediately before the last
+  // verified return window. Only accept the exact numbered opening,
+  // after at least one ordinary overlapping return. Require two distinct
+  // original JPEGs at their verified positions. Never bridge a gap.
+  bool _adjacentOpening(Remote r, Json page, List<Json> window) {
+    final opening = _opening;
+    if (opening == null ||
+        page['page'] != 0 ||
+        page['previousId'] != null ||
+        page['viewRevision'] != null ||
+        page['appleSongSearch'] == true ||
+        page['applePlaylistFirstRead'] == true ||
+        page['applePlaylistReturn'] == true ||
+        textValue(page['revision']).trim().isEmpty ||
+        PlaylistAction.values.any((b) => page.containsKey(b.key)) ||
+        window.length < 3 ||
+        window.length != start ||
+        !_LibraryRun._samePage(opening, page, window)) {
       return false;
     }
+    final old = objects(opening['items']);
+    final anchors = <String>{};
+    for (final (i, row) in window.indexed) {
+      if (_SongCoverSearch._identity(row).isEmpty ||
+          row['position'] is! int ||
+          _at[i] != row['position']) {
+        return false;
+      }
+      final prior = textValue(old[i]['thumbKey']);
+      if (prior.isEmpty || !row.containsKey('thumbKey')) continue;
+      if (row['thumbKey'] != prior) return false;
+      if (r.covers.lookup(r._coverScope, prior) != null) anchors.add(prior);
+    }
+    return anchors.length >= 2;
+  }
+
+  bool check(Remote r, _LibraryRun live, Json page) {
+    final window = objects(page['items']);
+    _freshReturn = false;
+    if (!_fresh(live, page, window) || window.length < 2) return false;
     final incoming = window.map(_identity).toList();
     if (incoming.contains('')) return false;
+    _freshReturn = true;
     int? match;
     // Require a unique full overlap. Never pick the first of two matching
     // windows, even when only one would move in the requested direction.
@@ -622,9 +892,18 @@ class _ArtworkPlaylist extends _ArtworkReturn {
     }
     if (match == null ||
         match >= start ||
-        match + incoming.length <= start ||
-        match + incoming.length > start + live._live.length) {
+        match + incoming.length > start + live._live.length ||
+        !_agrees(match, window) ||
+        match + incoming.length <= start &&
+            (match != 0 || !_adjacentOpening(r, page, window))) {
       return false;
+    }
+    if (doublePass) {
+      final first = match;
+      _joins.removeWhere(
+        (span) => first <= span.first && first + window.length > span.last,
+      );
+      _numberedOpening = first == 0 && window.first['position'] != null;
     }
     start = match;
     return true;
@@ -632,7 +911,22 @@ class _ArtworkPlaylist extends _ArtworkReturn {
 }
 
 class _ArtworkSync with _CoverReads {
-  _ArtworkSync(this.player, this.scope);
+  _ArtworkSync(
+    this.player,
+    this.scope, {
+    this.singlePlaylist = false,
+    this.retryPlaylists = false,
+  });
+  // This permission exists only inside a single foreground confirmation.
+  final bool retryPlaylists;
+  List<int> _deferred = const [];
+  bool _retryPending = false;
+  // Reject handles seen on the rejected page. Retain them only while
+  // retrying this list, never as targets or part of the receipt.
+  final _failedHandles = <Object?>{};
+  String _openedParent = '';
+  int? _retryIndex;
+  final bool singlePlaylist;
   final String player;
   final String scope;
   final _age = Stopwatch()..start();
@@ -674,13 +968,17 @@ class _ArtworkSync with _CoverReads {
       _folders == null &&
       (stage == ArtworkStage.headers || stage == ArtworkStage.tracks);
 
-  ArtworkBookmark get mark => ArtworkBookmark(
+  ArtworkBookmark get mark => receipt();
+  ArtworkBookmark receipt({bool finished = false}) => ArtworkBookmark(
+    finished: finished,
+    deferred: _deferred,
     stage: stage,
     checked: checked,
     missing: missing,
     skipped: skipped,
     index: index,
     order: order,
+    songsDigest: stage == ArtworkStage.tracks ? _scannedSongs.digest : '',
     pendingRows: _checkingOrder ? 0 : _count,
     pendingMissing: _checkingOrder ? 0 : _gaps.length,
   );
@@ -704,8 +1002,10 @@ class _ArtworkSync with _CoverReads {
     checked = mark.checked;
     missing = mark.missing;
     skipped = mark.skipped;
+    _deferred = mark.deferred;
     index = mark.index;
     order = mark.order;
+    if (stage == ArtworkStage.tracks) _scannedSongs.digest = mark.songsDigest;
     if (prior == null ||
         prior.player != player ||
         prior.scope != scope ||
@@ -716,7 +1016,9 @@ class _ArtworkSync with _CoverReads {
     }
     // This index holds only hashes from the already completed Songs
     // stage. Never retain it across a new player, epoch or Start over.
-    if (stage == ArtworkStage.tracks && order.isNotEmpty) {
+    if (stage == ArtworkStage.tracks &&
+        order.isNotEmpty &&
+        prior._scannedSongs.digest == mark.songsDigest) {
       _scannedSongs = prior._scannedSongs;
     }
     if (!verifyOrder &&
@@ -749,6 +1051,7 @@ class _ArtworkSync with _CoverReads {
 
   Future<bool> _save(Remote r) async {
     if (!active(r)) return false;
+    if (singlePlaylist) return true;
     final saved = await r.covers.markArtwork(player, mark);
     if (!active(r)) return false;
     if (progressTemporary != !saved) {
@@ -900,11 +1203,15 @@ class _ArtworkSync with _CoverReads {
     while (_page(r, list, section)) {
       await _images(r);
       if (!_page(r, list, section)) return false;
-      _countRows(r, list, all: first);
-      first = false;
       final forward = list.hasMore;
+      // At the end, earlier page edges finally have enough neighbours to
+      // confirm or retire their saved previews. Count each position once.
+      final complete =
+          !forward && section.isEmpty && list.end == list.rows.length;
+      _countRows(r, list, all: first || complete);
+      first = false;
       if (!forward && section == 'Songs') return true;
-      if (!forward && section.isEmpty && list.end == list.rows.length) {
+      if (complete) {
         _scannedSongs.fill(r, player, list, _gaps);
       }
       if (!forward &&
@@ -952,15 +1259,19 @@ class _ArtworkSync with _CoverReads {
     return false;
   }
 
-  Future<bool> _section(Remote r, String section) async {
+  Future<bool> _section(
+    Remote r,
+    String section, {
+    bool verifying = false,
+  }) async {
     if (r._run == null ||
         _location != r.listLocation ||
         !_page(r, r._run!, section)) {
-      if (!_update(r, 'Opening $section…')) return false;
+      if (!verifying && !_update(r, 'Opening $section…')) return false;
       r._collectionCover = null;
       if (!await _read(r, {'section': section})) return false;
     }
-    return _scan(r, section, section);
+    return _scan(r, section, verifying ? 'Checking playlist order' : section);
   }
 
   // No guessing titles, deriving a cover from the first song, or opening
@@ -1014,6 +1325,18 @@ class _ArtworkSync with _CoverReads {
     if (_folders == null) {
       // Cold Resume. This is a verification pass, not another set of rows.
       if (!await _section(r, 'Playlists') || !_inventory(r)) return false;
+      if (!headers &&
+          _scannedSongs._unique.isEmpty &&
+          _scannedSongs.digest.isNotEmpty) {
+        final proofs = await r.covers.loadSongProofs(
+          player,
+          scope,
+          order,
+          _scannedSongs.digest,
+        );
+        if (!active(r)) return false;
+        _scannedSongs._unique.addAll(proofs);
+      }
       if (headers) {
         checked = 0;
         missing = 0;
@@ -1024,7 +1347,7 @@ class _ArtworkSync with _CoverReads {
         _location = null;
       }
     }
-    final folders = _folders!;
+    var folders = _folders!;
     if (_skipPlaylist case final target?) {
       // Cold revalidation above must have proved the entire folder order.
       // Exclude the incomplete list from totals. Keep any verified JPEGs.
@@ -1039,12 +1362,12 @@ class _ArtworkSync with _CoverReads {
     final targets = headers
         ? folders.where((f) => f.slot.isNotEmpty && f.missing).length
         : folders.length;
-    var number = headers
+    var headerNumber = headers
         ? folders
               .take(index)
               .where((f) => f.slot.isNotEmpty && f.missing)
               .length
-        : index;
+        : 0;
     while (index < folders.length) {
       final folder = folders[index];
       if (folder.slot.isEmpty || (headers && !folder.missing)) {
@@ -1052,8 +1375,12 @@ class _ArtworkSync with _CoverReads {
         index++;
         continue;
       }
-      final label = headers ? 'Playlist covers' : 'Playlist';
-      final message = '$label ${++number} of $targets';
+      final attempt = _retryIndex == index ? ' · second attempt' : '';
+      final message = singlePlaylist
+          ? 'This playlist'
+          : headers
+          ? 'Playlist covers ${++headerNumber} of $targets'
+          : 'Playlist ${index + 1} of $targets$attempt';
       if (!_update(r, message)) return false;
       final list = r._run;
       if (headers ||
@@ -1073,13 +1400,145 @@ class _ArtworkSync with _CoverReads {
       if (headers) {
         if (missing > 0 && r._rowCover(folder.slot, '') != null) missing--;
       } else {
-        if (!await _scan(r, '', message)) return false;
-        _completeList();
+        _openedParent = r._run!.parent;
+        if (!await _scan(r, '', message)) {
+          if (!await _recheckOrder(r, folder)) return false;
+          folders = _folders!;
+          if (_retryIndex != index) {
+            _retryIndex = index;
+            if (!await _save(r)) return false;
+            continue;
+          }
+          _deferred = List.unmodifiable([..._deferred, index + 1]);
+          skipped++;
+        } else {
+          _completeList();
+        }
+        _retryIndex = null;
+        _failedHandles.clear();
       }
       index++;
       if (!await _save(r)) return false;
     }
     return true;
+  }
+
+  Future<bool> _recheckOrder(Remote r, _ArtFolder folder) async {
+    if (!_retryPending ||
+        !active(r) ||
+        r._run != null ||
+        r.library.isNotEmpty) {
+      return false;
+    }
+    _retryPending = false;
+    // Re-read the complete overview on BOTH failures. Never skip by
+    // stale index. While doing this, exclude all partial rows and
+    // verification-only headers from both saved and visible totals.
+    _folders = null;
+    _location = null;
+    _count = 0;
+    _gaps.clear();
+    r._collectionCover = null;
+    if (!_update(r, 'Verifying the order for playlist ${index + 1}…') ||
+        !await _section(r, 'Playlists', verifying: true) ||
+        !_inventory(r)) {
+      return false;
+    }
+    final folders = _folders!;
+    _location = null;
+    _count = 0;
+    _gaps.clear();
+    return index < folders.length &&
+        folders[index].slot == folder.slot &&
+        folders[index].title == folder.title &&
+        active(r);
+  }
+
+  // Only an actual, fresh reply for the requested playlist can count
+  // as a failed attempt. Timeouts, untrusted handles, changed source or
+  // collection, backgrounding and Stop must still end this foreground job.
+  void _failedWindow(
+    Remote r,
+    _LibraryRun live,
+    Json page, {
+    required bool forward,
+  }) {
+    if (!retryPlaylists ||
+        singlePlaylist ||
+        _retryPending ||
+        stage != ArtworkStage.tracks ||
+        _folders == null ||
+        index >= _folders!.length ||
+        index >= 10000 ||
+        skipped >= 10000 ||
+        !active(r) ||
+        !r._earlierContext ||
+        r.appleSection.isNotEmpty ||
+        r._displayParent != _folders![index].slot ||
+        !identical(live, r._run) ||
+        !live.sameFrame(r.library) ||
+        !live._sameCollection(page) ||
+        page['albumTracks'] == true ||
+        page['scopeSource'] != Remote.appleMusic ||
+        page['scopeEpoch'] != r.state['sourceEpoch'] ||
+        page['atEnd'] == true ||
+        page['viewRevision'] != null ||
+        page['appleSongQuery'] != null ||
+        page['appleSongSearch'] == true ||
+        page['applePlaylistFirstRead'] == true ||
+        page['applePlaylistReturn'] == true ||
+        page.containsKey('playlistCheckRevision') ||
+        PlaylistAction.values.any((button) => page.containsKey(button.key)) ||
+        page['revision'] == live.frame['revision'] ||
+        page['revision'] == live._first['revision'] ||
+        page['loading'] == true ||
+        page['revision'] is! String ||
+        textValue(page['revision']).trim().isEmpty ||
+        _failedHandles.contains(page['revision']) ||
+        page['page'] != (forward ? live.page + 1 : live.page - 1) ||
+        page['requestedParent'] !=
+            live.frame[forward ? 'parent' : 'previousId'] ||
+        !_LibraryRun._controlId(page['requestedParent']) ||
+        (forward &&
+            (page['nextPage'] != null || page['parent'] != 'ui:current'))) {
+      return;
+    }
+    final rows = objects(page['items']);
+    if (rows.length < 2 ||
+        rows.any((e) => _ArtworkPlaylist._identity(e).isEmpty)) {
+      return;
+    }
+    final used = <Object?>{
+      ..._failedHandles,
+      ...?live.playlistPreviews?.pictures._seen,
+      _openedParent,
+      live.parent,
+      live.frame['backId'],
+      live.frame['parent'],
+      live.frame['previousId'],
+      for (final row in live.rows) row['id'],
+      for (final row in live._live) row['id'],
+    };
+    if (!used.add(page['revision'])) return;
+    final handles = [
+      page['backId'],
+      if (forward || page['previousId'] != null) page['previousId'],
+      if (!forward) page['parent'],
+      for (final row in rows) row['id'],
+    ];
+    for (final id in handles) {
+      if (!_LibraryRun._controlId(id) || !used.add(id)) return;
+    }
+    if (!_LibraryRun._controlId(_openedParent) ||
+        _failedHandles.contains(_openedParent)) {
+      return;
+    }
+    _failedHandles.addAll([page['revision'], _openedParent, ...handles]);
+    (_playlistHandles ??= {}).add(_openedParent);
+    // Retire this list before requesting fresh controls. No rejected
+    // rows can be displayed or passed to the cover cache.
+    _retryPending = true;
+    pauseReason = '';
   }
 
   Future<bool> _readEarlierTracks(
@@ -1095,13 +1554,35 @@ class _ArtworkSync with _CoverReads {
         r.appleSection.isEmpty &&
         r._displayParent == _folders![index].slot &&
         r._run!.sameFrame(r.library);
+    void save(int i, String key) {
+      final slot = playlist.slots[i];
+      final image = r.covers.lookup(player, key);
+      if (image == null) return;
+      final old = r.covers.lookup(player, '', slot: slot);
+      if (old == null ||
+          playlist._forward.contains(i) && !identical(old, image)) {
+        r.covers.acceptPreview(player, key, '', slot: slot);
+      }
+      if (_gaps.contains(i) &&
+          identical(r.covers.lookup(player, '', slot: slot), image)) {
+        _note(i, image);
+      }
+    }
+
     while (current()) {
       final live = r._run!;
+      if (playlist.doublePass && playlist.start == 0) {
+        if (playlist._joins.isEmpty && playlist._numberedOpening) {
+          playlist._pending.forEach(save);
+        }
+        return true;
+      }
       if (live.page == 0 ||
           !live.canReturn ||
-          !_gaps.any(
-            (i) => i < playlist.start && playlist.slots[i].isNotEmpty,
-          )) {
+          !playlist.doublePass &&
+              !_gaps.any(
+                (i) => i < playlist.start && playlist.slots[i].isNotEmpty,
+              )) {
         return true;
       }
       final parent = live.frame['previousId'];
@@ -1116,7 +1597,14 @@ class _ArtworkSync with _CoverReads {
             _PageRead(
               live,
               false,
-              artworkWindow: (page) => current() && playlist.check(live, page),
+              artworkWindow: (page) {
+                if (!current()) return false;
+                if (playlist.check(r, live, page)) return true;
+                if (playlist._freshReturn) {
+                  _failedWindow(r, live, page, forward: false);
+                }
+                return false;
+              },
             ),
             {'parent': parent, 'page': live.page - 1},
             stillRequested: current,
@@ -1125,19 +1613,70 @@ class _ArtworkSync with _CoverReads {
       }
       await _images(r);
       if (!current()) return false;
-      for (final (offset, row) in r._run!._live.indexed) {
+      final window = r._run!._live;
+      for (final (offset, row) in window.indexed) {
         final i = playlist.start + offset;
-        if (!_gaps.contains(i)) continue;
-        final key = textValue(row['thumbKey']);
-        final slot = playlist.slots[i];
-        if (slot.isEmpty ||
-            key.isEmpty ||
-            r.covers.lookup(player, key) == null ||
-            r.covers.lookup(player, '', slot: slot) != null) {
+        if (playlist._forward.contains(i)) {
+          // A conflict anywhere in the verified return retires the staged
+          // match even if that particular window clips its neighbours.
+          if (row.containsKey('thumbKey') &&
+              row['thumbKey'] != playlist._pending[i]) {
+            playlist._pending.remove(i);
+          }
           continue;
         }
-        r.covers.acceptPreview(player, key, '', slot: slot);
-        _note(i, r.covers.lookup(player, '', slot: slot));
+        if (!_gaps.contains(i)) continue;
+        // A duplicate in a numbered opening has no occurrence slot.
+        // The return can independently restore that exact numbered row
+        // through the normal live-page cache. Count it only after both
+        // its verified JPEG and its original display slot agree.
+        final number = playlist._at[i];
+        if (number != null && row['position'] == number) {
+          final key = textValue(row['thumbKey']);
+          final picture = r.covers.lookup(player, key);
+          final slot = CoverStore.playlistTrackSlot(r._displayParent, row);
+          if (picture != null &&
+              identical(picture, r.covers.lookup(player, '', slot: slot))) {
+            _note(i, picture);
+            continue;
+          }
+        }
+        final key = textValue(row['thumbKey']);
+        final slot = playlist.slots[i];
+        if (slot.isEmpty || key.isEmpty) continue;
+        // A clipped window cannot prove the occurrence, but a different
+        // JPEG there contradicts a match in either direction of overlap.
+        if (playlist.doublePass &&
+            playlist._observed.putIfAbsent(i, () => key) != key) {
+          playlist._pending[i] = '';
+          continue;
+        }
+        final required = playlist._context[i] ?? 0;
+        if (offset < required || offset + required >= window.length) {
+          continue;
+        }
+        final pair = playlist._pairs[i];
+        if (pair != null) {
+          final first = pair.$1 - playlist.start;
+          if (first < 2 ||
+              first + 3 >= window.length ||
+              window[first]['thumbKey'] != key ||
+              window[first + 1]['thumbKey'] != key ||
+              pair.$2.isNotEmpty && pair.$2 != key) {
+            continue;
+          }
+        }
+        if (playlist.doublePass) {
+          // Do not retain bytes or publish a partial match while the
+          // return is unconfirmed. Conflicting images retire the entry.
+          playlist._pending.update(
+            i,
+            (old) => old == key ? old : '',
+            ifAbsent: () => key,
+          );
+        } else {
+          save(i, key);
+        }
       }
     }
     return false;
@@ -1248,7 +1787,13 @@ class _ArtworkSync with _CoverReads {
     // verified during repair can fill a missing key for that same row.
     // Never carry a filter's positions or actions into the playlist.
     _scannedSongs.collect(r.covers, player, rows, conflicts, repaired);
-    return true;
+    _scannedSongs.digest = await r.covers.saveSongProofs(
+      player,
+      scope,
+      order,
+      _scannedSongs._unique,
+    );
+    return active(r);
   }
 
   Future<bool> _repairSongs(

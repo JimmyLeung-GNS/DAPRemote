@@ -39,6 +39,47 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  test(
+    'Only a saved provider picture for the exact numbered song can be reused',
+    () async {
+      final song = <String, dynamic>{
+        ...row,
+        'playable': true,
+        'browsable': false,
+      };
+      final first = store();
+      await first.start();
+      final source = CoverStore.slot('Songs', song);
+      first.acceptPreview(player, hash, encoded, slot: slot);
+      first.acceptPreview(other, hash, encoded, slot: source);
+      expect(first.songPreviewKey(player, song), isNull);
+      first.acceptPreview(player, hash, encoded, slot: source);
+      await first.settled;
+      final cold = store(limit: 2);
+      await cold.start();
+      expect(cold.songPreviewKey(player, song), hash);
+      for (final change in <Map<String, dynamic>>[
+        {'position': null},
+        {'position': 6},
+        {'rowKey': '4' * 32},
+        {'playable': false},
+        {'browsable': true},
+        {'thumbKey': ''},
+        {'thumbKey': digest(variant(48))},
+        {'thumb': encoded},
+      ]) {
+        expect(cold.songPreviewKey(player, {...song, ...change}), isNull);
+      }
+      for (int n = 1; n <= 2; n++) {
+        final bytes = variant(n);
+        cold.accept(player, digest(bytes), base64Encode(bytes));
+      }
+      await cold.settled;
+      expect(cold.lookup(player, hash), isNull);
+      expect(cold.songPreviewKey(player, song), isNull);
+    },
+  );
+
   String view(int i) => i.toRadixString(16).padLeft(64, '0');
   final pair = [view(3), view(4)];
   test(

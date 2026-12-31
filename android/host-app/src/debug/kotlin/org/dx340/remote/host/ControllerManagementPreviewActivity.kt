@@ -13,7 +13,8 @@ class ControllerManagementPreviewActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = ControllerApprovalStore(this, preferencesName)
-        store.approve("AA:00:00:00:00:01"); store.approve("AA:00:00:00:00:02")
+        getSharedPreferences(preferencesName, MODE_PRIVATE).edit()
+            .putBoolean("AA:00:00:00:00:01", true).putBoolean("AA:00:00:00:00:02", true).apply()
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val density = resources.displayMetrics.density

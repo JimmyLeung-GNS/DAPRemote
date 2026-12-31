@@ -23,6 +23,14 @@ class SourceProbeInstrumentation : Instrumentation() {
         start()
     }
     override fun onStart() {
+        if (mode == "controller-approvals") {
+            // This probe uses synthetic addresses in a separate preferences file.
+            // It does not require the BLE service, source apps or any permissions.
+            val report = ControllerApprovalCheck(targetContext).run()
+            finish(if (report.optBoolean("passed")) android.app.Activity.RESULT_OK else android.app.Activity.RESULT_CANCELED,
+                Bundle().apply { putString("report", report.toString()) })
+            return
+        }
         offline?.let { it.run(); return }
         if (mode == "mango-native-counts") { MangoNativeCountsProbe(this).run(); return }
         if (mode == "apple-queue-baseline") {

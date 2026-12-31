@@ -25,6 +25,50 @@ class PeerIndicationQueueTest {
             queue.enqueue(peer, bytes.map { byteArrayOf(it.toByte()) }, ReplyPriority.CONTENT)
         fun advance(ms: Long) { now += ms; tasks.filter { !it.cancelled && it.at <= now }.toList().forEach { it.cancelled = true; it.run() } }
     }
+    @Test fun replacingAnIdlePhoneSubscriptionRetiresQueuedRepliesAndNoticesButKeepsOtherReaders() {
+        val r = Rig(peers = 2)
+        r.queue.open("watch")
+        r.queue.open("old")
+        r.send("watch", 1)
+        r.send("old", 2)
+        r.page("old", 3, 4)
+        r.send("old", 5, bulk = true)
+        r.queue.notifyDisplaced("old") { fail("Retired notice") }
+        r.queue.close("old")
+        assertFalse(r.send("old", 6))
+        assertTrue(r.queue.open("new"))
+        r.send("new", 7)
+        r.queue.complete("watch")
+        r.queue.complete("new")
+        r.advance(1200)
+        assertEquals(listOf("watch" to 1, "new" to 7), r.sent)
+        assertTrue(r.failures.isEmpty())
+    }
+
+    @Test fun revokingDuringAReadDropsEveryUnsentFragmentAndPreservesAnotherReader() {
+        val r = Rig()
+        r.queue.open("phone")
+        r.queue.open("watch")
+        r.page("phone", 1, 2, 3)
+        r.send("phone", 4, 5, bulk = true)
+        r.send("phone", 6)
+        r.page("watch", 7, 8)
+        r.queue.discardQueued("phone")
+        r.send("phone", 9, 10) // A fragmented access-ended notice.
+        assertEquals(listOf("phone" to 1), r.sent)
+        r.queue.complete("phone")
+        r.queue.complete("phone")
+        assertFalse(r.queue.idle("phone"))
+        r.queue.complete("phone")
+        assertTrue(r.queue.idle("phone"))
+        r.queue.close("phone")
+        r.queue.complete("watch")
+        r.queue.complete("watch")
+        assertEquals(listOf("phone" to 1, "phone" to 9, "phone" to 10, "watch" to 7, "watch" to 8), r.sent)
+        assertTrue(r.queue.idle("watch"))
+        assertTrue(r.failures.isEmpty())
+    }
+
     @Test fun freshTimeMayReplaceOnlyAnAgingWholeObservationBehindAnotherLink() {
         val r = Rig(limit = 4)
         r.queue.open("phone")

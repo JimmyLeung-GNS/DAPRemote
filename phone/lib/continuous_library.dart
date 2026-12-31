@@ -43,8 +43,10 @@ class _LibraryRun {
   bool ownsPictureRow(Json row) =>
       (_pictureRows ??= Set<Json>.identity()..addAll(rows)).contains(row);
   Map<String, int>? _pictureCounts;
-  bool uniquePictureKey(String key) {
-    if (key.isEmpty) return false;
+  bool uniquePictureKey(String key) => _pictureCount(key) == 1;
+
+  int _pictureCount(String key) {
+    if (key.isEmpty) return 0;
     if (_pictureCounts == null) {
       final counts = <String, int>{};
       for (final row in rows) {
@@ -53,7 +55,7 @@ class _LibraryRun {
       }
       _pictureCounts = counts;
     }
-    return _pictureCounts![key] == 1;
+    return _pictureCounts![key] ?? 0;
   }
 
   Json frame;
@@ -63,6 +65,25 @@ class _LibraryRun {
   final Map<int, int> _positions = {};
   final Map<int, int> _at = {};
   bool _exhausted = false;
+  // A final scroll can reveal covers on already displayed tracks. Its
+  // controls can navigate back but must never be used for playback.
+  bool displayTail = false;
+  bool _suppressRepeatImages = false;
+
+  // The provider can deliver bytes separately, after the keys. Apply
+  // exactly the same exclusions to our display copy and to both cache
+  // callbacks, without changing the provider frame.
+  void _filterRepeatedImages(List<Json> items) {
+    if (!displayTail || !_suppressRepeatImages) return;
+    for (final row in items) {
+      if (uniquePictureKey(textValue(row['rowKey']))) continue;
+      row.remove('thumbKey');
+      row.remove('thumb');
+      row.remove('queueThumbKey');
+      row.remove('queueThumb');
+    }
+  }
+
   bool expired = false;
   int get end => _start + _live.length;
   bool get hasMore => !_exhausted && !expired && frame['nextPage'] is int;
@@ -789,6 +810,7 @@ class _LibraryRun {
     ];
     if (fresh.any((id) => !_controlId(id) || !used.add(id))) return false;
     _checkToken = null;
+    displayTail = false;
     _start = 0;
     frame = next;
     _live = items;
@@ -850,6 +872,7 @@ class _LibraryRun {
   bool renew(Json next) {
     if (!assisted ||
         checkOnly ||
+        displayTail ||
         next.containsKey('playlistCheckRevision') ||
         expired ||
         !_sameCollection(next) ||
@@ -1000,7 +1023,12 @@ class _LibraryRun {
     return null;
   }
 
-  bool move(Json next, bool forward, {bool artworkPlaylist = false}) {
+  bool move(
+    Json next,
+    bool forward, {
+    bool Function(String key)? knownPicture,
+    bool artworkPlaylist = false,
+  }) {
     if (expired ||
         !_sameCollection(next) ||
         next['page'] !=
@@ -1034,13 +1062,46 @@ class _LibraryRun {
       _exhausted = true;
       return true;
     }
-    final start = assisted
-        ? _align(items, forward) ??
-              (forward ? _finalPlaylists(next, items) : null) ??
-              (forward && artworkPlaylist
-                  ? _finalArtworkWindow(next, items)
-                  : null)
-        : rows.length;
+    int? aligned;
+    if (!assisted) {
+      aligned = rows.length;
+    } else if (displayTail && _start == 0) {
+      // The header moved but the row range did not. Going back must
+      // reacquire the exact opening with new controls before any tap.
+      if (forward || !_returnedOpening(next, items)) return false;
+      aligned = 0;
+    } else {
+      aligned =
+          _align(items, forward) ??
+          (forward ? _finalPlaylists(next, items) : null);
+    }
+    // When the mini player moves it can reveal a longer version of
+    // the same ending. A changed lead can also defeat normal alignment.
+    // One shared song at both ends can look like a real extension.
+    // Reject the repeated ending even when one credit has changed.
+    if (forward &&
+        artworkPlaylist &&
+        aligned != null &&
+        aligned + items.length > end &&
+        end == rows.length &&
+        next['nextPage'] == null &&
+        _live.every((row) => row['position'] == null) &&
+        items.every((row) => row['position'] == null)) {
+      final overlap = min(items.length, _live.length);
+      if (overlap >= 4) {
+        var differences = 0;
+        for (var i = 1; i <= overlap; i++) {
+          if (!_matches(rows[end - i], items[items.length - i])) differences++;
+          if (differences > 1) break;
+        }
+        if (differences <= 1) return false;
+      }
+    }
+    final start =
+        aligned ??
+        (forward && artworkPlaylist
+            ? _finalArtworkWindow(next, items, knownPicture)
+            : null);
     if (start == null || start + items.length > 10000) return false;
     if (next['nextPage'] == null && start + items.length < rows.length) {
       return false;
@@ -1060,9 +1121,19 @@ class _LibraryRun {
     }
     final added = items.skip(rows.length - start).toList();
     if (added.isNotEmpty && (!forward || _exhausted)) return false;
+    displayTail = aligned == null;
+    if (displayTail) {
+      gesture = Object();
+      _filterRepeatedImages(items);
+    }
     final reached = next['page'] as int;
     _furthestPage = reached > furthestPage ? reached : furthestPage;
     for (var i = 0; i < items.length && start + i < rows.length; i++) {
+      if (displayTail &&
+          _suppressRepeatImages &&
+          !uniquePictureKey(textValue(items[i]['rowKey']))) {
+        continue;
+      }
       if (items[i]['thumbKey'] case final String key) {
         rows[start + i]['thumbKey'] = key;
       }
@@ -1082,17 +1153,212 @@ class _LibraryRun {
     return true;
   }
 
-  // A short last scroll can uncover only the bottom of an already counted
-  // playlist. This exception is for a confirmed, read-only artwork pass.
-  // Never append the suffix, infer positions or use it to validate a tap.
-  int? _finalArtworkWindow(Json next, List<Json> items) {
+  bool _returnedOpening(Json next, List<Json> items) {
+    if (page != 1 ||
+        next['viewRevision'] != null ||
+        next['appleSongSearch'] == true ||
+        next['applePlaylistFirstRead'] == true ||
+        next.containsKey('playlistCheckRevision') ||
+        !_samePage(_first, next, items) ||
+        !_agrees(0, items) ||
+        !_sameCollection(_first)) {
+      return false;
+    }
+    final buttons = PlaylistAction.values;
+    if (buttons.any((b) => next.containsKey(b.key)) &&
+        (!_playlistPair(_first) || !_playlistPair(next))) {
+      return false;
+    }
+    final used = {
+      _first['requestedParent'],
+      _first['parent'],
+      _first['backId'],
+      for (final button in buttons) _first[button.key],
+      frame['previousId'],
+      frame['backId'],
+      for (final row in rows) row['id'],
+      for (final row in _live) row['id'],
+    };
+    return [
+      next['parent'],
+      next['backId'],
+      for (final button in buttons)
+        if (next.containsKey(button.key)) next[button.key],
+      for (final row in items) row['id'],
+    ].every((id) => _controlId(id) && used.add(id));
+  }
+
+  // A repeated leading row can obscure an otherwise exact ending.
+  // Require two distinct matches to the numbered opening, together
+  // with two globally unique rows including the very last one.
+  // Never transfer pictures from the repeated titles.
+  bool _repeatedOpening(List<Json> items, _PlaylistOccurrences proof) {
+    if (items.length < 5 ||
+        uniquePictureKey(textValue(items.first['rowKey'])) ||
+        !uniquePictureKey(textValue(items.last['rowKey'])) ||
+        items.map((r) => r['rowKey']).toSet().length != items.length) {
+      return false;
+    }
+    var anchors = 0, opening = 0;
+    final start = end - items.length;
+    for (final (offset, row) in items.indexed) {
+      final key = textValue(row['rowKey']);
+      if (uniquePictureKey(key)) {
+        anchors++;
+      } else {
+        if (_pictureCount(key) < 2 ||
+            proof._uncertain.contains(start + offset)) {
+          return false;
+        }
+        if (_at.keys.any((i) => _matches(rows[i], row))) opening++;
+      }
+    }
+    return anchors >= 2 && opening >= 2;
+  }
+
+  // Two different recordings can share the last two labels. When the
+  // entire suffix repeats exactly, three unique preceding rows can
+  // identify the window, never the order of the two recordings. Retain
+  // the earlier pictures and ignore both new handles for those rows.
+  bool _terminalPair(List<Json> items, _PlaylistOccurrences proof) {
+    if (items.length < 5 ||
+        !_matches(items.last, items[items.length - 2]) ||
+        items.last['trackNumber'] != items[items.length - 2]['trackNumber']) {
+      return false;
+    }
+    final key = textValue(items.last['rowKey']);
+    if (_pictureCount(key) != 2 ||
+        items.map((r) => r['rowKey']).toSet().length != items.length - 1) {
+      return false;
+    }
+    for (final row in items.getRange(items.length - 5, items.length - 2)) {
+      if (!uniquePictureKey(textValue(row['rowKey']))) return false;
+    }
+    return !proof._uncertain.contains(rows.length - 2) &&
+        !proof._uncertain.contains(rows.length - 1);
+  }
+
+  // A run of repeated titles can also occupy the entire trailing edge.
+  // Require a unique ordered pair at every step, a separate unique
+  // track, and three matching JPEGs across the window. At least one
+  // must distinguish two occurrences of the same credit. The evidence
+  // identifies the viewport only. Suppress all repeated artwork.
+  bool _repeatedEnd(
+    List<Json> items,
+    _PlaylistOccurrences proof,
+    bool Function(String) knownPicture,
+  ) {
+    final first = end - items.length;
+    if (items.length < 8 ||
+        proof.needsReturn ||
+        items
+            .skip(items.length - 3)
+            .any((row) => _pictureCount(textValue(row['rowKey'])) != 2)) {
+      return false;
+    }
+    final labels = proof._labels;
+    final anchors = <String>{};
+    var distinguishes = false, unique = false;
+    int? earliest;
+    int latest = -1;
+    for (final (i, row) in items.indexed) {
+      final at = first + i;
+      if (proof._uncertain.contains(at) ||
+          i > 0 && proof._pairs[(labels[at - 1], labels[at])] != 1) {
+        return false;
+      }
+      final matches = proof._indicesByIdentity[labels[at]]!;
+      if (matches.length > 2) return false;
+      unique |=
+          matches.length == 1 && uniquePictureKey(textValue(row['rowKey']));
+      final prior = textValue(rows[at]['thumbKey']);
+      if (prior.isEmpty || !row.containsKey('thumbKey')) continue;
+      if (row['thumbKey'] != prior) return false;
+      if (!knownPicture(prior)) continue;
+      if (matches.length == 2) {
+        final other = matches.first == at ? matches.last : matches.first;
+        final alt = textValue(rows[other]['thumbKey']);
+        if (alt == prior || !knownPicture(alt)) continue;
+        distinguishes = true;
+      }
+      earliest ??= i;
+      if (anchors.add(prior)) latest = i;
+    }
+    return unique &&
+        distinguishes &&
+        anchors.length >= 3 &&
+        earliest != null &&
+        earliest <= 2 &&
+        latest >= earliest + 4 &&
+        latest >= items.length - 4;
+  }
+
+  // Some final scrolls start on a repeated recording or repeat a pair
+  // inside the window. Only distinct, independently pictured tracks can
+  // confirm those boundaries. Keep every repeated payload out of the cache.
+  bool _picturedEnding(
+    List<Json> items,
+    _PlaylistOccurrences proof,
+    bool Function(String) knownPicture,
+  ) {
+    if (items.length < 7 ||
+        !uniquePictureKey(textValue(items.last['rowKey'])) ||
+        proof._joins.any((span) => span.last >= end - items.length)) {
+      return false;
+    }
+    final first = end - items.length;
+    final seen = <String>{};
+    final anchors = <int, String>{};
+    var distinct = 0;
+    var internalRepeat = false;
+    for (final (i, row) in items.indexed) {
+      final key = textValue(row['rowKey']);
+      if (proof._uncertain.contains(first + i)) return false;
+      if (!uniquePictureKey(key)) {
+        if (_pictureCount(key) != 2) return false;
+        if (!seen.add(key)) internalRepeat = true;
+        continue;
+      }
+      distinct++;
+      final old = rows[first + i];
+      final prior = textValue(old['thumbKey']);
+      if (prior.isEmpty || !row.containsKey('thumbKey')) continue;
+      if (row['thumbKey'] != prior) return false;
+      if (knownPicture(prior)) anchors[i] = prior;
+    }
+    if (distinct < 3 ||
+        anchors.length < 2 ||
+        uniquePictureKey(textValue(items.first['rowKey'])) && !internalRepeat) {
+      return false;
+    }
+    return anchors.entries.any(
+      (a) =>
+          a.key < 3 &&
+          anchors.entries.any((b) => b.key >= a.key + 2 && a.value != b.value),
+    );
+  }
+
+  // A final scroll can reveal pictures without adding tracks. Never
+  // append a repeated viewport or suffix to the display list, infer
+  // positions or use that viewport to validate a tap.
+  int? _finalArtworkWindow(
+    Json next,
+    List<Json> items,
+    bool Function(String)? knownPicture,
+  ) {
     if (!fromBeginning ||
         filtering ||
         checkOnly ||
         _exhausted ||
         end != rows.length ||
-        page < 1 ||
         frame['scopeSource'] != Remote.appleMusic ||
+        _first['scopeEpoch'] != frame['scopeEpoch'] ||
+        frame['albumTracks'] == true ||
+        frame['appleSongQuery'] != null ||
+        next['atEnd'] == true ||
+        next.containsKey('playlistCheckRevision') ||
+        next['viewRevision'] != null ||
+        PlaylistAction.values.any((button) => next.containsKey(button.key)) ||
         next['scopeSource'] != Remote.appleMusic ||
         frame['scopeEpoch'] != next['scopeEpoch'] ||
         textValue(frame['scopeEpoch']).isEmpty ||
@@ -1103,15 +1369,93 @@ class _LibraryRun {
         next['nextPage'] != null ||
         next['parent'] != 'ui:current' ||
         next['revision'] == _first['revision'] ||
-        items.length < 2 ||
-        items.length >= _live.length ||
+        items.isEmpty) {
+      return null;
+    }
+    // In a short playlist, scrolling just the header can leave every
+    // numbered song on screen. The player returns a new page and Previous
+    // even when there is just one song. Verify the complete numbered
+    // opening, not just a title, and retire the viewport as for a suffix.
+    final opening = page == 0;
+    if (opening) {
+      if (_start != 0 ||
+          canReturn ||
+          !identical(frame, _first) ||
+          !_controlId(frame['parent']) ||
+          !_controlId(frame['backId']) ||
+          items.length != rows.length ||
+          items.length != _live.length ||
+          frame['viewRevision'] != null ||
+          next['appleSongSearch'] == true ||
+          next['applePlaylistFirstRead'] == true ||
+          next['applePlaylistReturn'] == true ||
+          !_agrees(0, items)) {
+        return null;
+      }
+    } else if (items.length < 2 ||
+        items.length > _live.length ||
         _live.any((row) => row['position'] != null)) {
       return null;
     }
     final first = end - items.length;
+    // Repeated tracks earlier in a playlist do not make the entire
+    // last window ambiguous. Check the chain from the numbered opening
+    // for repeats and same-size windows. The final viewport is always
+    // display-only, even if it contains fresh row handles.
+    final repeated = items.any(
+      (row) => !uniquePictureKey(textValue(row['rowKey'])),
+    );
+    final proof = playlistPreviews?.pictures;
+    final sameWindow = !opening && items.length == _live.length;
+    final needsProof = sameWindow || repeated;
+    var masked = false;
+    if (needsProof) {
+      if (opening ||
+          items.length < 3 ||
+          proof == null ||
+          proof._page != page ||
+          proof._labels.length != rows.length ||
+          proof._seen.contains(next['revision']) ||
+          textValue(next['revision']).trim().isEmpty ||
+          next['appleSongSearch'] == true ||
+          next['applePlaylistFirstRead'] == true ||
+          next['applePlaylistReturn'] == true) {
+        return null;
+      }
+      // Sometimes only the mini player moves. Require five or more
+      // distinct tracks and unique ends before accepting an exact
+      // repeat of the last viewport. Ignore new pictures for repeats.
+      masked =
+          !sameWindow &&
+          (_terminalPair(items, proof) ||
+              _repeatedOpening(items, proof) ||
+              knownPicture != null &&
+                  (_picturedEnding(items, proof, knownPicture) ||
+                      _repeatedEnd(items, proof, knownPicture)));
+      if (!masked) {
+        if (!uniquePictureKey(textValue(items.first['rowKey'])) ||
+            !uniquePictureKey(textValue(items.last['rowKey'])) ||
+            items.map((row) => row['rowKey']).toSet().length != items.length) {
+          return null;
+        }
+        if (sameWindow) {
+          if (items.length < 5) return null;
+          masked = repeated;
+        } else if (items.indexed.any(
+          (e) =>
+              !uniquePictureKey(textValue(e.$2['rowKey'])) &&
+              proof.radius(first + e.$1) == 0,
+        )) {
+          return null;
+        }
+      }
+    }
     final used = {
+      if (needsProof) ...proof!._seen,
       _first['backId'],
       _first['parent'],
+      _first['requestedParent'],
+      for (final button in PlaylistAction.values) _first[button.key],
       frame['parent'],
       frame['previousId'],
       frame['backId'],
@@ -1122,16 +1466,25 @@ class _LibraryRun {
       if (!_controlId(id) || !used.add(id)) return null;
     }
     for (final (i, row) in items.indexed) {
-      if (row['position'] != null ||
-          !_controlId(row['id']) ||
+      if (opening
+          ? row['position'] != i + 1 ||
+                _at[i] != i + 1 ||
+                _positions[i + 1] != i ||
+                row['trackNumber'] != rows[i]['trackNumber'] ||
+                !_controlId(rows[i]['id'])
+          : row['position'] != null) {
+        return null;
+      }
+      if (!_controlId(row['id']) ||
           !used.add(row['id']) ||
           _SongCoverSearch._identity(row).isEmpty ||
-          !uniquePictureKey(textValue(row['rowKey'])) ||
+          needsProof && row['trackNumber'] != rows[first + i]['trackNumber'] ||
           !_matches(rows[first + i], row) ||
           !_matches(_live[first - _start + i], row)) {
         return null;
       }
     }
+    _suppressRepeatImages = masked;
     return first;
   }
 }

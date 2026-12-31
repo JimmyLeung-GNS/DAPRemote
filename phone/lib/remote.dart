@@ -61,7 +61,20 @@ class Remote extends ChangeNotifier {
               : null);
   final RemoteBridge bridge;
   final LyricStore? savedLyrics;
-  final lyricLookup = LyricLookup();
+  late final lyricLookup = LyricLookup(
+    privacyDirectory: bridge is NativeBridge
+        ? () async => await bridge.call('privacyDirectory') as String?
+        : null,
+  );
+
+  Future<void> updateSearchPrivacy({bool? block}) async {
+    if (_disposed) return;
+    final pending = lyricLookup.updatePrivacy(block: block);
+    notifyListeners();
+    await pending;
+    if (!_disposed) notifyListeners();
+  }
+
   String liveLyricKey = '';
   bool _onDeviceLyricTranslation = false;
   bool get autoTranslateAppleLyrics =>
@@ -1086,6 +1099,31 @@ class Remote extends ChangeNotifier {
     return _previousPlaylist?.slot(_run, row, displayOnly: true);
   }
 
+  String _occurrenceSlot(
+    Json row, {
+    bool complete = false,
+    bool shared = false,
+  }) {
+    final run = _run;
+    final pictures = run?.playlistPreviews?.pictures;
+    if (run == null ||
+        pictures == null ||
+        !_previews ||
+        run.scope != scope ||
+        songQuery.isNotEmpty ||
+        !_matchesCollection ||
+        libraryInvalidated ||
+        library['albumTracks'] == true ||
+        library['scopeSource'] != appleMusic ||
+        library['scopeEpoch'] != state['sourceEpoch'] ||
+        _collectionCover?['section'] != 'Playlists' ||
+        _displayParent != pictures.parent ||
+        _previewPages?.conflicts(run, row) == true) {
+      return '';
+    }
+    return pictures.slot(run, row, complete: complete, shared: shared);
+  }
+
   String _previewSlot(Json row, {bool displayOnly = false}) {
     if (appleSection == 'Songs' && songQuery.isNotEmpty) return '';
     if (appleSection.isNotEmpty && row['position'] == null) {
@@ -1239,6 +1277,30 @@ class Remote extends ChangeNotifier {
     }
     final slot = _previewSlot(row, displayOnly: true);
     final saved = _rowCover(slot, key);
+    if (saved == null &&
+        !row.containsKey('thumbKey') &&
+        !row.containsKey('thumb') &&
+        row['position'] == null) {
+      final fallback = _occurrenceSlot(row, shared: true);
+      if (fallback.isNotEmpty) {
+        final image = covers.lookup(_coverScope, '', slot: fallback);
+        if (image != null) {
+          final run = _run!;
+          final pictures = run.playlistPreviews!.pictures;
+          final i = pictures._indices[row]!;
+          final pair = pictures.pairAt(i);
+          if (pair == null) return image;
+          final other = run.rows[i == pair ? i + 1 : i - 1];
+          if (!other.containsKey('thumbKey') && !other.containsKey('thumb') ||
+              identical(
+                image,
+                covers.lookup(_coverScope, textValue(other['thumbKey'])),
+              )) {
+            return image;
+          }
+        }
+      }
+    }
     if (saved == null && _previews && key.isEmpty && slot.isNotEmpty) {
       final prior = _previewPages?.slot(_run, row, previousFor: slot);
       if (prior != null && prior.isNotEmpty) {
@@ -1631,6 +1693,69 @@ class Remote extends ChangeNotifier {
     _trackCoverWrites();
   }
 
+  // Keep a later live photo ahead of an older return-pass match. Only
+  // attach already verified provider bytes to display-only slots. A new
+  // page can complete the proof for up to three preceding neighbours.
+  void _rememberOccurrences() {
+    final run = _run;
+    if (run?.playlistPreviews?.pictures.needsReturn == true) return;
+    if (run == null ||
+        run.playlistPreviews == null ||
+        !run.fromBeginning ||
+        run.expired ||
+        !run.assisted ||
+        run.end != run.rows.length ||
+        run.rows.length > _PreviewPages.prefixLimit) {
+      return;
+    }
+    final scope = _coverScope;
+    // An occurrence can become ambiguous only when its twin arrives on
+    // a later page. Recheck the bounded prefix once the list is complete.
+    final start = run.hasMore ? (run._start - 3).clamp(0, run.end) : 0;
+    for (var i = start; i < run.end; i++) {
+      final row = run.rows[i];
+      final key = textValue(row['thumbKey']);
+      if (key.isEmpty || row['position'] != null) continue;
+      final picture = covers.lookup(scope, key);
+      if (picture == null) continue;
+      final slot = _occurrenceSlot(row);
+      if (slot.isEmpty) continue;
+      final saved = covers.lookup(scope, '', slot: slot);
+      if (!identical(picture, saved) &&
+          (saved != null || _previewSlot(row, displayOnly: true).isEmpty)) {
+        covers.acceptPreview(scope, key, '', slot: slot);
+      }
+    }
+  }
+
+  // A terminal repeat uses new control IDs. A repeated credit can
+  // prevent an entire view from getting slots, even for a different,
+  // unique song. Bind its verified bytes to the original display row.
+  // Never manufacture a control for a tap or transfer a repeated image.
+  String _incomingPreviewSlot(Json row) {
+    final slot = _previewSlot(row, displayOnly: true);
+    if (slot.isNotEmpty) return slot;
+    final run = _run;
+    if (run != null &&
+        run.displayTail &&
+        !run.expired &&
+        !run.hasMore &&
+        run.end == run.rows.length &&
+        run.uniquePictureKey(textValue(row['rowKey'])) &&
+        _SongCoverSearch._identity(row).isNotEmpty) {
+      final offset = run._live.indexWhere((item) => item['id'] == row['id']);
+      if (offset >= 0) {
+        final original = run.rows[run._start + offset];
+        if (row['thumbKey'] == original['thumbKey'] &&
+            row['position'] == original['position'] &&
+            _LibraryRun._matches(original, row)) {
+          return _previewSlot(original, displayOnly: true);
+        }
+      }
+    }
+    return '';
+  }
+
   void _readCovers(Json frame) {
     if (!_previews ||
         frame['uiAssisted'] != true ||
@@ -1655,6 +1780,7 @@ class Remote extends ChangeNotifier {
       _collectionCover!['collectionId'] = frame['collectionId'];
     }
     final rows = objects(frame['items']).take(50).toList();
+    _run?._filterRepeatedImages(rows);
     if (appleSection.isNotEmpty) {
       (_previewPages ??= _PreviewPages()).capture(this, rows);
     }
@@ -1693,9 +1819,10 @@ class Remote extends ChangeNotifier {
         _coverScope,
         textValue(row['thumbKey']),
         textValue(row['thumb']),
-        slot: _previewSlot(row, displayOnly: true),
+        slot: _incomingPreviewSlot(row),
       );
     }
+    _rememberOccurrences();
     final search = _coverSearch;
     _coverSearch = null;
     final songSlots = <int, String>{};
@@ -1780,6 +1907,7 @@ class Remote extends ChangeNotifier {
       return;
     }
     final rows = objects(frame['items']);
+    run._filterRepeatedImages(rows);
     if (rows.length != pending.keys.length ||
         !listEquals(pending.keys, [
           for (final row in rows) textValue(row['thumbKey']),
@@ -1861,7 +1989,7 @@ class Remote extends ChangeNotifier {
         _coverScope,
         key,
         payload,
-        slot: _previewSlot(row, displayOnly: true),
+        slot: _incomingPreviewSlot(row),
       );
       final slot = pending.songSlots[i];
       if (slot != null &&
@@ -1875,6 +2003,7 @@ class Remote extends ChangeNotifier {
       }
     }
     pending.missing.removeWhere((k) => covers.lookup(_coverScope, k) != null);
+    _rememberOccurrences();
     if (pending.missing.isEmpty && !pending.awaitingHeader) {
       _pendingAppleImages = null;
     }
@@ -1951,6 +2080,26 @@ class Remote extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  // Opening a downloaded playlist and paging its track covers can take
+  // longer than a text-only browse. Use the existing local 20-second
+  // reply budget on both phones. This never starts a sync, keeps the
+  // screen awake, raises Bluetooth priority or retries a request.
+  bool _playlistPictureRead(Json args) =>
+      _libraryIntent &&
+      _foreground &&
+      _tab == 1 &&
+      _previews &&
+      canWake &&
+      !locating &&
+      !mutationPending &&
+      !args.containsKey('songQuery') &&
+      !args.containsKey('section') &&
+      _LibraryRun._controlId(args['parent']) &&
+      _collectionCover?['section'] == 'Playlists' &&
+      _displayParent.isNotEmpty &&
+      (args['parent'] == _collectionCover?['id'] ||
+          (args['parent'] == library['parent'] && _earlierContext));
+
   Future<bool> _requestBrowse(Json args) {
     if (_musicPreviews &&
         (args['parent'] == null ||
@@ -1995,7 +2144,7 @@ class Remote extends ChangeNotifier {
       ...args,
       // Native controllers use this only for the reply timer. The player
       // receives the ordinary BROWSE request, with no new wire argument.
-      if (syncingArtwork) 'artworkSync': true,
+      if (syncingArtwork || _playlistPictureRead(args)) 'artworkSync': true,
       'knownCovers': targeted ? known.take(8).toList() : known,
     });
   }
@@ -3024,6 +3173,17 @@ class Remote extends ChangeNotifier {
     listIssue = null;
   }
 
+  void _rejectArtworkPage() {
+    final job = _artworkSync;
+    if (job != null && job._retryPending) {
+      job.pauseReason = '';
+      _clearList();
+      library = {};
+    } else {
+      _expireList();
+    }
+  }
+
   void _expireList() {
     _coverSearch = null;
     _pendingAppleImages = null;
@@ -3252,7 +3412,7 @@ class Remote extends ChangeNotifier {
           if (read.forward || !verify(next)) {
             _artworkSync?.pauseReason =
                 'Couldn’t match the earlier rows. Resume to verify the list again.';
-            _expireList();
+            _rejectArtworkPage();
             return;
           }
           // Keep only the actual current viewport as a live list. The
@@ -3262,16 +3422,25 @@ class Remote extends ChangeNotifier {
             !run.move(
               next,
               read.forward,
+              knownPicture: (key) => covers.lookup(_coverScope, key) != null,
               artworkPlaylist:
-                  _artworkSync?.checkingPlaylist(this, run) == true,
+                  _artworkSync?.checkingPlaylist(this, run) ??
+                  (read.requestGesture == null &&
+                      _libraryIntent &&
+                      _earlierContext &&
+                      appleSection.isEmpty &&
+                      run.sameFrame(library)),
             )) {
           final sync = _artworkSync;
           if (sync != null && sync.checkingPlaylist(this, run)) {
             sync.pauseReason = next['nextPage'] == null
                 ? 'Couldn’t verify the last playlist page. Resume to recheck it.'
                 : 'Couldn’t verify the playlist rows. Resume to recheck them.';
+            if (read.forward) {
+              sync._failedWindow(this, run, next, forward: true);
+            }
           }
-          _expireList();
+          _rejectArtworkPage();
           return;
         }
         library = next;
@@ -3357,9 +3526,11 @@ class Remote extends ChangeNotifier {
     // Native owns the deadline and has the fragment progress. Never repeat
     // a lost scroll if the bridge itself fails to report the result.
     final sync = _artworkSync;
-    final timeout = sync == null
-        ? const Duration(seconds: 13)
-        : _ArtworkSync.bridgeLimit;
+    final timeout = sync != null
+        ? _ArtworkSync.bridgeLimit
+        : _playlistPictureRead(args)
+        ? const Duration(seconds: 21)
+        : const Duration(seconds: 13);
     read.deadline = Timer(timeout, () {
       if (!identical(_reading, read)) return;
       if (sync != null && identical(_artworkSync, sync)) {
@@ -3571,6 +3742,15 @@ class Remote extends ChangeNotifier {
             !canWake ||
             !run.livePlaylist ||
             run.live(index) == null) {
+          return;
+        }
+      }
+      // The last picture-only window has no usable playback handles.
+      // Traverse to the preceding page and use normal, live row validation.
+      if (current() && run.displayTail) {
+        if (!await _moveList(run, forward: false) ||
+            !current() ||
+            run.displayTail) {
           return;
         }
       }
@@ -4582,6 +4762,7 @@ class Remote extends ChangeNotifier {
 
   Future<void> start() async {
     if (bridge is NativeBridge) {
+      unawaited(updateSearchPrivacy());
       unawaited(
         covers.start().then((_) {
           if (!_disposed) notifyListeners();
@@ -4922,6 +5103,10 @@ class Remote extends ChangeNotifier {
   }
 
   void _retireConnection() {
+    connectionSetup = {...connectionSetup}
+      ..remove('testCode')
+      ..remove('testStep')
+      ..remove('testFeedback');
     _clearTimerReading();
     _timerSample = '';
     _endCoverRead();
@@ -5049,6 +5234,9 @@ class Remote extends ChangeNotifier {
 
   void setForeground(bool value) {
     if (value && !_disposed && bridge is NativeBridge) {
+      if (lyricLookup.privacy == SearchPrivacy.unavailable) {
+        unawaited(updateSearchPrivacy());
+      }
       unawaited(_restoreAfterUnlock());
     }
     if (!_foreground && value && _volumeSample.isNotEmpty) {
@@ -5277,11 +5465,10 @@ class Remote extends ChangeNotifier {
     _cancelling = true;
     _nativeEvents++;
     _retireConnection();
-    connectionSetup = {
-      ...connectionSetup,
-      'phase': 'idle',
-      'resumeOnOpen': false,
-    };
+    connectionSetup =
+        {...connectionSetup, 'phase': 'idle', 'resumeOnOpen': false}
+          ..remove('installationID')
+          ..remove('verificationCode');
     notifyListeners();
     try {
       if (!await invoke('disconnect') && !_disposed) {
@@ -5299,7 +5486,9 @@ class Remote extends ChangeNotifier {
     Json args = const {},
     String? capability,
   ]) async {
-    if ((type == 'PLAY_ITEM' && library.containsKey('playlistCheckRevision')) ||
+    if ((type == 'PLAY_ITEM' &&
+            (library.containsKey('playlistCheckRevision') ||
+                _run?.displayTail == true)) ||
         !authorized ||
         _cancelling ||
         (currentAppUnavailable &&
@@ -5880,6 +6069,7 @@ class Remote extends ChangeNotifier {
   }) async {
     if (libraryLoading ||
         _run?.checkOnly == true ||
+        _run?.displayTail == true ||
         !currentMusicReady ||
         libraryInvalidated ||
         revision.isEmpty ||

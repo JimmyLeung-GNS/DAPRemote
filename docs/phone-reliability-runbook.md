@@ -1,5 +1,7 @@
 # Phone connection acceptance
 
+For this build, start with [the certificate verification checklist](test-results/2026-12-30-installation-certificates.md). Keep any ongoing artwork job and real approvals intact. Earlier reports cover other versions of the handshake. A saved controller in the procedures below must already have completed [offline certification and eight-digit approval](offline-installation-certificates.md) on this build.
+
 When a player stops responding, export the phone report before restarting either app. Use the [recovery summary](connection-reports.md#did-the-link-drop-or-did-a-source-stop-responding) to separate link changes from repeated source errors. Use the [unplugged procedure](unplugged-observation.md) for a battery-powered hold. A USB-powered run goes in a separate record.
 
 ### Returning to the saved player
@@ -272,6 +274,8 @@ See [the current findings](test-results/2026-12-16-connection-recovery.md) and [
 For the USB observer, specify `-ExpectedDxDisplayState OFF` to require an actual dark internal panel. The device must also report an unchanged pair of last-wake and last-sleep times in the main power record. This catches a wake followed by another sleep between samples. An ambiguous source state fails the test. For a separate sleeping-phone trial with an unplugged player, use `--require-sleep` on the phone-only observer after putting the phone to sleep. This checks Android's sleep state and timestamps. It does not inspect the player. Both observation durations start with the first complete sample. Keep an awake-phone run separate.
 
 ### Repeat phone launches with the Companion window closed
+
+Use debuggable test builds of both Android apps for this log-based procedure. The privacy build keeps the command submission and Companion event markers out of release logs. For personal releases, use an explicit [connection report](connection-reports.md) and direct playback observations. Missing debug markers on those builds cannot establish a failed connection.
 
 On an approved Android 13 or newer phone, open **Player** in the shared Remote. Use English for this UI check. Leave the phone unlocked and the Remote and Companion service notifications active. Close the ready Companion window with Home or Back. Pause both Mango and Apple Music with known positions and leave their sessions available. Keep other controllers idle. Use two separately addressable USB devices. Resolve `PHONE_SERIAL` and `PLAYER_SERIAL` locally from `adb devices -l`.
 

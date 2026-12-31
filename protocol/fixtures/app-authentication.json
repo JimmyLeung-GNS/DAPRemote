@@ -1,0 +1,9 @@
+{
+  "appKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEK2Y12S5EzvqlcOB61NX8nWetAgmxk4bR9efRb6XZHWfABkMWq6OtIlxUPZ1S6KaZZQRExHPRByZmwZ4VgVOfuQ==",
+  "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "digest": "dHuV4eoJsP139VtH58dZiWms0Wv4YQ3IhZwkgvUbl/Y=",
+  "verificationCode": "54256353",
+  "body": "{\"v\":1,\"id\":\"fixture-1\",\"type\":\"AUTHORIZE\",\"hostEpoch\":\"ABEiM0RVZneImaq7zN3u_w\",\"args\":{\"watchUpdates\":true}}",
+  "signature": "MEUCIQCJPQNWg9CZz4pPLYsMgIFor65z5QOBAzJk4tPnms7zTAIgNPRpLbQyszwqkDuqEPFW1l2PrOuKemCUo+C6ZSuXu60=",
+  "packet": "REFTMQAAAAAAAAABRzBFAiEAiT0DVoPQmc+KTy2LDICBaK+uc+UDgQMyZOLT55rO80wCIDT0aS20MrM8KpA7qhDxVtZdj6zrinpglKPgumUrl7uteyJ2IjoxLCJpZCI6ImZpeHR1cmUtMSIsInR5cGUiOiJBVVRIT1JJWkUiLCJob3N0RXBvY2giOiJBQkVpTTBSVlpuZUltYXE3ek4zdV93IiwiYXJncyI6eyJ3YXRjaFVwZGF0ZXMiOnRydWV9fQ=="
+}

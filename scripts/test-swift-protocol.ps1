@@ -107,7 +107,7 @@ try {
                 # The timing preference fingerprint uses CryptoKit on Apple systems.
                 continue
             }
-            if ($ConnectionsOnly -and $name -notmatch '^test(NearbyPlayers|RecentPlayers|DiscoveryNever|ApprovalObservation|SharedConnectionSetup|ApprovalAndControl|ConnectionSetupDeadline|SavedSearch|SavedReturn|ForegroundDoes|ForegroundStarts|RestoredLink|CancelledSetup|LatestArtworkWins|StateRefreshOnly)') {
+            if ($ConnectionsOnly -and $name -notmatch '^test(AppAuthentication|NearbyPlayers|RecentPlayers|DiscoveryNever|ApprovalObservation|SharedConnectionSetup|ApprovalAndControl|ConnectionSetupDeadline|SavedSearch|SavedReturn|ForegroundDoes|ForegroundStarts|RestoredLink|CancelledSetup|LatestArtworkWins|StateRefreshOnly)') {
                 continue
             }
             if ($LyricsOnly -and $class -eq 'FramingTests' -and

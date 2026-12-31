@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application' version '8.11.1'
+    id 'com.chaquo.python' version '17.2.0'
+}
+android {
+    namespace 'org.dx340.lab.bond'
+    compileSdk 35
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    defaultConfig {
+        applicationId 'org.dx340.lab.bond'
+        minSdk 35
+        targetSdk 35
+        versionCode 3
+        versionName '1.2'
+        ndk { abiFilters 'x86_64' }
+    }
+    buildTypes {
+        release {
+            debuggable false
+            minifyEnabled false
+        }
+    }
+    lint { checkReleaseBuilds false }
+}
+chaquopy {
+    defaultConfig {
+        version = '3.11'
+        buildPython(System.getenv('DAP_LAB_PYTHON') ?: System.getenv('USERPROFILE')+'/anaconda3/python.exe')
+        pip {
+            options '--no-index', '--find-links', project.file('../wheels').toURI().toASCIIString()
+            install 'cryptography==42.0.8'
+            install 'cffi==1.17.1'
+            install 'pycparser==2.22'
+            install 'chaquopy-libffi==3.3'
+        }
+    }
+}

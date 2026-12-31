@@ -66,6 +66,9 @@ class MainActivity : Activity() {
     private var appleImagesSupported = false
     private lateinit var testMangoHelp: TextView
     private lateinit var controllers: ControllerManagementPanel
+    private val approvals by lazy { ControllerApprovalStore(this) }
+    private lateinit var certificates: CertificatePanel
+    private lateinit var owner: OwnerPanel
     private var showSetup = false
     private var showBrowsing = false
     private var showAdvanced = false
@@ -76,6 +79,8 @@ class MainActivity : Activity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!CompanionReport.removeLegacySnapshot(filesDir))
+            Toast.makeText(this, "Couldn’t remove the previous private diagnostic. Reopen Companion to retry.", Toast.LENGTH_LONG).show()
         showSetup = savedInstanceState?.getBoolean("showSetup") ?: false
         showBrowsing = savedInstanceState?.getBoolean("showBrowsing") ?: false
         showAdvanced = savedInstanceState?.getBoolean("showAdvanced") ?: false
@@ -93,12 +98,16 @@ class MainActivity : Activity() {
         runInBackground = button("Keep running in background", primary = true) {
             if (canLeaveRunning) leaveRunning()
         }
+        owner = OwnerPanel(this, approvals, { visible }, ::refresh)
+        content.addView(owner.view, LinearLayout.LayoutParams(-1, -2))
         remoteAction = button("Enable phone control", primary = true) { primaryRequest?.let(::start) }
         addPhone = button("") {
             if (canLeaveRunning && addPhone.isShown) start("PAIR")
         }
+        certificates = CertificatePanel(this, approvals, savedInstanceState, ::refresh, owner::protectAuthority)
+        content.addView(certificates.view, LinearLayout.LayoutParams(-1, -2))
         button("Phone volume") { startActivity(Intent(this, VolumeCheckActivity::class.java)) }
-        controllers = ControllerManagementPanel(this, ::refresh)
+        controllers = ControllerManagementPanel(this, ::refresh, approvals)
         content.addView(controllers, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
 
         section("Access and startup")
@@ -108,7 +117,7 @@ class MainActivity : Activity() {
         button("Allow Bluetooth and notifications", setupActions) { requestPermissions(permissions, 340) }
         button("Open Bluetooth settings", setupActions) { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
         button("Open playback access settings", setupActions) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        label("Playback access lets the companion read and control the existing music apps. Notifications keep the remote service visible.", parent = setupActions)
+        label("Android grants playback access through Notification access. Companion uses media sessions to read and control music. It requests no notification messages. Its own notification lets you stop phone control.", parent = setupActions)
         setupActions.addView(CheckBox(this).apply {
             text = "Resume phone control after restarting the player"
             minHeight = dp(48)
@@ -176,7 +185,12 @@ class MainActivity : Activity() {
 
         section("Advanced")
         lateinit var advanced: LinearLayout
-        val advancedToggle = button("Show advanced controls") { showAdvanced = !showAdvanced; advanced.visibility = if (showAdvanced) View.VISIBLE else View.GONE; (it as Button).text = if (showAdvanced) "Hide advanced controls" else "Show advanced controls" }
+        val advancedToggle = button("Show advanced controls") {
+            showAdvanced = !showAdvanced
+            advanced.visibility = if (showAdvanced) View.VISIBLE else View.GONE
+            (it as Button).text = if (showAdvanced) "Hide advanced controls" else "Show advanced controls"
+            refresh()
+        }
         advanced = group()
         stopControl = button("Stop Bluetooth remote", advanced) {
             HostControlStore(this).setEnabled(false)
@@ -187,17 +201,19 @@ class MainActivity : Activity() {
         }
         button("Probe source capabilities", advanced) { start("PROBE") }
         button("Show / hide technical diagnostics", advanced) { showDiagnostics = !showDiagnostics; refresh() }
+        label("Reports include the Android API level, supported apps and controls, connected controller count and recent connection events. They leave out song details and device identifiers. Choose a local folder to keep the copy on this player.", parent = advanced)
         button("Export diagnostics", advanced) {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, "dx340-diagnostic.json").addCategory(Intent.CATEGORY_OPENABLE), 341)
         }
         button("Revoke all controller approvals", advanced) {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Remove access for every controller?")
-                .setMessage("Each phone and computer will need approval again. Music keeps playing.")
+                .setMessage("All phone approvals, requests and installation certificates will be removed. Each remote will need setup again. Music keeps playing.")
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton("Remove all") { _, _ ->
                     val service = HostService.instance
-                    if (service != null) service.revokeAll() else ControllerApprovalStore(this).revokeAll()
+                    if (service != null) service.revokeAll()
+                    else HostService.removalSaved(this, approvals.revokeAll())
                     refresh()
                 }.show()
         }
@@ -231,8 +247,8 @@ class MainActivity : Activity() {
         super.onUserLeaveHint()
         if (VisibleControl.finishOnLeave(
                 ready = canLeaveRunning && !isFinishing && isTaskRoot,
-                reviewing = showSetup || showBrowsing || showAdvanced || controllers.reviewingAccess,
-                awaitingResult = permissionAction != null || enableAction != null,
+                reviewing = showSetup || showBrowsing || showAdvanced || controllers.reviewingAccess || owner.busy,
+                awaitingResult = permissionAction != null || enableAction != null || certificates.busy,
                 multiWindow = isInMultiWindowMode,
             )) leaveRunning()
     }
@@ -351,14 +367,43 @@ class MainActivity : Activity() {
         val playbackAccess = getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(this, SessionListener::class.java))
         val notifications = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         val remaining = service?.pairingRemainingMs ?: 0L
-        val screen = PhoneControlScreen.resolve(bluetoothAccess, bluetoothOn,
-            approved = ControllerApprovalStore(this).identities().isNotEmpty(), running = service != null,
+        val radio = PhoneControlScreen.resolve(bluetoothAccess, bluetoothOn,
+            approved = approvals.hasApproved(), running = service != null,
             restoring = starting || service?.recovering == true, failed = service?.transportNeedsRestart == true,
             advertising = service?.advertising == true, connected = service?.activeControllers?.size ?: 0,
             pending = service?.pending != null, joining = service?.joining == true, seconds = (remaining + 999) / 1000,
             retrying = service?.recovering == true,
             unsupported = service?.advertisingUnsupported == true ||
                 !packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE))
+        val ready = radio.request == "PAIR" && bluetoothAccess && bluetoothOn && service?.advertising == true &&
+            !service.transportNeedsRestart && service.activeControllers.isEmpty() && !service.joining && remaining == 0L
+        val screen = when {
+            service?.approvalTests?.active != null -> PhoneControlScreen("Phone approval test",
+                "Keep both apps open. Your saved phone and music will stay in place.")
+            service?.directSetup == true && service.pending == null -> radio.copy(
+                title = "Direct setup · ${(remaining + 999) / 1000}s",
+                hint = "Connect with Remote on Android and tap Verify this app. Check matching Bluetooth codes on both screens.")
+            service?.directSetup == true -> radio.copy(title = "Android app verified",
+                hint = "Enter the new phone’s 8 digits below. Setup closes in ${(remaining + 999) / 1000}s.")
+            !owner.configured && !approvals.hasAuthority -> PhoneControlScreen("Choose how to add a phone",
+                "Set a PIN for direct approval, or import your trusted computer’s certificate.")
+            owner.configured && radio.request == "PAIR" && (!bluetoothAccess || !bluetoothOn || service == null || service.transportNeedsRestart) ->
+                radio.copy(action = if (bluetoothOn && bluetoothAccess) "Enable phone control" else radio.action, request = "START")
+            !owner.configured && !approvals.ready() -> PhoneControlScreen("Check certificate dates", "Check the player’s date and time. If the computer certificate has expired, replace it below.")
+            radio.request == "PAIR" && bluetoothAccess && bluetoothOn && service?.transportNeedsRestart != true && approvals.hasRequest ->
+                radio.copy(title = "Certify this installation", hint = "Keep the installation ID visible in Remote. If it’s gone, reconnect the same phone or watch.",
+                    action = "Show installation ID again")
+            radio.request == "PAIR" && bluetoothAccess && bluetoothOn && service?.transportNeedsRestart != true &&
+                approvals.identities().any { approvals.trust(it).let { trust -> !trust.approved && trust.certificate != null } } ->
+                radio.copy(title = "Certificate accepted", hint = "Reopen setup and connect from the certified Remote. Enter its 8 digits here to allow control.",
+                    action = "Reopen phone setup")
+            owner.configured && ready -> radio.copy(
+                hint = if (approvals.ready()) "Use your owner PIN or a trusted computer. Both methods need the new phone’s 8 digits."
+                    else "Enter the owner PIN here, then verify Remote on the new Android phone.",
+                action = if (approvals.ready()) "Use computer certificate" else null,
+                request = if (approvals.ready()) "PAIR" else null)
+            else -> radio
+        }
         // A countdown should not cause a live-region announcement every second.
         title.accessibilityLiveRegion = if (remaining > 0 && service?.pending == null) View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
         if (title.text != screen.title) title.text = screen.title
@@ -366,11 +411,12 @@ class MainActivity : Activity() {
         val enabled = HostControlStore(this).enabled
         handleBackWhenReady(screen.canLeaveRunning && enabled && !starting)
         val actions = screen.actions(canLeaveRunning, bluetoothOn)
-        primaryRequest = actions.request
+        owner.render(service, showAdvanced, ready, remaining > 0L)
+        primaryRequest = actions.request.takeUnless { owner.busy }
         runInBackground.visibility = if (actions.close) View.VISIBLE else View.GONE
-        remoteAction.visibility = if (actions.request != null) View.VISIBLE else View.GONE
+        remoteAction.visibility = if (primaryRequest != null) View.VISIBLE else View.GONE
         remoteAction.text = screen.action
-        addPhone.visibility = if (actions.addPhone) View.VISIBLE else View.GONE
+        addPhone.visibility = if (actions.addPhone && !owner.busy) View.VISIBLE else View.GONE
         addPhone.text = screen.action
         stopControl.isEnabled = enabled
         setupSummary.text = listOfNotNull(if (!bluetoothAccess) "Allow nearby devices" else null,
@@ -379,11 +425,14 @@ class MainActivity : Activity() {
         setupActions.visibility = if (showSetup) View.VISIBLE else View.GONE
         setupToggle.text = if (showSetup) "Hide options" else "Manage permissions and startup"
         renderBrowsing()
+        certificates.render(showAdvanced, service != null || starting, remaining > 0L)
+        certificates.view.visibility = if (owner.busy || service?.directSetup == true) View.GONE else View.VISIBLE
+        controllers.visibility = if (service?.approvalTests?.active != null) View.GONE else View.VISIBLE
         controllers.render(service)
         content.removeCallbacks(pairingExpiry)
         if (remaining > 0) content.postDelayed(pairingExpiry, minOf(1000L, remaining + 25))
         technical.visibility = if (showDiagnostics) View.VISIBLE else View.GONE
-        if (showDiagnostics) technical.text = if (service == null) "Remote stopped." else service.status + "\n\n" + service.sources.diagnostic().toString(2)
+        technical.text = if (showDiagnostics) service?.diagnostic() ?: "Remote stopped." else ""
     }
     private fun renderBrowsing() {
         val shared = MusicFolder.shared(this)
@@ -444,6 +493,7 @@ class MainActivity : Activity() {
     }
     override fun onPause() {
         visible = false
+        owner.pause()
         handleBackWhenReady(false)
         unregisterReceiver(radioChanges)
         HostService.instance?.observer = null
@@ -453,6 +503,7 @@ class MainActivity : Activity() {
         super.onPause()
     }
     override fun onSaveInstanceState(outState: Bundle) {
+        certificates.save(outState)
         outState.putBoolean("showSetup", showSetup); outState.putBoolean("showBrowsing", showBrowsing); outState.putBoolean("showAdvanced", showAdvanced); outState.putBoolean("showDiagnostics", showDiagnostics)
         outState.putString("permissionAction", permissionAction)
         outState.putString("enableAction", enableAction)
@@ -470,6 +521,7 @@ class MainActivity : Activity() {
     @Deprecated("Activity result API for dependency-free diagnostic app")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        certificates.result(requestCode, resultCode, data)
         if (requestCode == 343 && resultCode == RESULT_OK) {
             val shared = data != null && MusicFolder.connect(this, data)
             if (!shared) Toast.makeText(this, "Choose Music in internal storage.", Toast.LENGTH_LONG).show()
@@ -477,6 +529,15 @@ class MainActivity : Activity() {
             refresh()
         }
         if (requestCode == 342 && resultCode != RESULT_OK) enableAction = null
-        if (requestCode == 341 && resultCode == RESULT_OK) data?.data?.let { uri -> contentResolver.openOutputStream(uri)?.use { it.write((HostService.instance?.diagnostic() ?: "{\"status\":\"stopped\"}").toByteArray()) } }
+        if (requestCode == 341 && resultCode == RESULT_OK) {
+            try {
+                val uri = requireNotNull(data?.data)
+                require(uri.scheme == "content")
+                val report = HostService.instance?.diagnostic() ?: "{\"status\":\"stopped\"}"
+                checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(report.toByteArray()) }
+            } catch (_: Exception) {
+                Toast.makeText(this, "Couldn’t save diagnostics. Choose another location.", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 }

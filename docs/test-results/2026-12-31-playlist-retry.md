@@ -1,0 +1,50 @@
+# Offline artwork, repeated songs and playlist retries
+
+31 December 2026 · Windows, Hong Kong time · [Phone instructions](../connection-guide.md) · [Physical scan log](2026-12-30-remote38-pixel.md) · [Separate Android approval checks](2026-12-30-direct-approval.md)
+
+## What the Pixel showed
+
+**Verified on Remote 38.** On the Pixel 9a with the DX340 offline, all 3,728 saved previews survived the update. After individual playlist checks and another cold start the phone retained 3,743 previews. In playlist 5 the first scroll displayed 47/58 covers and the return displayed 58/58. In playlist 31 the corresponding counts were 65/84 and 82/84. Positions 19 and 58 still showed placeholders. Their titles repeat other rows. Matching the text alone cannot identify a picture.
+
+**Finished with gaps.** The resumed scan reached the end of Artists with 10,597 pictured rows out of 12,366 completed rows, combining Remote 37 and 38. Of the 1,769 missing, 1,074 were inside playlists, 642 were albums and 53 were artists. The 108 playlist headings and 4,329 Songs rows had pictures. Of 108 playlist interiors, 94 finished. On Remote 38 the operator retried and then manually deferred exactly 14 playlists. [Both attempts and the point of failure are recorded for each one](2026-12-30-remote38-pixel.md#deferred-after-two-attempts). Thirteen failed on the last page and playlist 57 failed on the return to earlier rows. Their partial counts are outside the totals. All 14 remain open for a physical check.
+
+**[All 108 playlists in scan order](2026-12-31-playlist-index.csv).** The index combines the 30 earlier completions, 64 resumed completions and the two logged failures for each of the other 14 playlists. The original receipt shows 47 completed lists without gaps and 47 with gaps. Playlists 7, 2 and 38 account for 288, 265 and 103 gaps, respectively. Together that is 656 of the 1,074 playlist gaps. Prioritize those three alongside the 14 failed lists. The original counts for 5 predate its targeted repair. The last columns preserve the separate offline comparisons for 5 and 31. Empty counters on deferred lists mean their partial results are excluded. Times are Hong Kong local time across midnight.
+
+A standalone sortable view is available locally in `artifacts/dec30-fresh/offline-playlist-audit.html`. Verified the filters, lookup, reset, both sorts, 14 partial records and the midnight transition using the isolated browser. At 320, 360 and desktop widths the page showed no horizontal overflow. The report contains no track names, pictures or device identifiers. It requires no internet access.
+
+**Separate update.** The scan ended with 5,366 distinct previews saved. The separate [Remote 39 update](2026-12-30-direct-approval.md#physical-results-on-31-december-2026) confirmed 5,366 again after an offline cold start. It did not check each image. The networks were restored after each session. Neither the automatic retry option nor its list of numbers was installed during the Remote 38 scan. This change does not backfill old reports from the Windows logs.
+
+## What changed in the shared phone app
+
+- **Repeats and the last page.** The fixes included with Remote 39 accept two narrowly defined endings after checking the whole overlap. A final adjacent duplicate pair requires three distinct preceding anchors. An ending that repeats the numbered opening needs two distinct repeats and two globally unique rows including the last one. Remote hides uncertain images, including delayed replies. These checks cannot grant playback or send a new command to play a song.
+- **Two occurrences of a song.** Reusing an image for a specific occurrence requires the matching playlist and order. The return to the numbered opening must independently verify joins, neighboring songs and image identities. Conflicts and unverified overlaps leave the position blank. A track with no usable image data can still be missing. A first scroll can still show fewer covers than the return.
+- **Retry a playlist once, local build 40.** Each full Sync, Resume or Start over confirmation begins with this switch off. When enabled, a fresh reply for the expected Apple Music playlist can qualify if the final page or a return overlap fails verification. Remote discards the rejected view, reads the complete playlist order again and reopens the same playlist with fresh controls. On a second eligible failure in that run, it checks the order again, records the one-based playlist number and moves on. It removes provisional rows from the count and keeps existing pictures. A successful retry contributes one completed list.
+- **When to pause.** Stop, loss of foreground, changed player or order, lost permission, timeouts, disconnects and untrusted or reused controls still interrupt the scan. A single-playlist check and a manual Skip do not grant future retries. A later scan always needs its own confirmation.
+- **Deferred playlists.** The paused or completed report shows which playlists failed twice in that scan's order. The overall skipped count may also include unavailable or manually skipped lists. The detail view has no song names, player controls or automatic browse. A saved final report with deferrals opens offline after restart and is separate from resumable progress. A failed save is flagged. Existing bookmarks remain readable. The extra field stores at most 10,000 numbers as a bit set, within a 20 KiB bookmark file shared by at most eight player scopes. Completion counts are exposed to screen readers.
+
+## Local checks, separate from hardware
+
+**Verified locally.** Windows with Flutter 3.41.4. The isolated Android snapshot had 249 recorded inputs. The local release `artifacts/dec30-fresh/Remote-40-artwork.apk` is Remote 0.2.0 (40), SHA-256 `814509a3712a39003e84f73667245effc4b0e841412fa7278828e9dd742aa1e2`. It is an artwork test build. Parallel Android approval work continued after this snapshot, including native code and phone UI. Check the current tree and rebuild before considering any later installation. This APK was not installed, published or uploaded.
+
+| Check | Result |
+| --- | --- |
+| `flutter pub get --offline --enforce-lockfile` and `flutter analyze --no-pub` | Passed. No analyzer issues. |
+| `flutter test --no-pub --reporter expanded --concurrency=5 --timeout=5m` | 2,865 passed, including 53 additional retry and report cases since the 2,812-test run. |
+| Focused artwork tests during parallel approval edits | 504 passed across artwork sync, library artwork, playback artwork and artwork view. These are a subset of the suite. |
+| Android and iPhone widget coverage | Includes a 320-pixel logical width, large text, confirmation and cancellation, report accessibility and offline reopening without a browse request. |
+| Isolated `flutter build apk --no-pub --release` | Built successfully. Verified signature, app ID, version, launch activity, SDK and feature declarations, permissions against 38 and 39, and the phone release manifest using the project Android privacy check. |
+| Android release lint | First run failed on two unescaped Windows drive letters in generated `local.properties`. Escaped the paths in the isolated build and reran release lint analysis and report tasks. Passed with zero errors and five warnings, two ObsoleteSdkInt and one each of UnusedResources, MonochromeLauncherIcon and UseKtx. |
+| iPhone project and transfer tools | Runner uses the Flutter build number. LyricsLive matched 40 at the snapshot. The working tree advanced to 41 during parallel work. All three LyricsLive configurations were aligned to 41 and rechecked. The 25 Python tests in `scripts.test_mac_iphone_tests`, `scripts.test_mac_iphone_versions` and `scripts.test_iphone_transfer` passed on Windows. No Xcode or physical Apple result. |
+
+During testing the first retry could fail when artwork reads had retired the initial collection control. Remote now keeps the opening identifier only for comparison within this attempt. A Cupertino test also exposed a missing Material ancestor. The confirmation uses the native Flutter switch for each platform. Regression checks include changed order, stale identifiers, loss of focus, interrupted checks, multiple deferrals and successful retry.
+
+**Simulation only.** Twenty local replays used anonymized layouts, generated JPEGs, cold cache reads and supplied, clipped, unchanged, reordered and stopped cases. In the supplied-image cases, correct newly pictured targets were 11/11 for playlist 5, 23/26 for 31, 249/265 for 2 and 0/3 for 3. The replay explicitly checked the pictures for 31 positions 19 and 58. Its remaining three gaps were at 82–84. No wrong or unsupported picture was observed in the cold comparisons. The simulated gaps differ from the real phone, including two other blanks in the model for 5. These replays cannot establish what the DX340 will supply.
+
+Local records under `artifacts/dec30-fresh/` include `shared40-inputs.json`, `shared40-compare.json`, the `shared40-*.log` files and the earlier Pixel scan evidence. Private artifacts stay out of source control.
+
+## Next physical checks
+
+1. Preserve the recorded 5,366 previews, approvals and pairings. With a separately authorized, signer-verified update, check the same playlist order after an offline restart. Count first scroll and return separately for 5 and 31, including positions 19 and 58.
+2. In an owner-confirmed full scan with retries enabled, inspect 33 for an adjacent pair, 76 and 77 for repeats from the opening and 57 for early rows on return. Account for all 14 earlier deferrals individually. Check the paused and final reports after restart. A new scan can wake and scroll the player.
+3. Compare album and artist rows separately. Their missing images remain unresolved. The phone cannot generate missing source artwork by retrying a playlist.
+4. Repeat on a personally signed iPhone build on a Mac with the same ordered lists. No CI, new device install, source playback, volume adjustment, lyric lookup, sleep check, Watch result or store upload is claimed for this change.

@@ -30,6 +30,188 @@ Json setupSnapshot(String phase) => snapshot(authorized: phase == 'connected')
   };
 
 void main() {
+  testWidgets(
+    'Android rehearsal is opt-in, clears its code on reconnect and never disconnects the saved phone',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(360, 680);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final bridge = ConnectionBridge();
+      final remote = Remote(bridge);
+      await tester.pumpWidget(DX340App(remote: remote));
+      await tester.pumpAndSettle();
+      Json state({
+        String? step,
+        bool eligible = true,
+        String phase = 'connected',
+        String code = '00112233',
+      }) => setupSnapshot(phase)
+        ..['connectionSetup']['canCheckDirect'] = true
+        ..['connectionSetup']['canTestApproval'] = eligible
+        ..['connectionSetup']['securityBusy'] = step != null
+        ..['connectionSetup']['testStep'] = step ?? ''
+        ..['connectionSetup']['testCode'] = code;
+      remote.accept(state(eligible: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Setup').last);
+      await tester.pumpAndSettle();
+      Future<void> press(String label) async {
+        final control = find.text(label);
+        if (control.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(control, 100, maxScrolls: 20);
+        }
+        await tester.ensureVisible(control);
+        await tester.pumpAndSettle();
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+      }
+
+      await press('Privacy');
+      expect(find.text('Test phone approval'), findsNothing);
+      remote.accept(state());
+      await tester.pumpAndSettle();
+      expect(find.text('0011 2233'), findsNothing);
+      bridge.calls.clear();
+      await press('Test phone approval');
+      expect(bridge.calls, ['startApprovalTest']);
+      remote.accept(state(step: 'checking'));
+      await tester.pumpAndSettle();
+      expect(find.text('0011 2233'), findsNothing);
+      for (final invalid in ['0011223', '001122334', '0011223a']) {
+        remote.accept(state(step: 'code', code: invalid));
+        await tester.pump();
+        expect(find.textContaining('0011'), findsNothing);
+      }
+      remote.accept(state(step: 'code'));
+      await tester.pumpAndSettle();
+      expect(find.text('0011 2233'), findsOneWidget);
+      expect(find.text('Disconnect'), findsNothing);
+      remote.accept(
+        state(step: 'reconnecting', phase: 'connecting', eligible: false),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0011 2233'), findsNothing);
+      expect(find.textContaining('Reconnecting to verify'), findsOneWidget);
+      remote.accept(
+        state()..['connectionSetup']['testFeedback'] = 'Test passed.',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Test passed.'), findsOneWidget);
+      expect(find.text('0011 2233'), findsNothing);
+      remote.accept(state(step: 'code'));
+      await tester.pumpAndSettle();
+      await press('Cancel approval test');
+      expect(bridge.calls, ['startApprovalTest', 'cancelApprovalTest']);
+      remote.accept(state(step: 'code', phase: 'idle'));
+      await tester.pumpAndSettle();
+      expect(find.text('0011 2233'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  testWidgets(
+    'direct setup keeps the code hidden until Android verification succeeds',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final bridge = ConnectionBridge();
+      final remote = Remote(bridge);
+      await tester.pumpWidget(DX340App(remote: remote));
+      await tester.pumpAndSettle();
+      bridge.calls.clear();
+      Json direct(String stage) => setupSnapshot('approval')
+        ..['connectionSetup']['verificationCode'] = '00234567'
+        ..['connectionSetup']['directStep'] = stage;
+      remote.accept(direct('confirm'));
+      await tester.pumpAndSettle();
+      expect(find.text('Verify this app offline'), findsOneWidget);
+      expect(find.text('0023 4567'), findsNothing);
+      expect(bridge.calls, isEmpty);
+      await tester.tap(find.text('Verify this app'));
+      await tester.pump();
+      expect(bridge.calls, ['verifyDirect']);
+      for (final stage in ['checking', 'unknown']) {
+        remote.accept(direct(stage));
+        await tester.pump();
+        expect(find.text('0023 4567'), findsNothing);
+        expect(find.text('Verify this app'), findsNothing);
+        expect(find.text('Checking this phone…'), findsOneWidget);
+      }
+      remote.accept(direct(''));
+      await tester.pump();
+      expect(find.text('0023 4567'), findsOneWidget);
+      remote.accept(setupSnapshot('failed'));
+      await tester.pumpAndSettle();
+      expect(find.text('0023 4567'), findsNothing);
+      expect(find.text('Allow PIN setup'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  testWidgets(
+    'only a live certified Android session may confirm first PIN setup',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final bridge = ConnectionBridge();
+      final remote = Remote(bridge);
+      await tester.pumpWidget(DX340App(remote: remote));
+      await tester.pumpAndSettle();
+      Json connected({bool certified = true}) => setupSnapshot('connected')
+        ..['connectionSetup']['canCheckDirect'] = true
+        ..['connectionSetup']['canConfirmOwner'] = certified;
+      remote.accept(connected(certified: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Setup').last);
+      await tester.pumpAndSettle();
+      Future<void> press(String label) async {
+        if (find.text(label).evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            find.text(label),
+            100,
+            maxScrolls: 12,
+          );
+        }
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await press('Privacy');
+      expect(find.text('Allow PIN setup'), findsNothing);
+      bridge.calls.clear();
+      await press('Check this phone');
+      expect(bridge.calls, ['checkDirect']);
+      remote.accept(connected());
+      await tester.pumpAndSettle();
+      await press('Allow PIN setup');
+      expect(find.text('Allow PIN setup?'), findsOneWidget);
+      await press('Cancel');
+      expect(bridge.calls, ['checkDirect']);
+      await press('Allow PIN setup');
+      await press('Allow on this player');
+      expect(bridge.calls, ['checkDirect', 'confirmOwner']);
+      await press('Allow PIN setup');
+      remote.accept(setupSnapshot('idle'));
+      remote.accept(connected());
+      await tester.pumpAndSettle();
+      await press('Allow on this player');
+      expect(bridge.calls.where((call) => call == 'confirmOwner').length, 1);
+      await tester.pumpWidget(const SizedBox());
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
   for (final brightness in Brightness.values) {
     for (final highContrast in [false, true]) {
       testWidgets(
@@ -185,6 +367,158 @@ void main() {
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('$platform installation ID fits narrow screens at large text', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(320, 650);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final bridge = ConnectionBridge();
+      final remote = Remote(bridge);
+      await tester.pumpWidget(DX340App(remote: remote));
+      await tester.pumpAndSettle();
+      bridge.calls.clear();
+      remote.accept(
+        setupSnapshot('certificate')
+          ..['connectionSetup']['installationID'] =
+              '0123456789ABCDEF0000FFFFAAAABBBB',
+      );
+      await tester.pumpAndSettle();
+      for (final value in [
+        '0123 4567 89AB CDEF',
+        '0000 FFFF AAAA BBBB',
+        'Reconnect for approval',
+      ]) {
+        await tester.scrollUntilVisible(
+          find.text(value),
+          140,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(value), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.ensureVisible(find.text('Reconnect for approval'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reconnect for approval'));
+      await tester.pumpAndSettle();
+      expect(bridge.calls, contains('connectPlayer'));
+      expect(bridge.calls, isNot(contains('send')));
+      await tester.pumpWidget(const SizedBox());
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('$platform certificate and approval are separate steps', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final bridge = ConnectionBridge();
+      final remote = Remote(bridge);
+      await tester.pumpWidget(DX340App(remote: remote));
+      await tester.pumpAndSettle();
+      bridge.calls.clear();
+      const id = '0123456789ABCDEF0000FFFFAAAABBBB';
+      for (final invalid in ['invalid', id.toLowerCase(), '${id}0', 12345678]) {
+        remote.accept(
+          setupSnapshot('certificate')
+            ..['connectionSetup']['installationID'] = invalid,
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('full installation ID'), findsOneWidget);
+        expect(find.text('Installation ID'), findsNothing);
+      }
+      remote.accept(
+        setupSnapshot('certificate')
+          ..['connectionSetup']['installationID'] = id
+          ..['connectionSetup']['verificationCode'] = '01234567',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0123 4567 89AB CDEF'), findsOneWidget);
+      expect(find.text('0000 FFFF AAAA BBBB'), findsOneWidget);
+      expect(find.text('0123 4567'), findsNothing);
+      expect(find.text('Connect to DX340'), findsNothing);
+      expect(find.text('Reconnect for approval'), findsOneWidget);
+      expect(find.text('Cancel connection'), findsOneWidget);
+      expect(bridge.calls, isEmpty);
+      await tester.tap(find.text('Setup').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Installation ID'), findsOneWidget);
+      remote.accept(
+        setupSnapshot('approval')
+          ..['connectionSetup']['installationID'] = id
+          ..['connectionSetup']['verificationCode'] = '01234567',
+      );
+      await tester.pump();
+      expect(find.text('0123 4567 89AB CDEF'), findsNothing);
+      expect(find.text('0123 4567'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('$platform upgrade guidance and code apply to one live setup', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final bridge = ConnectionBridge();
+      final remote = Remote(bridge);
+      await tester.pumpWidget(DX340App(remote: remote));
+      await tester.pumpAndSettle();
+      bridge.calls.clear();
+      remote.accept(
+        setupSnapshot('idle')..['connectionSetup']['needsAppSetup'] = true,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Ready to reconnect'), findsNothing);
+      expect(find.text('Verify Remote once'), findsOneWidget);
+      expect(
+        find.textContaining('Open phone setup in Companion'),
+        findsOneWidget,
+      );
+      expect(find.text('Connect to DX340'), findsOneWidget);
+      expect(bridge.calls, isEmpty);
+      await tester.tap(find.text('Setup').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Open phone setup in Companion'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Verify Remote once'), findsOneWidget);
+      for (final invalid in ['1234567', '0012345x', '001234567', 12345678]) {
+        remote.accept(
+          setupSnapshot('approval')
+            ..['connectionSetup']['verificationCode'] = invalid,
+        );
+        await tester.pump();
+        expect(
+          find.textContaining('Waiting for a verification'),
+          findsOneWidget,
+        );
+      }
+      remote.accept(
+        setupSnapshot('approval')
+          ..['connectionSetup']['verificationCode'] = '00123456',
+      );
+      await tester.pump();
+      expect(find.text('0012 3456'), findsOneWidget);
+      expect(find.textContaining('Verify Remote once'), findsNothing);
+      remote.accept(
+        setupSnapshot('failed')
+          ..['connectionSetup']['verificationCode'] = '00123456',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0012 3456'), findsNothing);
+      expect(bridge.calls, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      debugDefaultTargetPlatformOverride = null;
+    });
+
     testWidgets(
       '$platform first connection can finish on Player with no extra setup tap',
       (tester) async {
@@ -232,16 +566,21 @@ void main() {
         expect(find.textContaining('only matching codes'), findsOneWidget);
         remote.accept(
           snapshot(authorized: false)
-            ..['connectionSetup'] = {'phase': 'approval'},
+            ..['connectionSetup'] = {
+              'phase': 'approval',
+              'verificationCode': '00234567',
+            },
         );
         await tester.pump();
         expect(find.text('Approve this phone on your player'), findsOneWidget);
+        expect(find.text('0023 4567'), findsOneWidget);
         expect(find.text('Cancel connection'), findsOneWidget);
         remote.accept(
           setupSnapshot('connected')..['state']['title'] = 'First album track',
         );
         await tester.pumpAndSettle();
         expect(find.text('First album track'), findsOneWidget);
+        expect(find.text('0023 4567'), findsNothing);
         expect(find.text('Open Player'), findsNothing);
         expect(bridge.calls, ['permissions', 'connectPlayer', 'connect']);
         await tester.pumpWidget(const SizedBox());

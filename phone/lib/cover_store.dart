@@ -224,6 +224,23 @@ class CoverStore {
     return rows == null ? null : _items[rows.first]!.bytes;
   }
 
+  // A clipped Apple Music row can omit the picture on a later pass.
+  // Only return the original provider key for this player's exact numbered
+  // Songs row. Personal art, header images and page hints are not candidates.
+  String? songPreviewKey(String scope, Map<String, dynamic> row) {
+    if (!_scope.hasMatch(scope) ||
+        row.containsKey('thumbKey') ||
+        row.containsKey('thumb') ||
+        row['playable'] != true ||
+        row['browsable'] != false) {
+      return null;
+    }
+    final id = slot('Songs', row);
+    if (id.isEmpty) return null;
+    final key = _slotHash(scope, id);
+    return key != null && lookup(scope, key) != null ? key : null;
+  }
+
   String? _slotHash(String scope, String slot) =>
       _links.lookup(scope, slot) ?? _items['$scope-$slot']?.hash;
 
@@ -1052,6 +1069,7 @@ class CoverStore {
           _viewFile(folder),
           _CoverLinks.file(folder),
           _ArtworkBookmarks.file(folder),
+          _ArtworkSongsFile.file(folder),
         ]) {
           await _deleteIfPresent(file);
           await _deleteIfPresent(File('${file.path}.tmp'));

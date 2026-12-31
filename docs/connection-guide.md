@@ -1,8 +1,12 @@
 # Connecting your phone to the player
 
+**Upgrading to app verification.** Update both apps. Existing certified phones keep working. Before disconnecting your certified Android phone, [set an owner PIN on the player](direct-approval.md#set-the-owner-pin-once) if you want to approve new Android phones without a PC. Keep the existing Bluetooth bond and saved music. Follow the first-connection steps once per new phone or Watch, with other remotes disconnected. An older address-only or key-only approval stays listed under **Show saved controllers** until verified or removed. It cannot grant access by itself. If you intentionally reinstalled Remote and see a key-change warning, revoke only that old entry on the player, then repeat setup. For an unexpected warning, stop and check which app and player you opened.
+
+The [privacy build](privacy-and-security.md) advertises the service without the player's Bluetooth name. A new result can appear as **Player** or use a name remembered by your phone. If unsure, cancel setup. Check matching Bluetooth codes during pairing before approving a device on the player.
+
 **Open Remote on an approved phone.** Leave Bluetooth on and phone control enabled on your player. Remote reconnects to the saved player on launch and when you return to it. Music stays in the existing player app. Everyday control uses Bluetooth with no Wi-Fi, hotspot or internet dependency.
 
-**Use more than one player.** In DAP Remote, open **Setup → Choose another player**. Leave Bluetooth on and run DAP Companion on the other player. Your current player stays connected while the phone searches. Select a result to move the controls, or tap **Stay with** to cancel. A new player still needs pairing and local approval. The phone remembers the last approved player for automatic reconnection. Switching controls does not move the music or stop playback on the first player.
+**Use more than one player.** In DAP Remote, open **Setup → Choose another player**. Leave Bluetooth on and run DAP Companion on the other player. Your current player stays connected while the phone searches. Select a result to move the controls, or tap **Stay with** to cancel. A new player still needs pairing, installation verification and local approval on that player. The phone remembers the last approved player for automatic reconnection. Switching controls does not move the music or stop playback on the first player.
 
 **If two players have the same name**, compare the short codes beside **Stay with** and **Switch to**. If two results also share an ending, the number distinguishes them for that search. **Used before** means the phone remembers a previous connection. The player still decides whether to grant access. If you are unsure which player to choose, cancel with **Stay with**.
 
@@ -28,13 +32,21 @@ None of these steps needs a new pairing window for an approved, bonded phone. Re
 
 ## First setup
 
+If the Android phone is already approved, you can [test approval with that phone](direct-approval.md#test-with-your-current-phone). Keep it connected and choose **Test phone approval** on the player. Use **Approve new phone** only when adding a different installation.
+
+**Direct Android option.** [Set the PIN once and add a phone on the DX340](direct-approval.md). With all remotes disconnected, tap **Approve new phone**, enter the owner PIN on the player, connect from Remote and tap **Verify this app**. Finish with the eight digits on the player. Use the certificate steps below if direct verification is unavailable.
+
+### Computer certificate setup
+
 For an Apple Watch, follow [the Watch steps](apple-watch.md). The Watch needs its own first approval even when the iPhone is already paired.
 
-1. Open Companion and enable Bluetooth. If needed, open **Manage permissions and startup** to grant playback access. Disconnect any current controller before adding a new phone.
-2. Choose **Set up first phone**. If a controller is already approved, choose **Enable phone control** if shown, then **Set up a new phone**.
+1. Open Companion and enable Bluetooth. Follow [the offline setup guide](offline-installation-certificates.md) to trust your signing computer. Keep its private key on the computer. If needed, open **Manage permissions and startup** to grant playback access. Disconnect any current controller before adding a new phone.
+2. If **Use computer certificate** is shown, choose it. Otherwise choose **Set up first phone** or **Set up a new phone**. Tap **Enable phone control** first if shown.
 3. On the phone, open Remote and tap **Connect** from Player or Setup. Allow Bluetooth or Nearby Devices access. Choose the intended player if a list appears.
 4. If you see **Connecting** but no Bluetooth prompt, swipe down on the player and on any Android phone. Open **Pairing request** in the notifications. On iPhone, check the system prompt. Confirm only matching codes. Contacts and call history are unnecessary.
-5. In Companion, find **Phone request**. Check the identity and tap **Approve** for that phone. Remote checks the approval automatically. Player opens the controls directly. If you started on Setup, choose **Open Player**.
+5. When Remote shows **Installation ID**, [save and sign the request on your computer](offline-installation-certificates.md#2-certify-one-phone-or-watch). Transfer the public files over USB. In Companion choose **Import installation certificate**. The first setup window has closed. Choose **Reopen phone setup** and **Reconnect for approval** in Remote.
+6. Read the eight digits in **Remote**. Under **Phone request** on the player, check the device, enter those digits including leading zeros, then tap **Approve**. These digits are separate from the system pairing prompt. Never enter a number from an unfamiliar app. Choose **Decline and close setup** for an unexpected request.
+7. Remote checks approval automatically. Player opens the controls directly. If you started on Setup, choose **Open Player**. After three wrong entries, expiry or a new connection, start setup again and use the new code. The accepted certificate is retained.
 
 If the window expires, reopen phone setup on the player and retry **Connect** if needed. A system bond and Companion approval are separate. For iPhone, see [personal installation without the App Store](iphone-without-app-store.md).
 
@@ -134,13 +146,29 @@ From build 32, Remote waits 20 seconds for a slow page during a confirmed sync. 
 
 **Checked** counts rows. The same recording in different lists can count more than once. **Missing** counts those rows still without a usable image when checked. The count can fall when Remote scrolls back past the mini-player or opens a playlist for its larger picture. A hidden, changed or ambiguous picture can remain missing. **Setup → Library covers** counts distinct saved images instead. Remote 33 can recover clipped images in longer playlists when the first page has row numbers and every later page overlaps unambiguously, up to 2,048 rows.
 
-On build 34 or later, start a full scan to reuse pictures from **Songs** inside playlists. Remote checks the title, artist and player’s full row identity. A matching title alone is insufficient. Different editions, duplicate credits and rows the player couldn’t identify may stay blank. A short last scroll can reveal pictures on rows Remote already counted. Remote saves those pictures without counting the rows again. The list of Songs matches stays in memory during that scan. A cold Resume keeps saved pictures but needs a new full pass to rebuild those matches.
+On build 34 or later, start a full scan to reuse pictures from **Songs** inside playlists. Remote checks the title, artist and player’s full row identity. A matching title alone is insufficient. Different editions, duplicate credits and rows the player couldn’t identify may stay blank. A short last scroll can reveal pictures on rows Remote already counted. Remote saves those pictures without counting the rows again. Builds 34 through 36 keep those matches in memory. After a restart, choose **Start over** to rebuild matches from those versions. Saved pictures stay on the phone.
+
+From build 37, a full **Songs** pass can also save verified matches for an interrupted playlist scan. After restarting Remote, confirm **Resume** on the same phone and player. Remote checks the playlist order, Apple Music session and the saved pictures again before using a match. If a check fails, a row can remain blank. A duplicate song needs distinct neighbours on a matching playlist page. The temporary list contains hashes and a layout flag. It has no titles or player controls and cannot start a scan. Each phone keeps at most one such list. **Clear covers** removes it along with saved pictures and progress.
+
+**A pictured playlist can still have blank songs.** When a song appears more than once, Remote may need to see the rest of the playlist to tell the recordings apart. After reaching the end, scroll back to the blank rows. A saved image may appear then. If **List changed** appears, Remote could not confirm the next rows. Reopen that playlist from **Playlists**. You can keep your saved pictures.
 
 **Gaps inside a playlist?** On build 35 or later, choose **Start over** for a full scan if your last one began partway through Playlists. Apple Music may label the same track differently in Songs and Playlists. Remote can reuse a picture if the title and artist match exactly once in each list and the player identifies both row layouts. A track without a usable picture can stay blank while later rows still save theirs. The playlist cover and the pictures for individual tracks are saved separately.
 
 Tap **Stop** to pause. A page already requested may finish. Leaving the app or switching tabs pauses the sync too. Return to **Library** and choose **Resume** to continue on the same player, or **Start over** to check a changed list. Both keep saved pictures. Remote may need to check an unfinished list again, especially after a restart. If you stop during a local song search, use **All songs** to clear the filter. Clearing saved covers also clears artwork progress.
 
 On build 34 or later, if the same playlist keeps blocking the scan, choose **Skip playlist** and check its number. Tap **Skip and continue** to leave that playlist unfinished. Remote keeps its saved pictures and checks the playlist order before moving on. The skipped list’s unfinished rows leave the totals. The skipped count stays visible. If the order changed, choose **Resume → Start over**. You can also use **Start over** later to revisit skipped playlists.
+
+**Retry a playlist once** is an optional switch in the full scan confirmation on builds with the [playlist retry update](test-results/2026-12-31-playlist-retry.md). Turn it on before **Sync**, **Resume** or **Start over** to keep a difficult playlist from blocking the others. If Remote cannot match a final page or the earlier rows on the way back, it checks the complete playlist order and tries that playlist from the beginning. If a second check also fails and the order still matches, it records the playlist number and continues. Partial rows leave the totals. Pictures already saved stay on the phone.
+
+Use **Deferred playlists** in the paused or finished report to review those numbers. They refer to playlist order at the time of the scan. Opening the report makes no request to the player. The report remains available after a restart if saved successfully, until a new full scan replaces it or you clear covers. Manually skipped and unavailable playlists count toward the overall skipped total separately. **Stop**, leaving Library, a timeout, a lost connection or a changed order still pauses the scan. Each confirmation starts with retries off.
+
+### Recheck one Apple Music playlist
+
+In Remote 38 or later, open **Library → Apple Music → Playlists** and choose a playlist. Tap **Sync playlist artwork → Sync playlist** below its play controls. This can wake the player and scroll Apple Music. Both devices can stay offline. Keep Remote open and the player nearby. The check reads that playlist’s song covers without playing music. **Stop** ends the check after the current request. A new visit requires confirmation.
+
+A paused **Sync all artwork** retains its place and previous counts. The single-playlist result reports that visit separately. Select **Resume** only to continue the full scan. The full scan rechecks its unfinished playlist and updates its own counts.
+
+If the button is missing, open the folder from the beginning of **Playlists**. Previews and player wake access must already be available, and the player must identify the folder. If its order or identity changes during a read, reopen the list. A blank may remain when the player supplies no usable picture or two versions cannot be told apart. Repeated adjacent songs can share a saved image only when the player shows the same image for both together. A verified picture does not grant playback or lyric access.
 
 ### Save or repair a smaller selection
 
@@ -316,7 +344,11 @@ If **SD Card** is unavailable, check the card on your player and browse again af
 | --- | --- |
 | Bluetooth is off | On Android, tap **Turn on Bluetooth** and allow the system prompt. On iPhone, turn on Bluetooth in Settings and return. If you disconnected intentionally, tap Connect. |
 | Allow Bluetooth access | Allow Nearby Devices/Bluetooth access. If Android no longer asks, use Open app settings → Permissions → Nearby devices → Allow, then return and Connect. |
-| Approve this phone on your player | Open Companion's new-phone setup and approve the identified requesting phone while the attempt is live. |
+| Set owner PIN | Connect one already certified Android phone. On the player start PIN setup, then allow it under Setup → Privacy on the phone. Set the PIN twice on the player. |
+| Verify this app | Confirm that you started direct approval on the player. If verification is unavailable, use computer certificate setup. |
+| Trust a computer | Import the public authority file on the player. Type the computer ID shown by [the offline signing tool](offline-installation-certificates.md). |
+| Certify this installation | Save the request from Companion, sign it with the ID shown by Remote and import the installation certificate. Choose **Reopen phone setup** on the player and **Reconnect for approval** on the phone. |
+| Approve this phone on your player | Enter the eight digits shown by Remote under **Phone request** in Companion, then tap **Approve** before setup closes. |
 | Another controller is connected | Older Companion builds require a handoff. Choose **Take control on this phone** on the current tab to switch. Your music stays on the player. Cancel leaves the other controller in charge. |
 | Switching control | Wait for the player to confirm. If control changed in the meantime, tap **Connect** to check again. Remote never repeats the switch automatically. |
 | The offer to switch ended | Tap **Connect** on the phone to check who has control. If needed, choose **Take control on this phone** again. |

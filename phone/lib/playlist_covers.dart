@@ -101,16 +101,16 @@ class _PreviewPages {
     // ordered prefix. Its identity must not change when positions disappear.
     final later = run.page > 0;
     final overlap = _end - run._start;
-    // The artwork-only final scroll may be a strict suffix already
-    // authenticated by _finalArtworkWindow. Keep its existing display
-    // slots so the confirmed reverse pass can still reach earlier gaps.
-    final finalSuffix =
+    // Only a window already verified by _finalArtworkWindow can
+    // cover the same rows. Keep their original display slots both
+    // when browsing and during a confirmed artwork scan.
+    final finalWindow =
         playlist != null &&
         !numbered &&
         overlap == rows.length &&
         !run.hasMore &&
         run.frame['atEnd'] != true &&
-        r._artworkSync?.checkingPlaylist(r, run) == true;
+        run.displayTail;
     final chained =
         later &&
         run.fromBeginning &&
@@ -120,7 +120,7 @@ class _PreviewPages {
         run.end == run.rows.length &&
         run.end <= prefixLimit &&
         overlap >= 1 &&
-        (overlap < rows.length || finalSuffix) &&
+        (overlap < rows.length || finalWindow) &&
         !slots.keys.skip(overlap).any(_seen.contains) &&
         !ids.any(_restored.containsKey) &&
         rows
@@ -249,6 +249,7 @@ class _PlaylistPreviews {
   final _entries = <String, ({String identity, String slot})>{};
   final _counts = <String, int>{};
   final _chain = <String>[];
+  late final pictures = _PlaylistOccurrences(parent);
   int _page = -1;
 
   String _next(String previous, String identity) => sha256
@@ -259,6 +260,16 @@ class _PlaylistPreviews {
     final live = run._live;
     final start = run._start;
     final prefix = _chain.length;
+    final keys = live.map(_SongCoverSearch._identity).toList();
+    // Keep the position of a disabled track in the digest so one unavailable
+    // item doesn't cut off unrelated previews. A playable song without a
+    // complete credit is still insufficient evidence for an occurrence.
+    for (final (i, row) in live.indexed) {
+      if (keys[i].isNotEmpty || row['playable'] != false) continue;
+      final marker = _ArtworkPlaylist._identity(row);
+      if (marker.isNotEmpty) keys[i] = 'context:$marker';
+    }
+    pictures.capture(run, keys);
     if (run.expired ||
         run.page != _page + 1 ||
         live.length < 2 ||
@@ -267,7 +278,6 @@ class _PlaylistPreviews {
         run.end <= prefix) {
       return;
     }
-    final keys = live.map(_SongCoverSearch._identity).toList();
     // A disabled row or missing credit still occupies space. Commit its
     // full, ordered signature to the prefix without making it a preview
     // target or an anchor for the next page.
@@ -327,6 +337,394 @@ class _PlaylistPreviews {
   }
 }
 
+// A repeated song can rule out the original single-row chain. Keep a
+// separate, display-only proof for that case. Nothing here is an action,
+// a search target or a substitute for a live row position.
+class _PlaylistOccurrences {
+  _PlaylistOccurrences(this.parent);
+
+  final String parent;
+  final _indices = Map<Json, int>.identity();
+  final _seen = <Object?>{};
+  final _labels = <String>[];
+  final _prefix = <String>[];
+  final _pairs = <(String, String), int>{};
+  final _neighbours = <(String, String, String), int>{};
+  final _incomplete = <String>{};
+  final _uncertain = <int>{};
+  // A single overlap repeated inside either viewport is provisional only.
+  // The return journey must independently span every such join and end
+  // on the original numbered opening before any associations are written.
+  final _joins = <({int first, int last})>{};
+  bool get needsReturn => _joins.isNotEmpty;
+  final _indicesByIdentity = <String, List<int>>{};
+  int _previousStart = 0;
+  int _page = -1;
+
+  bool _overlaps(List<String> keys, int start) {
+    final n = _labels.length - start;
+    if (start < 0 || n < 1 || n >= keys.length) return false;
+    for (var i = 0; i < n; ++i) {
+      if (_labels[start + i] != keys[i]) return false;
+    }
+    if (keys.first.startsWith('context:')) return false;
+    if (_indicesByIdentity[keys.first]?.length == 1 &&
+        keys.lastIndexOf(keys.first) == 0) {
+      return true;
+    }
+    if (n >= 2 &&
+        keys[0] != keys[1] &&
+        !keys[1].startsWith('context:') &&
+        _pairs[(keys[0], keys[1])] == 1) {
+      for (var j = 1; j + 1 < keys.length; j++) {
+        if (keys[j] == keys.first && keys[j + 1] == keys[1]) return false;
+      }
+      return true;
+    }
+    // A song from much earlier in a long playlist may appear at the
+    // seam. Never assign the shared row itself by this weaker proof.
+    // Keep independent later rows only if the common span is unique in
+    // each of the two actual windows, flanked by distinct neighbours.
+    if (n > 2 || start < _previousStart + 2 || keys.length < n + 2) {
+      return false;
+    }
+    final context = [
+      _labels[start - 2],
+      _labels[start - 1],
+      ...keys.take(n + 2),
+    ];
+    if (context.any((k) => k.startsWith('context:'))) return false;
+    final distinct = context.toSet().length;
+    // A-B-A-B across a one- or two-song overlap is ambiguous on its
+    // own. Only stage unrelated rows if a reverse window can later
+    // confirm the entire repeated pair and two neighbours on each side.
+    final last = start + n - 1;
+    if (distinct != context.length &&
+        last - _previousStart >= 5 &&
+        _labels[last] == _labels[last - 2] &&
+        _labels[last - 1] == _labels[last - 3] &&
+        _labels[last] != _labels[last - 1]) {
+      final left = _labels.sublist(_previousStart);
+      final pair = _labels.sublist(last - 1);
+      final neighbours = [
+        ..._labels.getRange(last - 5, last - 3),
+        ...keys.skip(n).take(2),
+      ];
+      if (neighbours.any((s) => s.startsWith('context:')) ||
+          {...pair, ...neighbours}.length != 6 ||
+          pair.any(
+            (k) =>
+                left.where((v) => v == k).length != 2 ||
+                keys.skip(n).contains(k),
+          ) ||
+          _indicesByIdentity.containsKey(keys[n]) ||
+          keys.lastIndexOf(keys[n]) != n) {
+        return false;
+      }
+      _joins.add((first: last - 5, last: last + 2));
+      for (var j = last - 3; j <= last; ++j) {
+        _uncertain.add(j);
+      }
+      return true;
+    }
+
+    if (distinct != context.length) {
+      // The outer song can repeat on the opposite side of a single
+      // overlap. Keep the walk provisional only if both adjacent pairs
+      // identify this join and the shared song is unique in each view.
+      // No picture for the shared row. Require a separate return view
+      // spanning both flanks and a return to the numbered opening.
+      if (n != 1 ||
+          distinct != 4 ||
+          (context[0] != context[3] && context[1] != context[4]) ||
+          _labels.indexOf(keys.first, _previousStart) != start ||
+          keys.lastIndexOf(keys.first) != 0 ||
+          _pairs[(context[1], context[2])] != 1 ||
+          _pairs.containsKey((context[2], context[3]))) {
+        return false;
+      }
+      _joins.add((first: start - 2, last: start + 2));
+      _uncertain.add(start);
+      return true;
+    }
+    if (n == 1) {
+      final left = _labels.indexOf(keys.first, _previousStart) != start;
+      final right = keys.lastIndexOf(keys.first) != 0;
+      if (left && right) return false;
+      if (left || right) {
+        _joins.add((first: start - 2, last: start + 2));
+        return true;
+      }
+    }
+    for (var j = 0; j < n; j++) {
+      final id = keys[j];
+      if (_labels.indexOf(id, _previousStart) != start + j ||
+          _labels.lastIndexOf(id) != start + j ||
+          keys.indexOf(id) != j ||
+          keys.lastIndexOf(id) != j) {
+        return false;
+      }
+    }
+    for (var j = start; j < _labels.length; j++) {
+      _uncertain.add(j);
+    }
+    return true;
+  }
+
+  void capture(_LibraryRun run, List<String> keys) {
+    final rows = run._live;
+    final start = run._start;
+    final prefix = _labels.length;
+    if (run.expired ||
+        !run.assisted ||
+        run.filtering ||
+        run.checkOnly ||
+        !run.fromBeginning ||
+        run.page != _page + 1 ||
+        run.end != run.rows.length ||
+        run.end <= prefix ||
+        run.end > _PreviewPages.prefixLimit ||
+        keys.length < 2 ||
+        keys.contains('') ||
+        run.frame['appleSongQuery'] != null ||
+        run.frame['scopeEpoch'] != run._first['scopeEpoch'] ||
+        !_LibraryRun._controlId(run.frame['backId']) ||
+        !_seen.add(run.frame['revision'])) {
+      return;
+    }
+    if (prefix == 0) {
+      final first = rows.first['position'];
+      if (start != 0 ||
+          first is! int ||
+          first < 0 ||
+          !_LibraryRun._controlId(run.parent) ||
+          !_seen.add(run.parent) ||
+          rows.indexed.any((e) => e.$2['position'] != first + e.$1)) {
+        return;
+      }
+    } else if (!run.canReturn ||
+        rows.any((row) => row['position'] != null) ||
+        !_overlaps(keys, start)) {
+      return;
+    }
+    for (final id in [
+      run.frame['backId'],
+      if (run.hasMore) run.frame['parent'],
+      if (run.canReturn) run.frame['previousId'],
+      for (final row in rows) row['id'],
+    ]) {
+      if (!_LibraryRun._controlId(id) || !_seen.add(id)) return;
+    }
+    _page = run.page;
+    _previousStart = start;
+    for (var i = prefix - start; i < rows.length; i++) {
+      final k = keys[i];
+      final n = start + i;
+      final previous = n == 0 ? parent : _prefix.last;
+      _prefix.add(
+        sha256
+            .convert(
+              utf8.encode(
+                'playlist-occurrence:1:$previous:${rows[i]['position']}:$k',
+              ),
+            )
+            .toString(),
+      );
+      _indices[run.rows[n]] = n;
+      (_indicesByIdentity[k] ??= []).add(n);
+      _labels.add(k);
+      if (n == 0) continue;
+      final pair = (_labels[n - 1], k);
+      _pairs[pair] = (_pairs[pair] ?? 0) + 1;
+      if (n == 1) continue;
+      final context = (_labels[n - 2], _labels[n - 1], k);
+      _neighbours[context] = (_neighbours[context] ?? 0) + 1;
+      if (context.$1 == context.$2 ||
+          context.$2 == k ||
+          context.$1 == k ||
+          _neighbours[context] != 1) {
+        _incomplete.add(context.$2);
+      }
+    }
+  }
+
+  // An unrelated run of repeats elsewhere does not disqualify every
+  // appearance. Require a unique ordered neighbourhood. If the three
+  // rows are themselves repeated, a five- or seven-row run can still
+  // disambiguate the centre. The return window must contain it in full.
+  int radius(int i) {
+    final key = _labels[i];
+    if (_uncertain.contains(i) ||
+        key == _labels.first ||
+        key == _labels.last ||
+        i == 0 ||
+        i + 1 >= _labels.length ||
+        key.startsWith('context:') ||
+        _labels[i - 1].startsWith('context:') ||
+        _labels[i + 1].startsWith('context:')) {
+      return 0;
+    }
+    if (!_incomplete.contains(key) &&
+        _neighbours[(_labels[i - 1], key, _labels[i + 1])] == 1) {
+      return 1;
+    }
+    final indices = _indicesByIdentity[key]!;
+    if (indices.length > 64) return 0;
+    for (final distance in const [2, 3]) {
+      if (i < distance || i + distance >= _labels.length) return 0;
+      final context = _labels.sublist(i - distance, i + distance + 1);
+      // A, B, A alone has no direction. One mirrored pair is safe only
+      // with distinct outer anchors and a single centre in that window.
+      final mirror = _labels[i - 1] == _labels[i + 1] && _labels[i - 1] != key;
+      if (context.any((k) => k.startsWith('context:')) ||
+          context.toSet().length != context.length - (mirror ? 1 : 0)) {
+        return 0;
+      }
+      if (!indices.any(
+        (at) =>
+            at != i &&
+            at >= distance &&
+            at + distance < _labels.length &&
+            context.indexed.every((e) => _labels[at - distance + e.$1] == e.$2),
+      )) {
+        return distance;
+      }
+    }
+    return 0;
+  }
+
+  // A copy of the first song or an uncertain one-row seam cannot be
+  // restored by a simple prefix. Accept a display slot only when a
+  // full return pass is already required and this five-track context
+  // singles out a non-adjacent second occurrence. The return must
+  // independently include both flanks before any JPEG can be linked.
+  bool _returnOnly(int i) {
+    if (!needsReturn || i < 2 || i + 2 >= _labels.length) return false;
+    final label = _labels[i];
+    final matches = _indicesByIdentity[label]!;
+    if (matches.length != 2 ||
+        matches.last != i ||
+        matches.first + 4 >= i ||
+        label == _labels.last ||
+        _uncertain.contains(i - 1) ||
+        _uncertain.contains(i + 1) ||
+        (label != _labels.first && !_uncertain.contains(i))) {
+      return false;
+    }
+    final window = _labels.sublist(i - 2, i + 3);
+    if (window.toSet().length != 5 ||
+        window.any((s) => s.startsWith('context:'))) {
+      return false;
+    }
+    final earlier = matches.first;
+    return (earlier == 0 || _labels[earlier - 1] != _labels[i - 1]) &&
+        _labels[earlier + 1] != _labels[i + 1];
+  }
+
+  // Two adjacent rows with identical credits might be different recordings.
+  // Their order cannot distinguish them, but a single fresh view may supply
+  // the *same* picture for both. Return the first index, never a control.
+  int? pairAt(int i) {
+    final key = _labels[i];
+    final indices = _indicesByIdentity[key]!;
+    if (indices.length != 2 ||
+        indices.last != indices.first + 1 ||
+        indices.first < 2 ||
+        indices.last + 2 >= _labels.length ||
+        indices.any(_uncertain.contains)) {
+      return null;
+    }
+    final start = indices.first;
+    final context = _labels.sublist(start - 2, start + 4);
+    if (context.any((k) => k.startsWith('context:')) ||
+        context.toSet().length != 5) {
+      return null;
+    }
+    return start;
+  }
+
+  String slot(
+    _LibraryRun run,
+    Json row, {
+    bool complete = false,
+    bool shared = false,
+  }) {
+    final i = _indices[row];
+    if (i == null ||
+        i >= run.rows.length ||
+        i == 0 ||
+        run.scope.isEmpty ||
+        run.frame['scopeEpoch'] != run._first['scopeEpoch'] ||
+        i >= _labels.length ||
+        row['position'] != null ||
+        run.expired ||
+        run.filtering ||
+        run.checkOnly ||
+        !identical(run.rows[i], row) ||
+        complete && (_prefix.length != run.rows.length || run.hasMore)) {
+      return '';
+    }
+    final key = _labels[i];
+    if (_SongCoverSearch._identity(row) != key) return '';
+    // Only a live photo on the actual final row can populate this slot.
+    // It has no following neighbour, so require the entire ordered list,
+    // a unique ending and two distinct preceding tracks. Never use it to
+    // match a returned image or a picture from a different list.
+    if (i == _labels.length - 1) {
+      if (complete ||
+          i < 2 ||
+          run.hasMore ||
+          run.end != run.rows.length ||
+          run.rows.length != _prefix.length ||
+          _uncertain.contains(i) ||
+          _indicesByIdentity[key]!.length != 1) {
+        return '';
+      }
+      final ending = _labels.sublist(i - 2);
+      if (ending.toSet().length != 3 ||
+          ending.any((k) => k.startsWith('context:'))) {
+        return '';
+      }
+      final proof = needsReturn ? 'double' : 'direct';
+      return sha256
+          .convert(utf8.encode('playlist-end:1:$proof:${_prefix.last}'))
+          .toString();
+    }
+    if (radius(i) == 0) {
+      if (!shared || run.hasMore || run.rows.length != _prefix.length) {
+        return '';
+      }
+      if (_returnOnly(i)) {
+        return sha256
+            .convert(utf8.encode('playlist-return:1:$i:${_prefix.last}'))
+            .toString();
+      }
+      final first = pairAt(i);
+      if (first == null) return '';
+      return sha256
+          .convert(utf8.encode('playlist-shared:1:$i:${_prefix.last}'))
+          .toString();
+    }
+    if (needsReturn) {
+      if (run.hasMore || run.rows.length != _prefix.length) return '';
+      // Distinct namespace from ordinary prefixes. A cold phone can only
+      // reuse this display proof after observing the same complete order.
+      return sha256
+          .convert(utf8.encode('playlist-double-pass:1:$i:${_prefix.last}'))
+          .toString();
+    }
+    // Bind the full prefix and up to three following neighbours. Use the
+    // shorter proof only at a confirmed end, never a partial viewport.
+    final through = min(i + 3, _prefix.length - 1);
+    if (through < i + 3 && (run.hasMore || run.rows.length != _prefix.length)) {
+      return '';
+    }
+    return sha256
+        .convert(utf8.encode('playlist-photo:1:$i:${_prefix[through]}'))
+        .toString();
+  }
+}
+
 typedef _CoverTarget = ({String title, String artist, String slot});
 
 // Snapshot only display proofs, never a collection ID or a playback target.
@@ -364,6 +762,9 @@ class _PlaylistCoverReturn {
 mixin _CoverReads {
   bool active(Remote r);
   int get pageLimit;
+  // One-playlist checks can return to their starting folder. Its old
+  // handle is never valid on a freshly requested Playlists page.
+  Set<String>? _playlistHandles;
   Completer<bool>? _pending;
   String _revision = '';
 
@@ -457,7 +858,11 @@ mixin _CoverReads {
     }
     if (item == null) return false;
     final id = textValue(item['id']);
-    if (!_LibraryRun._controlId(id) || !active(r)) return false;
+    if (!_LibraryRun._controlId(id) ||
+        !active(r) ||
+        _playlistHandles?.add(id) == false) {
+      return false;
+    }
     r._collectionCover = {
       'title': label,
       'artist': item['subtitle'],

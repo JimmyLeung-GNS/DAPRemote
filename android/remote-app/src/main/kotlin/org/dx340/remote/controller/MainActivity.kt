@@ -50,7 +50,16 @@ class MainActivity : Activity() {
         if (!::model.isInitialized) return
         val scope = model.state.optString("source") + ":" + model.state.optString("sourceEpoch") + ":" + model.state.optJSONObject("capabilities")?.optString("browseMode")
         if (scope != navigationScope) { parents.clear(); navigationScope = scope }
-        connection.text = model.status; body.removeAllViews()
+        val setup = model.connectionSetup
+        val code = setup.optString("verificationCode")
+        val installation = setup.optString("installationID")
+        connection.text = when {
+            installation.isNotEmpty() -> "${model.status}\n${installation.chunked(4).joinToString(" ")}\nAfter import, reopen setup on the player and connect again."
+            code.isNotEmpty() -> "${model.status}\n${code.chunked(4).joinToString(" ")}"
+            setup.optBoolean("needsAppSetup") -> "${model.status}\nOpen phone setup on the player to verify Remote once."
+            else -> model.status
+        }
+        body.removeAllViews()
         when (tab) {
             "Setup" -> {
                 label("Music plays on your player. Open pairing on the companion before connecting.")

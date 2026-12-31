@@ -15,33 +15,48 @@ import android.content.pm.PackageManager
 import android.os.*
 import org.dx340.remote.ble.BlePeripheral
 import org.dx340.remote.protocol.CommandLedger
+import org.dx340.remote.protocol.InstallationRequest
 import org.dx340.remote.protocol.PeerAdmission
 import org.dx340.remote.protocol.RequestSequence
 import org.dx340.remote.protocol.RoutingPolicy
-import org.dx340.remote.protocol.JsonEnvelopeGuard
 import org.dx340.remote.protocol.MutationGate
 import org.dx340.remote.protocol.MusicLyricCompression
 import org.dx340.remote.protocol.ReplyAccess
 import org.dx340.remote.protocol.ReplyBudget
 import org.dx340.remote.protocol.ReplyPriority
 import org.dx340.remote.protocol.AuthorizationSession
+import org.dx340.remote.protocol.ApprovalTestProtocol
 import org.dx340.remote.protocol.Wire
 import org.dx340.remote.sources.SourceRegistry
 import org.dx340.remote.sources.StateChanges
-import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
 
 @SuppressLint("MissingPermission")
 class HostService : Service() {
-    companion object { var instance: HostService? = null; private set }
+    companion object {
+        var instance: HostService? = null; private set
+
+        // Local management is available even when the BLE service is stopped.
+        internal fun removalSaved(context: Context, result: ControllerApprovalStore.Removal): Boolean {
+            if (result != ControllerApprovalStore.Removal.FAILED) return true
+            instance?.apply {
+                started = false
+                clearTransportAuthorization()
+                ble.stop()
+                stopSelf()
+            }
+            HostControlStore(context).setEnabled(false)
+            android.widget.Toast.makeText(context,
+                "Couldn’t save removal. Phone control stopped. Unpair the device before restarting.",
+                android.widget.Toast.LENGTH_LONG).show()
+            return false
+        }
+    }
     private val main = Handler(Looper.getMainLooper())
     val epoch = Wire.hostEpoch()
     lateinit var sources: SourceRegistry; private set
     private lateinit var ble: BlePeripheral
-    private val logs = ArrayDeque<String>()
+    private val report = CompanionReport()
     private val approved by lazy { ControllerApprovalStore(this) }
     private val phoneMusic by lazy {
         val preferences = getSharedPreferences("library-options", Context.MODE_PRIVATE)
@@ -51,13 +66,49 @@ class HostService : Service() {
             write = { preferences.edit().putString("phoneSource", it).apply() })
     }
     private val authorization = AuthorizationSession()
+    private val appLinks = mutableMapOf<String, AuthenticatedLink>()
     private val ledgers = mutableMapOf<String, CommandLedger>()
     private val controlGrants = mutableMapOf<String, MutableMap<String, AuthorizationSession.Lease>>()
     private val mutationGate = MutationGate()
     val activeControllers get() = authorization.snapshot()
     private val updates = mutableMapOf<AuthorizationSession.Lease, StateChanges>()
     private val clocks = mutableMapOf<AuthorizationSession.Lease, LyricClock>()
-    var pending: BluetoothDevice? = null; private set
+    private val pairing = PairingWindow<BluetoothDevice>(SystemClock::elapsedRealtime)
+    private val ownerConsent = OwnerSetupConsent<AuthorizationSession.Lease>(SystemClock::elapsedRealtime)
+    private var testPeer: AuthorizationSession.Lease? = null
+    internal val approvalTests = ApprovalTestManager(main, ::testController, { approved.trust(it) },
+        { args, binding, done -> verifyPhone(args, binding, testOnly = true, done = done) }) {
+        observer?.invoke()
+    }
+    internal fun testController(): AuthorizationSession.Lease? {
+        val lease = activeControllers.singleOrNull() ?: return null
+        if (lease !== testPeer || !started || instance !== this || pairing.remainingMs > 0L ||
+            approved.hasRequest || !radioOn()) return null
+        val peer = ble.controller(lease.controller) ?: return null
+        return lease.takeIf { authorized(peer, lease) }
+    }
+    private val attestations by lazy { AndroidAppAttestation.forPlayer(applicationContext) }
+    private val proofWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var checkingPhone: Any? = null
+    internal val directSetup get() = pairing.directTicket != null && pairing.remainingMs > 0L
+    internal fun ownerWitness(): AuthorizationSession.Lease? {
+        val lease = activeControllers.singleOrNull() ?: return null
+        val device = ble.controller(lease.controller) ?: return null
+        if (!started || instance !== this || !authorized(device, lease) || !approved.trust(lease.controller).computerApproved)
+            return null
+        return lease
+    }
+    internal fun beginOwnerSetup() = ownerWitness()?.let(ownerConsent::begin)
+    internal fun cancelOwnerSetup(ticket: OwnerSetupConsent.Ticket<AuthorizationSession.Lease>) = ownerConsent.cancel(ticket)
+    internal fun ownerSetupCurrent(ticket: OwnerSetupConsent.Ticket<AuthorizationSession.Lease>) =
+        ownerConsent.current(ticket, ownerWitness())
+    internal fun consumeOwnerSetup(ticket: OwnerSetupConsent.Ticket<AuthorizationSession.Lease>) =
+        ownerConsent.consume(ticket, ownerWitness())
+    internal val pending get() = pairing.pending
+    private val pairingExpiry = Runnable {
+        closePairing()
+        record("PAIRING_EXPIRED: start phone setup again to approve a new controller")
+    }
     var status = "Starting"; private set
     var observer: (() -> Unit)? = null
     private var started = false
@@ -124,6 +175,14 @@ class HostService : Service() {
             if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_SCREEN_OFF ||
                 intent.action == Intent.ACTION_USER_PRESENT) {
                 val visible = intent.action != Intent.ACTION_SCREEN_OFF
+                if (!visible) {
+                    ownerConsent.clear()
+                    approvalTests.clear()
+                    if (directSetup) closePairing()
+                }
+                // Handler deadlines pause during deep sleep. Check the elapsed
+                // deadline before showing a request again after wake.
+                if (visible && pairing.expired) pairingExpiry.run()
                 if (!visible) authorization.forEachCurrent { lease ->
                     ble.controller(lease.controller)?.let(ble::discardWaitingClocks)
                 }
@@ -131,10 +190,22 @@ class HostService : Service() {
                 if (intent.action != Intent.ACTION_SCREEN_ON) sources.externalStateChanged()
                 return
             }
-            if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED || intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1) != BluetoothDevice.BOND_NONE) return
+            if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
+            val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+            val previous = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
             val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
             if (device != null && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
-                revokeController(device.address, "OS bond removed; associated approval revoked")
+                val address = device.address
+                val saved = address in approved.identities() || address == approved.pending()?.address
+                val subscribed = address in appLinks || ble.setupLink(device) != null || ble.controller(address) != null
+                when (ControllerBondChange.resolve(previous, state, saved, subscribed)) {
+                    ControllerBondChange.REVOKE -> revokeController(address, if (state == BluetoothDevice.BOND_NONE)
+                        "OS bond removed; associated approval revoked" else "New OS pairing requires fresh approval")
+                    // The peripheral's disconnect callback discards the challenge,
+                    // pending code, lease, queued replies and partial requests.
+                    ControllerBondChange.DISCONNECT -> ble.disconnect(device)
+                    ControllerBondChange.NONE -> Unit
+                }
             }
         }
     }
@@ -143,6 +214,8 @@ class HostService : Service() {
     override fun onBind(intent: Intent?) = null
     override fun onCreate() {
         super.onCreate(); instance = this
+        if (!CompanionReport.removeLegacySnapshot(filesDir))
+            android.util.Log.w("DX340Remote", "Old private diagnostic could not be removed")
         sources = SourceRegistry(this, ComponentName(this, SessionListener::class.java),
             AppleUiAdapterProvider(this), MangoUiAdapterProvider(this), initialSource = phoneMusic.initial()) {
             onSourceChanged()
@@ -161,14 +234,20 @@ class HostService : Service() {
             if (generation == peripheralGeneration && instance === this) {
                 record(text)
             }
-        }, { approved.contains(it.address) }, { device ->
-            transportFaults.clear()
-            dropController(device.address)
-            if (pending == device) pending = null
-            requestWindows.remove(device.address)
-            refreshNotice()
-            observer?.invoke()
-        }, ::receive, transportFaults::ignoreCompletion, transportFaults::withholdWriteResponse,
+        }, { approved.pin(it.address) != null }, { pairing.remainingMs > 0 }, { device ->
+            if (generation == peripheralGeneration && instance === this) {
+                transportFaults.clear()
+                appLinks.remove(device.address)
+                dropController(device.address)
+                if (directSetup) main.removeCallbacks(pairingExpiry)
+                pairing.disconnected(device)
+                requestWindows.remove(device.address)
+                refreshNotice()
+                observer?.invoke()
+            }
+        }, { device, bytes ->
+            if (generation == peripheralGeneration && instance === this && started) receive(device, bytes)
+        }, transportFaults::ignoreCompletion, transportFaults::withholdWriteResponse,
             lyricProgress = { device ->
                 if (generation == peripheralGeneration && instance === this) {
                     authorization.current(device.address)?.let { lease ->
@@ -195,7 +274,7 @@ class HostService : Service() {
         val lease = activeControllers.singleOrNull() ?: return false
         val device = ble.controller(lease.controller) ?: return false
         if (instance !== this || !started || !HostControlStore(this).enabled || !radioOn() ||
-            authorization.current(device.address) == null || !approved.contains(device.address)) return false
+            authorization.current(device.address) == null || !verified(device)) return false
         val token = ble.idleControllerToken(device) ?: return false
         if (!arm(token)) return false
         record("$message on current idle controller; expires in 20 seconds")
@@ -243,6 +322,9 @@ class HostService : Service() {
 
     private fun dropController(address: String) {
         val lease = authorization.current(address) ?: return
+        if (testPeer === lease) testPeer = null
+        approvalTests.disconnected(lease)
+        ownerConsent.disconnected(lease)
         authorization.revoke(address)
         clocks.remove(lease)?.clear()
         mangoTimer.set(lease, false)
@@ -253,10 +335,15 @@ class HostService : Service() {
     }
 
     private fun clearTransportAuthorization() {
+        approvalTests.clear()
+        testPeer = null
+        ownerConsent.clear()
+        appLinks.clear()
         activeControllers.forEach { dropController(it.controller) }
         transportFaults.clear()
         authorization.clear()
-        pending = null
+        pairing.close()
+        main.removeCallbacks(pairingExpiry)
         requestWindows.clear(); main.removeCallbacks(pushState)
         // Preserve command ledgers and old control grants: an old mutation ID
         // must remain rejected after fresh authorization in this same host epoch.
@@ -279,7 +366,7 @@ class HostService : Service() {
         if (state == HostRadioRecovery.State.ON && recovering) return
         when (radio.update(state, started && HostControlStore(this).enabled)) {
             HostRadioRecovery.Action.STOP -> {
-                clearTransportAuthorization(); ble.pairingUntil = 0; ble.stop()
+                clearTransportAuthorization(); ble.stop()
                 record("BLUETOOTH_PAUSED: transport closed; turn Bluetooth on to restore saved phone control")
             }
             HostRadioRecovery.Action.START -> {
@@ -330,7 +417,7 @@ class HostService : Service() {
             val bonded = runCatching {
                 getSystemService(BluetoothManager::class.java).adapter?.takeIf { it.isEnabled }?.bondedDevices?.map { it.address }?.toSet()
             }.getOrNull()
-            approved.retainBonded(bonded)
+            if (!removalSaved(this, approved.retainBonded(bonded))) return START_NOT_STICKY
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel("ble", "Bluetooth remote", NotificationManager.IMPORTANCE_LOW))
             val message = if (radioOn()) HostNotice.STARTING else HostNotice.OFF
@@ -342,7 +429,7 @@ class HostService : Service() {
         updateRadio(getSystemService(BluetoothManager::class.java).adapter?.state ?: BluetoothAdapter.ERROR)
         when (start) {
             HostControlChoice.Start.PAIR -> openPairing()
-            HostControlChoice.Start.PROBE -> { sources.refresh(); sources.probeBrowsers(); export() }
+            HostControlChoice.Start.PROBE -> { sources.refresh(); sources.probeBrowsers() }
             else -> Unit
         }
         if (intent?.action == "RESTORE") record("PACKAGE_UPDATE_RECOVERED: saved phone control enabled; fresh authorization required")
@@ -354,47 +441,103 @@ class HostService : Service() {
         return START_STICKY
     }
     fun openPairing() {
-        if (!ble.isRunning || activeControllers.isNotEmpty() || (ble.hasPeers && pending == null)) {
+        if (directSetup || approvalTests.active != null) return
+        if (!approved.ready()) {
+            record("AUTHORITY_REQUIRED: choose the trusted computer in Companion first")
+            return
+        }
+        if (!ble.isRunning || activeControllers.isNotEmpty() || ble.hasPeers) {
             record("PAIRING_UNAVAILABLE: wait for the current connection to finish"); return
         }
         if (!HostControlStore.permissionsGranted(this) || getSystemService(BluetoothManager::class.java).adapter?.isEnabled != true) {
             record("BLUETOOTH_OFF: turn Bluetooth on before setting up a new phone"); return
         }
-        ble.pairingUntil = SystemClock.elapsedRealtime() + 60000; record("PAIRING_WINDOW:60 seconds; approve OS pairing and controller locally")
+        pairing.open()
+        main.removeCallbacks(pairingExpiry)
+        main.postDelayed(pairingExpiry, pairing.remainingMs)
+        record("PAIRING_WINDOW:60 seconds; approve OS pairing and controller locally")
     }
-    val pairingRemainingMs get() = (ble.pairingUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0)
-    fun approve(expectedAddress: String) {
-        val device = pending ?: return
-        if (device.address != expectedAddress) { record("APPROVAL_CHANGED: review the current pending controller"); return }
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED || pairingRemainingMs == 0L || device.bondState != BluetoothDevice.BOND_BONDED) { record("APPROVAL_DENIED: reopen pairing and establish authenticated OS bond"); return }
-        try { approved.approve(device.address) }
-        catch (e: IllegalStateException) { record(e.message ?: "CONTROLLER_LIMIT"); return }
-        pending = null; record("CONTROLLER_APPROVED: reconnect or retry authorization")
+    internal fun openDirect(permit: OwnerPin.Permit): Boolean {
+        if (approvalTests.active != null || instance !== this || !started || !radioOn() || !ble.isRunning ||
+            !HostControlStore(this).enabled || activeControllers.isNotEmpty() || ble.hasPeers ||
+            approved.hasRequest || pairingRemainingMs > 0L) return false
+        pairing.openDirect(permit)
+        main.removeCallbacks(pairingExpiry)
+        main.postDelayed(pairingExpiry, pairing.remainingMs)
+        record("PAIRING_WINDOW: direct Android verification available for one minute")
+        return true
+    }
+    val pairingRemainingMs get() = pairing.remainingMs
+    private fun closePairing() {
+        main.removeCallbacks(pairingExpiry)
+        pairing.close()
+        ble.disconnectUnapproved()
+    }
+    internal fun cancelPairing(expected: PairingWindow.Request<BluetoothDevice>?) {
+        if (expected !== pending || pairingRemainingMs == 0L) return
+        closePairing()
+        record("PAIRING_CANCELLED: setup closed, existing approvals unchanged")
+    }
+    internal fun approve(request: PairingWindow.Request<BluetoothDevice>, code: String): PairingWindow.Result {
+        val device = request.device
+        val trust = approved.trust(device.address)
+        val link = appLinks[device.address] ?: return PairingWindow.Result.DENIED
+        val direct = pairing.directTicket
+        if (direct == null && trust.certificate == null) return PairingWindow.Result.DENIED
+        val pin = if (direct != null) link.directPin(code, direct, trust) else link.approvalPin(code, trust)
+        val result = try {
+            pairing.approve(request, ble.setupLink(device), radioOn() && bonded(device),
+                started && instance === this && activeControllers.isEmpty() && HostControlStore(this).enabled,
+                codeMatches = pin != null) {
+                if (direct != null) {
+                    check(direct === pairing.directTicket)
+                    link.bindDirect(approved.approveDirect(it.address, checkNotNull(pin)))
+                } else approved.approve(it.address, checkNotNull(pin))
+            }
+        } catch (_: Exception) {
+            closePairing()
+            record("APPROVAL_DENIED: could not save this app approval")
+            return PairingWindow.Result.DENIED
+        }
+        when (result) {
+            PairingWindow.Result.APPROVED -> {
+                closePairing()
+                record("CONTROLLER_APPROVED: reconnect or retry authorization")
+            }
+            PairingWindow.Result.CLOSED -> {
+                closePairing()
+                record("APPROVAL_DENIED: setup closed after three incorrect codes")
+            }
+            else -> Unit
+        }
+        return result
     }
     fun revokeController(address: String, reason: String = "Controller approval revoked; OS bond retained") {
+        approvalTests.clear()
+        appLinks.remove(address)
         dropController(address)
-        if (pending?.address == address) pending = null
-        approved.revoke(address)
+        if (pending?.device?.address == address) closePairing()
+        if (!removalSaved(this, approved.revoke(address))) return
         // Keep the request ledger across reapproval so an old control ID cannot execute twice.
-        ble.disconnectController(address)
-        record(reason)
+        ble.revoke(address, epoch)
+        record("ACCESS_REVOKED: $reason")
     }
     fun revokeAll() {
         clearTransportAuthorization()
-        approved.revokeAll(); ble.pairingUntil = 0; ble.disconnectCurrent()
-        record("All controller approvals revoked; pairing closed; OS bonds retained")
+        if (!removalSaved(this, approved.revokeAll())) return
+        ble.revoke(null, epoch)
+        record("ACCESS_REVOKED: All controller approvals revoked; pairing closed; OS bonds retained")
     }
     private fun record(text: String) {
-        status = text; if (logs.size >= 200) logs.removeFirst()
-        logs.addLast("${System.currentTimeMillis()} $text"); android.util.Log.i("DX340Remote", text)
+        status = text
+        report.record(text)
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            android.util.Log.i("DX340Remote", text)
         refreshNotice()
-        export(); observer?.invoke()
+        observer?.invoke()
     }
-    private fun export() {
-        val report = sources.diagnostic().put("hostEpoch", epoch).put("bleStatus", status).put("controllerCount", activeControllers.size).put("events", JSONArray(logs.toList()))
-        File(filesDir, "diagnostic.json").writeText(report.toString(2))
-    }
-    fun diagnostic(): String { export(); return File(filesDir, "diagnostic.json").readText() }
+    fun diagnostic(): String = report.snapshot(Build.VERSION.SDK_INT, activeControllers.size,
+        sources::available) { sources.capabilities(it) }.toString(2)
     private fun encodeReply(request: JSONObject, type: String, data: JSONObject): String {
         val result = JSONObject().put("v", 1).put("id", request.optString("id")).put("hostEpoch", epoch).put("type", type).put("data", data).toString()
         return if (result.toByteArray(Charsets.UTF_8).size <= 65536) result else JSONObject().put("v", 1).put("id", request.optString("id")).put("hostEpoch", epoch).put("type", "ERROR").put("data", JSONObject().put("code", "RESPONSE_TOO_LARGE")).toString()
@@ -403,9 +546,11 @@ class HostService : Service() {
         checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
             runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
 
+    private fun verified(device: BluetoothDevice) = appLinks[device.address]?.trusted(approved.trust(device.address)) == true
+
     private fun authorized(device: BluetoothDevice, lease: AuthorizationSession.Lease?) =
         lease != null && lease.controller == device.address && authorization.isCurrent(lease) &&
-            ble.controller(device.address) == device && bonded(device) && approved.contains(device.address)
+            ble.controller(device.address) == device && bonded(device) && verified(device)
 
     private fun reply(device: BluetoothDevice, request: JSONObject, type: String, data: JSONObject = JSONObject(),
                       requiredLease: AuthorizationSession.Lease? = null, clockAt: Long? = null,
@@ -413,7 +558,7 @@ class HostService : Service() {
         val safeResult = encodeReply(request, type, data)
         val current = authorization.current(device.address)
         if ((requiredLease == null || requiredLease === current) && ReplyAccess.maySend(type, bonded(device),
-                approved.contains(device.address), current != null && ble.controller(device.address) == device)) {
+                verified(device), current != null && ble.controller(device.address) == device)) {
             val operation = request.optString("type")
             val localLyrics = operation == "GET_LYRICS" && type == "RESULT" &&
                 (data.opt("format") == "music-lrc" || data.opt("format") == MusicLyricCompression.FORMAT)
@@ -428,7 +573,7 @@ class HostService : Service() {
         if (!::sources.isInitialized) return
         clocks.values.toList().forEach { it.changed() }
         mangoTimer.changed()
-        export(); observer?.invoke()
+        observer?.invoke()
         if (activeControllers.isNotEmpty()) scheduleState()
     }
 
@@ -461,13 +606,22 @@ class HostService : Service() {
     }
 
     private fun joined(device: BluetoothDevice) {
-        ble.pairingUntil = 0
+        ownerConsent.clear()
+        if (activeControllers.size != 1) approvalTests.clear()
+        if (pairingRemainingMs > 0L || pending != null) closePairing()
         ble.setControlling(device, true)
         sources.controllerJoined()
         record("CONTROLLER_CONNECTED: approved controllers=${activeControllers.size}, playback unchanged")
     }
 
     private fun grantState(lease: AuthorizationSession.Lease, request: JSONObject): JSONObject {
+        val configured = runCatching { OwnerSecurity.pin(this).configured }.getOrNull()
+        val firstPinAvailable = approved.trust(lease.controller).computerApproved && configured == false
+        val supportsTest = request.optJSONObject("args")?.opt("approvalTest") == ApprovalTestProtocol.VERSION
+        if (supportsTest && configured == true && testPeer !== lease) {
+            testPeer = lease
+            observer?.invoke()
+        }
         val ordered = authorization.ordered(lease)
         val delivery = updates.getOrPut(lease) {
             val args = request.optJSONObject("args")
@@ -481,6 +635,8 @@ class HostService : Service() {
         val state = delivery.full(sources.observeState())
         requestPlaybackPicture(lease, delivery)
         return JSONObject().put("authorized", true).put("state", state)
+            .put("canConfirmOwner", firstPinAvailable)
+            .put("approvalTest", ApprovalTestProtocol.VERSION.takeIf { supportsTest && testPeer === lease })
             .put("requestSeries", ordered.series).put("requestCursor", ordered.cursor.toString())
             .apply {
                 if (timer != null) put("mangoTime", true)
@@ -507,30 +663,73 @@ class HostService : Service() {
         fun respond(type: String, data: JSONObject = JSONObject(), lyricRequestAt: Long? = null) =
             reply(device, request, type, data, requestLease, lyricRequestAt = lyricRequestAt)
         try {
-            val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-            JsonEnvelopeGuard.validate(text)
-            request = JSONObject(text)
-            require(request.getInt("v") == 1) { "INCOMPATIBLE_PROTOCOL" }
-            val id = request.getString("id"); require(id.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "MALFORMED_MESSAGE" }
-            val op = request.getString("type")
             val now = SystemClock.elapsedRealtime()
             val window = requestWindows.getOrPut(device.address) { RequestWindow(now) }
             if (now - window.start > 1000) { window.count = 0; window.start = now }
-            require(++window.count <= 20) { "RATE_LIMIT" }
-            require(device.bondState == BluetoothDevice.BOND_BONDED) { "AUTHORIZATION_DENIED" }
-            if (op == "HELLO") { respond("HELLO", JSONObject().put("maxMessage", 65536).put("pairingSecurity", "OS authenticated bond; physical verification pending")); return }
-            if (op == "AUTHORIZE") {
-                if (!approved.contains(device.address)) {
-                    if (now <= ble.pairingUntil) { pending = device; record("NEW_CONTROLLER: approve on the player") }
+            if (++window.count > 20 || !bonded(device)) { ble.disconnect(device); return }
+            val link = appLinks.getOrPut(device.address) {
+                if (ble.setupLink(device) == null) { ble.disconnect(device); return }
+                AuthenticatedLink()
+            }
+            val input = try {
+                link.read(bytes, epoch, approved.trust(device.address),
+                    pairingRemainingMs > 0 && activeControllers.isEmpty() && (directSetup || approved.ready()),
+                    pairing.directTicket)
+            } catch (_: SecurityException) {
+                ble.disconnect(device)
+                record("APP_PROOF_INVALID: connection closed")
+                return
+            }
+            request = input.request
+            val text = when (input) {
+                is AuthenticatedLink.Greeting -> { respond("HELLO", input.data); return }
+                is AuthenticatedLink.Refused -> error(input.reason)
+                is AuthenticatedLink.Attest -> {
+                    val subscription = checkNotNull(ble.setupLink(device)) { "APP_SETUP_REQUIRED" }
+                    check(directSetup && pairing.directTicket === input.ticket) { "APP_SETUP_REQUIRED" }
+                    val proof = input.request.optJSONObject("args") ?: error("DIRECT_UNAVAILABLE")
+                    verifyPhone(proof, input.binding) { valid ->
+                        if (appLinks[device.address] !== link || ble.setupLink(device) !== subscription ||
+                            pairing.directTicket !== input.ticket || !directSetup || !bonded(device) ||
+                            activeControllers.isNotEmpty() || !radioOn()) return@verifyPhone
+                        if (!valid || approved.hasRequest || !pairing.request(device, subscription)) {
+                            pairing.close()
+                            main.removeCallbacks(pairingExpiry)
+                            respond("ERROR", JSONObject().put("code", "DIRECT_UNAVAILABLE"))
+                            record("APPROVAL_DENIED: use certificate setup to verify this phone")
+                        } else {
+                            link.acceptAttestation(input, pairing.directTicket)
+                            record("NEW_CONTROLLER: Android app verified, check the eight digits")
+                            respond("ERROR", JSONObject().put("code", "LOCAL_APPROVAL_REQUIRED"))
+                        }
+                    }
+                    return
+                }
+                is AuthenticatedLink.Certification -> {
+                    check(ble.setupLink(device) != null && pairingRemainingMs > 0 && bonded(device)) { "APP_SETUP_REQUIRED" }
+                    approved.request(device.address, input.proof)
+                    // This transfer grants nothing. Leave the encrypted link alive
+                    // just long enough to tell Remote to show its local public ID.
+                    pairing.close()
+                    main.removeCallbacks(pairingExpiry)
+                    record("CERTIFICATE_REQUEST: waiting for trusted computer")
+                    respond("ERROR", JSONObject().put("code", "CERTIFICATE_REQUIRED"))
+                    return
+                }
+                is AuthenticatedLink.Enrollment -> {
+                    if (pairing.request(device, ble.setupLink(device))) record("NEW_CONTROLLER: verify the code from Remote")
                     error("LOCAL_APPROVAL_REQUIRED")
                 }
+                is AuthenticatedLink.Verified -> input.text
+            }
+            val id = request.getString("id")
+            val op = request.getString("type")
+            if (op == "AUTHORIZE") {
                 requestLease = authorization.authorize(device.address)
                 joined(device)
                 respond("RESULT", grantState(requestLease, request)); return
             }
             if (op == "REQUEST_CONTROL") {
-                require(approved.contains(device.address)) { "LOCAL_APPROVAL_REQUIRED" }
-                require(request.getString("hostEpoch") == epoch) { "STALE_HOST" }
                 ledger = legacyLedger(device.address)
                 ledger.begin(id, text)?.let { previous ->
                     val grant = controlGrants[device.address]?.get(id)
@@ -551,7 +750,6 @@ class HostService : Service() {
             }
             requestLease = authorization.current(device.address)
             require(requestLease != null && authorized(device, requestLease)) { "AUTHORIZATION_DENIED" }
-            require(request.getString("hostEpoch") == epoch) { "STALE_HOST" }
             val delivery = updates[requestLease] ?: error("AUTHORIZATION_DENIED")
             if (op == "WATCH_IDLE") {
                 // An ordered hint, not a command. The ATT write already has a
@@ -569,7 +767,10 @@ class HostService : Service() {
             }
             ledger = if (id.startsWith(RequestSequence.PREFIX)) authorization.ordered(requestLease)
                 else legacyLedger(device.address)
-            ledger.begin(id, text)?.let { previous ->
+            // Retain only a digest for duplicate checking of sensitive requests.
+            val fingerprint = if (op in setOf("CHECK_DIRECT_APPROVAL", "OWNER_CONFIRM", ApprovalTestProtocol.OPERATION))
+                InstallationRequest.fingerprint(text.toByteArray(Charsets.UTF_8)) else text
+            ledger.begin(id, fingerprint)?.let { previous ->
                 if (previous == "PENDING") respond("ACCEPTED", JSONObject().put("outcome", "pending")) else ble.send(device, previous.toByteArray(), ReplyPriority.forOperation(op))
                 return
             }
@@ -588,6 +789,33 @@ class HostService : Service() {
                 }
             }
             when (op) {
+                ApprovalTestProtocol.OPERATION -> {
+                    val current = requestLease
+                    approvalTests.receive(current, args) { data ->
+                        if (authorized(device, current) && appLinks[device.address] === link) result(data)
+                    }
+                }
+                "OWNER_CHALLENGE", "OWNER_CONFIRM" -> {
+                    val witness = ownerWitness()
+                    check(witness != null && witness === requestLease) { "OPEN_OWNER_SETUP" }
+                    if (op == "OWNER_CHALLENGE") {
+                        check(args.length() == 0) { "MALFORMED_MESSAGE" }
+                        result(JSONObject().put("ownerChallenge", ownerConsent.challenge(witness)))
+                    } else {
+                        check(args.length() == 1) { "MALFORMED_MESSAGE" }
+                        ownerConsent.confirm(witness, args.getString("ownerChallenge"))
+                        result(JSONObject().put("confirmed", true))
+                        observer?.invoke()
+                    }
+                }
+                "CHECK_DIRECT_APPROVAL" -> {
+                    check(args.length() == 2 && args.has("directChain") && args.has("directProof")) { "MALFORMED_MESSAGE" }
+                    val current = requestLease
+                    verifyPhone(args, link.checkBinding()) { valid ->
+                        if (authorized(device, current) && appLinks[device.address] === link)
+                            result(JSONObject().put("compatible", valid))
+                    }
+                }
                 "LIST_SOURCES", "GET_CAPABILITIES" -> {
                     val changed = sources.refreshApps()
                     result(JSONObject().put("sources", sources.sources()).apply {
@@ -825,7 +1053,27 @@ class HostService : Service() {
             record("REQUEST_ERROR:$code")
         }
     }
+    private fun verifyPhone(args: JSONObject, binding: ByteArray, testOnly: Boolean = false,
+                            done: (Boolean) -> Unit) {
+        check(checkingPhone == null) { "DIRECT_CHECK_BUSY" }
+        val ticket = Any()
+        checkingPhone = ticket
+        proofWorker.execute {
+            val valid = runCatching {
+                attestations.verify(args, binding, System.currentTimeMillis(), testOnly)
+            }.isSuccess
+            main.post {
+                if (checkingPhone === ticket) {
+                    checkingPhone = null
+                    if (started && instance === this) done(valid)
+                }
+            }
+        }
+    }
+
     override fun onDestroy() {
+        checkingPhone = null
+        proofWorker.shutdownNow()
         started = false
         foregroundMessage = null
         clearTransportAuthorization()

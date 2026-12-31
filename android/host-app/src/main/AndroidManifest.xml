@@ -36,6 +36,12 @@
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/mango_accessibility" />
         </service>
-        <service android:name=".SessionListener" android:exported="true" android:label="DAP playback session access" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
+        <service android:name=".SessionListener" android:exported="true" android:label="DAP playback session access" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+            <!-- MediaSessionManager needs listener access, but no notification content.
+                 Disable conversations, alerting, silent and ongoing notifications (API 31+). -->
+            <meta-data android:name="android.service.notification.default_filter_types" android:value="" />
+            <meta-data android:name="android.service.notification.disabled_filter_types" android:value="1,2,4,8" />
+        </service>
     </application>
 </manifest>

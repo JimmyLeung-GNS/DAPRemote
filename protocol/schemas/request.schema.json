@@ -1,26 +1,85 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DX340 request v1",
+  "title": "DX340 v1 request body with DAS1, DIC1 and optional direct approval (DPA1)",
+  "description": "HELLO is the only unsigned RX message. All other JSON request bodies require the current hostEpoch and a valid binary DAS1 envelope before parsing.",
   "type": "object",
   "required": ["v", "id", "type"],
   "properties": {
     "v": {"const": 1},
     "id": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$"},
-    "type": {"type": "string", "enum": ["HELLO", "AUTHORIZE", "REQUEST_CONTROL", "GET_CAPABILITIES", "GET_STATE", "WATCH_IDLE", "SUBSCRIBE_STATE", "LIST_SOURCES", "SELECT_SOURCE", "SET_PLAYING", "NEXT", "PREVIOUS", "PLAY_ADJACENT", "SEEK", "ADJUST_VOLUME", "SET_SHUFFLE", "SET_REPEAT", "BROWSE", "SEARCH", "PLAY_ITEM", "GET_QUEUE", "PLAY_QUEUE_ITEM", "GET_ARTWORK", "GET_LYRICS"]},
+    "type": {"type": "string", "enum": ["HELLO", "AUTHORIZE", "OWNER_CHALLENGE", "OWNER_CONFIRM", "CHECK_DIRECT_APPROVAL", "APPROVAL_TEST", "REQUEST_CONTROL", "GET_CAPABILITIES", "GET_STATE", "WATCH_IDLE", "SUBSCRIBE_STATE", "LIST_SOURCES", "SELECT_SOURCE", "SET_PLAYING", "NEXT", "PREVIOUS", "PLAY_ADJACENT", "SEEK", "ADJUST_VOLUME", "SET_SHUFFLE", "SET_REPEAT", "BROWSE", "SEARCH", "PLAY_ITEM", "GET_QUEUE", "PLAY_QUEUE_ITEM", "GET_ARTWORK", "GET_LYRICS"]},
     "hostEpoch": {"type": "string", "maxLength": 64},
     "source": {"type": "string", "maxLength": 256},
     "sourceEpoch": {"type": "string", "maxLength": 64},
     "args": {"type": "object"}
   },
+  "$defs": {
+    "androidProof": {
+      "properties": {
+        "directChain": {"type": "array", "minItems": 2, "maxItems": 8, "uniqueItems": true,
+          "items": {"type": "string", "minLength": 4, "maxLength": 16384, "pattern": "^[A-Za-z0-9+/]+={0,2}$"}},
+        "directProof": {"type": "string", "minLength": 12, "maxLength": 96, "pattern": "^[A-Za-z0-9+/]+={0,2}$"}
+      },
+      "dependentRequired": {"directProof": ["directChain"], "directChain": ["directProof"]},
+      "not": {"required": ["directChain", "certificateProof"]}
+    }
+  },
   "allOf": [
+    {"if": {"properties": {"type": {"const": "HELLO"}}}, "then": {
+      "required": ["args"],
+      "properties": {"args": {
+        "required": ["appAuth", "appKey", "appCert"],
+        "properties": {
+          "appAuth": {"const": "DAS1"},
+          "appCert": {"const": "DIC1"},
+          "directApproval": {"const": "DPA1"},
+          "appKey": {"type": "string", "pattern": "^MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE[A-Za-z0-9+/]{86}==$"}
+        }
+      }}
+    }, "else": {"required": ["hostEpoch"], "properties": {"hostEpoch": {"minLength": 1}}}},
     {"if": {"properties": {"type": {"const": "AUTHORIZE"}}}, "then": {
-      "properties": {"args": {"properties": {
+      "properties": {"args": {"$ref": "#/$defs/androidProof", "properties": {
+        "approvalTest": {"const": "DPT1"},
+        "certificateProof": {"type": "string", "minLength": 12, "maxLength": 96, "pattern": "^[A-Za-z0-9+/]+={0,2}$"},
         "watchUpdates": {"type": "boolean"},
         "watchLyrics": {"type": "boolean"},
         "watchArtwork": {"type": "boolean"},
         "musicLyricsZlib": {"type": "boolean"},
         "mangoTime": {"type": "boolean"}
       }}}
+    }},
+    {"if": {"properties": {"type": {"const": "OWNER_CHALLENGE"}}}, "then": {
+      "properties": {"args": {"maxProperties": 0}}
+    }},
+    {"if": {"properties": {"type": {"const": "OWNER_CONFIRM"}}}, "then": {
+      "required": ["args"],
+      "properties": {"args": {"required": ["ownerChallenge"], "additionalProperties": false, "properties": {
+        "ownerChallenge": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}
+      }}}
+    }},
+    {"if": {"properties": {"type": {"const": "CHECK_DIRECT_APPROVAL"}}}, "then": {
+      "required": ["args"],
+      "properties": {"args": {"$ref": "#/$defs/androidProof", "required": ["directProof", "directChain"], "maxProperties": 2}}
+    }},
+    {"if": {"properties": {"type": {"const": "APPROVAL_TEST"}}}, "then": {
+      "required": ["args"],
+      "properties": {"args": {
+        "required": ["approvalTest", "step"],
+        "additionalProperties": false,
+        "properties": {
+          "approvalTest": {"const": "DPT1"},
+          "step": {"enum": ["begin", "prove", "poll", "resume", "finish", "cancel"]},
+          "ticket": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+          "key": {"type": "string", "pattern": "^MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE[A-Za-z0-9+/]{86}==$"},
+          "packet": {"type": "string", "minLength": 2, "maxLength": 62667, "pattern": "^[A-Za-z0-9_-]+$"}
+        },
+        "oneOf": [
+          {"properties": {"step": {"const": "begin"}}, "required": ["key"], "maxProperties": 3},
+          {"properties": {"step": {"const": "resume"}}, "required": ["key", "ticket"], "maxProperties": 4},
+          {"properties": {"step": {"enum": ["prove", "poll", "finish"]}}, "required": ["packet", "ticket"], "maxProperties": 4},
+          {"properties": {"step": {"const": "cancel"}}, "required": ["ticket"], "maxProperties": 3}
+        ]
+      }}
     }},
     {"if": {"properties": {"type": {"const": "WATCH_IDLE"}}}, "then": {
       "properties": {
@@ -42,6 +101,7 @@
     {"if": {"properties": {"type": {"const": "REQUEST_CONTROL"}}}, "then": {
       "required": ["hostEpoch", "args"],
       "properties": {"args": {"required": ["ownershipRevision"], "properties": {
+        "approvalTest": {"const": "DPT1"},
         "watchUpdates": {"type": "boolean"},
         "watchLyrics": {"type": "boolean"},
         "watchArtwork": {"type": "boolean"},
@@ -50,7 +110,6 @@
         "ownershipRevision": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$"}
       }, "additionalProperties": false}}
     }},
-    {"if": {"properties": {"type": {"not": {"enum": ["HELLO", "AUTHORIZE"]}}}}, "then": {"required": ["hostEpoch"]}},
     {"if": {"properties": {"type": {"const": "GET_LYRICS"}}}, "then": {
       "required": ["source", "sourceEpoch", "args"],
       "properties": {

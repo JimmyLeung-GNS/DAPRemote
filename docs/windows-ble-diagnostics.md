@@ -1,5 +1,7 @@
 # Windows PC diagnostic central
 
+**Compatibility change, 30 December 2026.** The [app-authenticated build](../protocol/specification.md#mandatory-offline-app-authentication-das1) no longer authorizes the unsigned PC diagnostic central. The procedures below describe older builds. Use a verified Remote app for live control and metadata. Keep the current authentication policy enabled. Frame fixtures and offline report analysis remain useful independently.
+
 ## Saved controllers and handoff, 16 December 2026
 
 Keep the existing Windows, Pixel and other saved approvals. The owner subsequently chose to retain PC control. Older revoke and pairing notes below describe past runs. Check the current PC’s protection, identity and local approval independently before testing. The [December report](test-results/2026-12-16-connection-recovery.md) separates the PC and Android results from two-phone and iPhone acceptance.
@@ -31,7 +33,7 @@ Historical30 October, before owner restoration: the owner intentionally revoked 
 
 This development tool exercises the DX340 host over a real PC Bluetooth radio. It is not a product remote or a substitute for Android/iPhone acceptance. Tested PC/driver and precise verification scope: test-results/2026-10-29-windows-ble.md. The everyday control path remains native phone Bluetooth, with existing DX340 apps playing the audio.
 
-Resumed discovery update: the host now includes the existing Android Bluetooth name in a separate scan response when it fits. This DX340 is observed as **DX340**, not DX340 Remote. Name is for finding the device only; authenticated bond and identified local approval still decide access. The initial programmatic native request failed without a bond; a present operator is using normal Windows Bluetooth Settings. See test-results/2026-10-29-named-advertising.md for build/over-air/update evidence and remaining limits.
+The [privacy build](privacy-and-security.md) omits the adapter name from Companion's advertising and scan response. Scan for the service UUID. An OS or cached device name may still appear. Verify the system pairing prompt on both devices and approve the expected request locally. The [October named scan](test-results/2026-10-29-named-advertising.md) describes an older build. Recheck discovery and native Windows pairing on physical hardware.
 
 ## Bootstrap and unpaired checks
 

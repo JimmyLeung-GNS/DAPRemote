@@ -23,6 +23,25 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
     private var bound = false
     private var visible = false
     private var holdsArtworkScreen = false
+    private var testFlags = 0
+    private val releaseTestScreen = Runnable {
+        if (visible && model?.testingApproval != true && testFlags != 0) {
+            window.clearFlags(testFlags)
+            testFlags = 0
+        }
+    }
+    private fun protectTestScreen() {
+        window.decorView.removeCallbacks(releaseTestScreen)
+        if (visible && model?.testingApproval == true) {
+            val flags = android.view.WindowManager.LayoutParams.FLAG_SECURE or
+                android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            testFlags = testFlags or (flags and window.attributes.flags.inv())
+            window.addFlags(flags)
+        } else if (visible && testFlags != 0) {
+            // Allow Flutter to replace the code before releasing screenshot protection.
+            window.decorView.postDelayed(releaseTestScreen, 500)
+        }
+    }
     private fun artworkScreen(active: Boolean) {
         if (connectionService?.onRadioReady === resumeSaved) {
             model?.artworkScreen(active && visible)
@@ -87,6 +106,10 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
                     return@setMethodCallHandler
                 }
                 if (call.method == "snapshot") { result.success(snapshot()); return@setMethodCallHandler }
+                if (call.method == "privacyDirectory") {
+                    result.success(java.io.File(noBackupFilesDir, "DX340Privacy").absolutePath)
+                    return@setMethodCallHandler
+                }
                 if (call.method == "captureTab") { result.success(if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getStringExtra("captureTab") else null); return@setMethodCallHandler }
                 if (call.method == "coverCacheDirectory" || call.method == "previousCoverDirectory") {
                     val root = if (call.method == "previousCoverDirectory") cacheDir else noBackupFilesDir
@@ -187,6 +210,20 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
                     }
                     "disconnect" -> checkNotNull(connectionService) { "Connection service is not available." }.stopConnection()
                     "authorize" -> { requireBluetoothPermission(); remote.authorize() }
+                    "startApprovalTest" -> {
+                        requireBluetoothPermission()
+                        check(visible && hasWindowFocus() && !holdsArtworkScreen) {
+                            "Finish syncing artwork and keep Remote open to test approval."
+                        }
+                        remote.startApprovalTest()
+                    }
+                    "cancelApprovalTest" -> remote.cancelApprovalTest()
+                    "verifyDirect", "checkDirect", "confirmOwner" -> {
+                        requireBluetoothPermission()
+                        check(visible && hasWindowFocus()) { "Keep Remote open on this phone." }
+                        if (call.method == "confirmOwner") remote.confirmOwnerSetup()
+                        else remote.verifyAndroidApp(checkOnly = call.method == "checkDirect")
+                    }
                     "requestControl" -> { requireBluetoothPermission(); remote.requestControl() }
                     "lyrics" -> {
                         // onPause can cancel the native read before Flutter's
@@ -317,12 +354,13 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
             .put("queueLoading", remote?.queueLoading ?: false).put("devices", devices)
             .put("artworkBase64", remote?.artworkBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) } ?: JSONObject.NULL).toString()
     }
-    private fun emit() { sink?.success(snapshot()) }
+    private fun emit() { protectTestScreen(); sink?.success(snapshot()) }
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) { sink = events; emit() }
     override fun onCancel(arguments: Any?) { sink = null }
     override fun onResume() {
         super.onResume()
         visible = true
+        protectTestScreen()
         model?.remoteVisibilityChanged(true)
         resumeSaved()
     }
@@ -336,6 +374,7 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
         super.onPause()
     }
     override fun onDestroy() {
+        window.decorView.removeCallbacks(releaseTestScreen)
         artworkScreen(false)
         documentReply?.success(null); documentReply = null
         permissionReply?.error("ACTIVITY_CLOSED", "Permission request interrupted.", null); permissionReply = null

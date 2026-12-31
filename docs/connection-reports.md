@@ -1,5 +1,9 @@
 # Connection reports
 
+In Companion, `AUTHORITY_REQUIRED` means the player needs a valid trusted computer. `CERTIFICATE_REQUEST` means a request was saved. Remote displays the installation ID after receiving `CERTIFICATE_REQUIRED` and releasing the link. This is the expected point to transfer files. The next connection after import asks for eight digits. Keep the issuer directory, transfer files and screenshots of codes out of reports.
+
+The certificate build keeps the installation ID and verification code in the live setup screen. The connection journal records operation names and timings only for the handshake. Requests exported for the offline issuer are separate files. Certificates, installation IDs, signing keys, public-key fingerprints, challenges, signatures and verification digits are excluded. `AUTHORIZE` can appear multiple times while the owner enters the code. Each retry uses a fresh signature.
+
 The shared phone app has a deliberate troubleshooting action in **Setup → Connection help**: **Save connection report** on Android or **Share connection report** on iPhone. This does not connect, authorize, retry, change playback or adjust volume. The regular UI snapshot does not include the journal, so collecting it adds no library/queue rebuild notifications.
 
 History belongs to the current native model instance and is cleared by process restart. Each native model creates a random instance identifier, reused by its exports for safe correlation; it is not a device, Bluetooth or controller identity. The default limit is 256 requests and 256 connection transitions. Eviction counters expose missing earlier history.
@@ -31,7 +35,9 @@ Added1 November2026, `writeAcknowledgedAfterMs` ends at the successful native wr
 
 `ACCEPTED` means the host accepted the request. A terminal receipt can still be ignored by context/payload guards; `terminalApplied` becomes true only after the native client processes it. `hostOutcome=dispatched` is distinct from `observed`. Neither proves audible playback. Timeout, send failure, connection loss and session reset finalize unfinished entries without resending operations.
 
-Android creates a unique app-owned JSON file under `Download/DX340Remote` with MediaStore, publishing only after a successful bounded write. It requests no additional storage permission. This follows [Android shared-media guidance](https://developer.android.com/training/data-storage/shared/media). iPhone prepares at most three own temporary JSON files and opens the native [activity controller](https://developer.apple.com/documentation/uikit/uiactivityviewcontroller/), anchored for iPad. The notice says to choose a destination; presentation is not a claim that the owner saved or shared a file. No destination or recipient is chosen automatically.
+Android creates a unique app-owned JSON file under `Download/DX340Remote` with MediaStore, publishing only after a successful bounded write. It requests no additional storage permission. This follows [Android shared-media guidance](https://developer.android.com/training/data-storage/shared/media). The iPhone privacy build writes a temporary report with complete file protection, opens the native [activity controller](https://developer.apple.com/documentation/uikit/uiactivityviewcontroller/) and requests removal of the temporary file on completion or cancellation. After an interruption, the next export retains at most two older temporary reports before writing a new one. The share sheet lets you choose a destination. Opening it does not confirm delivery. Destination copies remain under your control.
+
+Companion has a separate report under **Advanced → Export diagnostics**. Its privacy build includes the Android API level, controller count, supported music apps, selected capability flags and up to 200 event categories. It omits the phone timing journal and all music content. See the [privacy guide](privacy-and-security.md).
 
 The report is at most 256 KiB. Native export is single-flight; a failure permits another deliberate attempt. The shared UI keeps report progress/errors separate from connection/source status.
 

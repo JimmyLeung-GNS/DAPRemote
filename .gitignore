@@ -23,6 +23,9 @@ DerivedData/
 *.p12
 *.mobileprovision
 *.pem
+*.cer
+*.dpapi
+dap-installation-request*.json
 *.ipa
 *.ipa.cms
 

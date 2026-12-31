@@ -1,7 +1,150 @@
 import XCTest
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 @testable import DXProtocol
 
 final class FramingTests: XCTestCase {
+    private func appFixture() throws -> [String: String] {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = root.appendingPathComponent("protocol/fixtures/app-authentication.json")
+        return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+    }
+
+    func testAppAuthenticationOfflineCertificateProofAndInstallationID() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = root.appendingPathComponent("protocol/fixtures/certificates/installation.json")
+        let fixture = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+        let key = try XCTUnwrap(Data(base64Encoded: fixture["appKey"]!))
+        let challenge = try XCTUnwrap(Data(base64Encoded: fixture["challenge"]!))
+        let signed = try XCTUnwrap(Data(base64Encoded: fixture["proof"]!))
+        var signer = try AppRequestSigner(publicKey: key)
+        XCTAssertEqual(signer.greeting["appCert"], "DIC1")
+        XCTAssertThrowsError(try signer.certificateProof { _ in signed })
+        XCTAssertEqual(signer.installationID { bytes in
+            XCTAssertEqual(bytes, key)
+            #if canImport(CryptoKit)
+            return Data(SHA256.hash(data: bytes))
+            #else
+            return Data(base64Encoded: fixture["keyDigest"]!)!
+            #endif
+        }, fixture["installationID"])
+        try signer.begin(version: "DAS1", challenge: fixture["challenge"]!) { _ in Data(repeating: 0, count: 32) }
+        XCTAssertThrowsError(try signer.certificateProof { _ in Data() })
+        XCTAssertThrowsError(try signer.certificateProof { _ in Data(repeating: 0, count: 73) })
+        let proof = try signer.certificateProof { transcript in
+            XCTAssertEqual(transcript, Data("DAP-REMOTE-CERT-1".utf8) + challenge + key)
+            #if canImport(CryptoKit)
+            let publicKey = try P256.Signing.PublicKey(derRepresentation: key)
+            let signature = try P256.Signing.ECDSASignature(derRepresentation: signed)
+            XCTAssertTrue(publicKey.isValidSignature(signature, for: transcript))
+            #endif
+            return signed
+        }
+        XCTAssertEqual(proof, fixture["proof"])
+    }
+
+    func testAppAuthenticationCertificateNegotiationRequiresExactVersionAndBoolean() throws {
+        for value in [true, false] {
+            let data: [String: Any] = ["appCert": "DIC1", "needsCertificate": value]
+            XCTAssertEqual(try AppRequestSigner.certificateRequired(data), value)
+        }
+        let invalid: [[String: Any]] = [
+            [:], ["appCert": "DIC1"], ["needsCertificate": false],
+            ["appCert": "DIC0", "needsCertificate": true],
+            ["appCert": "DIC1", "needsCertificate": "false"],
+            ["appCert": "DIC1", "needsCertificate": 0],
+        ]
+        for data in invalid {
+            XCTAssertThrowsError(try AppRequestSigner.certificateRequired(data))
+        }
+    }
+
+    func testAppAuthenticationMatchesPublicP256FixtureAndJavaVerifier() throws {
+        let fixture = try appFixture()
+        let key = try XCTUnwrap(Data(base64Encoded: fixture["appKey"]!))
+        let nonce = try XCTUnwrap(Data(base64Encoded: fixture["challenge"]!))
+        let body = Data(fixture["body"]!.utf8)
+        var signer = try AppRequestSigner(publicKey: key)
+        XCTAssertEqual(signer.greeting, ["appAuth": "DAS1", "appCert": "DIC1", "appKey": fixture["appKey"]!])
+        XCTAssertNil(signer.verificationCode)
+        try signer.begin(version: "DAS1", challenge: fixture["challenge"]!) { bytes in
+            XCTAssertEqual(bytes, Data("DAP-PAIR-1".utf8) + nonce + key)
+            #if canImport(CryptoKit)
+            return Data(SHA256.hash(data: bytes))
+            #else
+            return Data(base64Encoded: fixture["digest"]!)!
+            #endif
+        }
+        XCTAssertEqual(signer.verificationCode, fixture["verificationCode"])
+        let packet = try signer.packet(body) { transcript in
+            let sequence = Data([0, 0, 0, 0, 0, 0, 0, 1])
+            XCTAssertEqual(transcript, Data("DAS1".utf8) + nonce + key + sequence + body)
+            let signature = try XCTUnwrap(Data(base64Encoded: fixture["signature"]!))
+            #if canImport(CryptoKit)
+            let publicKey = try P256.Signing.PublicKey(derRepresentation: key)
+            let sig = try P256.Signing.ECDSASignature(derRepresentation: signature)
+            XCTAssertTrue(publicKey.isValidSignature(sig, for: transcript))
+            #endif
+            return signature
+        }
+        XCTAssertEqual(packet.base64EncodedString(), fixture["packet"])
+    }
+
+    func testAppAuthenticationRequiresFreshChallengeAndBoundedSignature() throws {
+        let fixture = try appFixture()
+        let key = Data(base64Encoded: fixture["appKey"]!)!
+        XCTAssertThrowsError(try AppRequestSigner(publicKey: key.dropLast()))
+        var signer = try AppRequestSigner(publicKey: key)
+        let nonce = fixture["challenge"]!
+        let body = Data("test".utf8)
+        let hash = { (_: Data) in Data(repeating: 0, count: 32) }
+        XCTAssertThrowsError(try signer.packet(body) { _ in Data(repeating: 0, count: 70) })
+        XCTAssertThrowsError(try signer.begin(version: "", challenge: nonce, sha256: hash))
+        XCTAssertThrowsError(try signer.begin(version: "DAS1", challenge: "", sha256: hash))
+        XCTAssertThrowsError(try signer.begin(version: "DAS1", challenge: nonce + " ", sha256: hash))
+        try signer.begin(version: "DAS1", challenge: nonce, sha256: hash)
+        XCTAssertEqual(signer.verificationCode, "00000000")
+        XCTAssertThrowsError(try signer.begin(version: "DAS1", challenge: nonce, sha256: hash))
+        XCTAssertThrowsError(try signer.packet(body) { _ in Data() })
+        XCTAssertThrowsError(try signer.packet(body) { _ in Data(repeating: 1, count: 73) })
+        XCTAssertThrowsError(try signer.packet(Data(repeating: 1, count: 65536 - 84)) { _ in Data() })
+    }
+
+    func testAppAuthenticationFragmentedWatchIdleStaysAheadOfNextRead() throws {
+        let fixture = try appFixture()
+        var signer = try AppRequestSigner(publicKey: Data(base64Encoded: fixture["appKey"]!)!)
+        try signer.begin(version: "DAS1", challenge: fixture["challenge"]!) { _ in Data(base64Encoded: fixture["digest"]!)! }
+        let id = "dx1-" + String(repeating: "a", count: 32)
+        let host = "ABEiM0RVZneImaq7zN3u_w"
+        let queue = AcknowledgedWriteQueue<String>(capacity: 80)
+        var packets: [Data] = []
+        for (i, operation) in ["WATCH_IDLE", "GET_STATE"].enumerated() {
+            let body = try JSONSerialization.data(withJSONObject: ["v": 1, "type": operation, "id": "\(id)-\(i+1)", "hostEpoch": host])
+            let packet = try signer.packet(body) { _ in Data(repeating: 1, count: 72) }
+            XCTAssertEqual(packet[11], UInt8(i + 1))
+            let frames = try Wire.frames(packet, capacity: 182, id: UInt16(i))
+            XCTAssertGreaterThan(frames.count, 1)
+            try queue.enqueue(frames, submission: operation)
+            packets.append(packet)
+        }
+        var delivered: [Data] = []
+        var submitted: [String] = []
+        let assembler = Reassembler()
+        while let frame = queue.next() {
+            let operation = delivered.isEmpty ? "WATCH_IDLE" : "GET_STATE"
+            XCTAssertEqual(queue.currentSubmission, operation)
+            if let op = queue.submitted() { submitted.append(op) }
+            XCTAssertEqual(queue.currentSubmission, operation)
+            XCTAssertNil(queue.next())
+            if let packet = try assembler.accept(frame) { delivered.append(packet) }
+            XCTAssertNil(queue.acknowledge())
+            XCTAssertNil(queue.currentSubmission)
+        }
+        XCTAssertEqual(delivered, packets)
+        XCTAssertEqual(submitted, ["WATCH_IDLE", "GET_STATE"])
+    }
+
     func testArtworkWaitRequiresMatchingPendingPageAndExpires() throws {
         var now = 0.0
         let link = Reassembler(now: { now })
@@ -835,6 +978,15 @@ final class FramingTests: XCTestCase {
         XCTAssertNil(journal.reply(id: "first", type: "RESULT"))
         XCTAssertEqual((before["requests"] as! [[String: Any]])[0]["result"] as? String, "pending")
     }
+    func testAppAuthenticationRevocationOnlyEndsTheCurrentAuthorizedSession() {
+        XCTAssertTrue(HostReplyGate.currentNotice(id: "", expectedHost: "now", replyHost: "now", authorized: true))
+        XCTAssertFalse(HostReplyGate.currentNotice(id: nil, expectedHost: "now", replyHost: "now", authorized: true))
+        XCTAssertFalse(HostReplyGate.currentNotice(id: "read", expectedHost: "now", replyHost: "now", authorized: true))
+        XCTAssertFalse(HostReplyGate.currentNotice(id: "", expectedHost: "now", replyHost: "now", authorized: false))
+        XCTAssertFalse(HostReplyGate.currentNotice(id: "", expectedHost: "now", replyHost: "old", authorized: true))
+        XCTAssertFalse(HostReplyGate.currentNotice(id: "", expectedHost: "", replyHost: "", authorized: true))
+    }
+
     func testChangedHostsCannotHideBehindReplyStatusAndLateUnknownRepliesAreIgnored() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let cases = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("protocol/fixtures/host-reply-gate.json"))) as! [[String: Any]]

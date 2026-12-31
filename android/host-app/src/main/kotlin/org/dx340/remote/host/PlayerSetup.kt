@@ -11,8 +11,8 @@ internal object PlayerSetup {
     fun coverHelp(supported: Boolean, enabled: Boolean): String {
         if (!supported) return "Cover previews are unavailable for this version of Apple Music. You can turn them off here."
         val setup = if (enabled) "" else "Enable Apple Music browsing first. "
-        return setup + "When you browse, Companion temporarily captures the Apple Music screen to crop covers. " +
-            "It sends only small pictures to your approved phone and never saves the screen image."
+        return setup + "When you browse, Companion temporarily captures the display on Android 12–13 or the Apple Music window on Android 14 and later. " +
+            "It sends small cover crops to approved remotes and never saves the screen image. Turn this off to avoid screen capture."
     }
 
     fun browsing(shared: Boolean, mango: String?, apple: String?): String {

@@ -148,9 +148,24 @@ private struct ConnectionView: View {
                     }
                 }
                 cancel
+            case "certificate":
+                Text("Installation ID").font(.headline)
+                if let value = connection.connectionSetup["installationID"] as? String {
+                    ForEach(0..<4, id: \.self) { row in
+                        let group = value.dropFirst(row * 8).prefix(8)
+                        Text("\(group.prefix(4)) \(group.suffix(4))")
+                            .font(.body.monospaced()).privacySensitive()
+                    }
+                }
+                Text("Save the request in Companion. Use this ID on your trusted computer. After import, open setup on the player and reconnect.").font(.caption)
+                Button("Reconnect") { connection.connectPlayer() }
+                cancel
             case "approval":
                 Text("Approve on player").font(.headline)
-                Text("In Companion, check the Watch request and tap Approve.").font(.caption)
+                if let code = connection.connectionSetup["verificationCode"] as? String {
+                    Text("\(code.prefix(4)) \(code.suffix(4))").font(.title2.monospacedDigit()).privacySensitive()
+                    Text("Enter these digits in Companion.").font(.caption)
+                }
                 cancel
             case "connecting", "waiting", "retrying", "switching", "preparing", "busy":
                 ProgressView(phase == "switching" ? "Switching…" : "Connecting…")
@@ -165,6 +180,9 @@ private struct ConnectionView: View {
                 Text("Bluetooth is unavailable.")
             default:
                 if phase == "moved" { Text("Control moved to another device.").font(.caption) }
+                if connection.connectionSetup["needsAppSetup"] as? Bool == true {
+                    Text("Open phone setup on the player to verify this Watch once.").font(.caption)
+                }
                 Button(saved ? "Reconnect" : "Connect") { connection.connectPlayer() }
                     .buttonStyle(.borderedProminent)
                     .accessibilityLabel(saved ? "Reconnect to your player" : "Connect to your player")

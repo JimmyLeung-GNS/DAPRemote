@@ -149,6 +149,263 @@ Json _window(
 }
 
 void main() {
+  for (final mode in [
+    'fresh',
+    'during read',
+    'old row handle',
+    'old scroll handle',
+    'wrong list',
+    'wrong epoch',
+    'moved',
+    'previous',
+    'different label',
+    'wrong request',
+    'old revision',
+  ]) {
+    test(
+      'One song after a header scroll requires a fresh read, $mode',
+      () async {
+        void seed(Json page) {
+          page['items'][0]['position'] = 1;
+          page['parent'] = 'ui:detail:scroll';
+          page['nextPage'] = 1;
+        }
+
+        final (r, b) = await _start(change: seed);
+        final before = r.listIdentity!;
+        final song = r.libraryRows.single;
+        final last = _scrolled('last', 1, 'detail', [0])
+          ..['parent'] = 'ui:current'
+          ..['nextPage'] = null;
+        last['items'][0]['position'] = 1;
+        _image(last['items'][0]);
+        r.userScrolled(1);
+        final loading = r.extendLibrary();
+        await _tick();
+        final tap = mode == 'during read'
+            ? r.activateRow(before, 0, song)
+            : null;
+        r.accept(apple(frame: last));
+        await loading;
+        await tap;
+        expect(r.libraryInvalidated, isFalse);
+        expect(r.listHasMore, isFalse);
+        expect(r.listIdentity, isNot(same(before)));
+        expect(r.libraryRows.single, same(song));
+        expect(r.thumbnail(song), jpg);
+        await r.activateRow(before, 0, song);
+        await r.playItem(
+          last['items'][0],
+          revision: 'last',
+          sourceScope: r.scope,
+        );
+        expect(b.calls.map((e) => e.$1), ['browse']);
+        if (mode == 'during read') return;
+        final activation = r.activateRow(r.listIdentity!, 0, song);
+        await _tick();
+        expect(b.calls.last.$2, {'parent': 'ui:last:previous', 'page': 0});
+        final fresh = _page(
+          'fresh',
+          section: '',
+          count: 1,
+          end: false,
+          parent: 'ui:last:previous',
+        )..['collectionId'] = 'detail';
+        final row = fresh['items'][0] as Json;
+        row['position'] = 1;
+        switch (mode) {
+          case 'old row handle':
+            row['id'] = 'ui:detail:0';
+          case 'old scroll handle':
+            fresh['parent'] = 'ui:detail:scroll';
+          case 'wrong list':
+            fresh['collectionId'] = 'other';
+          case 'wrong epoch':
+            fresh['scopeEpoch'] = 'changed';
+          case 'moved':
+            row['position'] = 2;
+          case 'previous':
+            fresh['previousId'] = 'ui:fresh:previous';
+          case 'different label':
+            row['title'] = 'Changed';
+          case 'wrong request':
+            fresh['requestedParent'] = 'ui:old:previous';
+          case 'old revision':
+            fresh['revision'] = 'detail';
+        }
+        r.accept(apple(frame: fresh));
+        await activation;
+        final commands = b.calls.where((e) => e.$1 == 'send');
+        if (mode == 'fresh') {
+          expect(commands.single.$2['args'], {
+            'item': 'ui:fresh:0',
+            'revision': 'fresh',
+          });
+        } else {
+          expect(commands, isEmpty);
+          expect(r.libraryInvalidated, isTrue);
+        }
+      },
+    );
+  }
+
+  test(
+    'A confirmed playlist open uses only the native image reply budget',
+    () async {
+      final b = _Bridge();
+      final r = Remote(b)..accept(apple(frame: _page('list')));
+      addTearDown(r.dispose);
+      await r.enterTab(1);
+      await r.activateRow(r.listIdentity!, 0, r.libraryRows.first);
+      expect(b.calls.single.$1, 'browse');
+      expect(b.calls.single.$2, {
+        'parent': 'ui:list:0',
+        'knownCovers': [],
+        'artworkSync': true,
+      });
+      expect(r.syncingArtwork, isFalse);
+      expect(r.artworkProgress, isNull);
+      expect(r.artworkBookmark, isNull);
+    },
+  );
+
+  for (final silence in [false, true]) {
+    testWidgets(
+      'Slow user scroll keeps its playlist covers without replay ($silence)',
+      (tester) async {
+        final (r, b) =
+            await tester.runAsync(() => _start(count: 5, change: _seed)) ??
+            (throw StateError('start'));
+        r.userScrolled(1);
+        final extend = r.extendLibrary();
+        await tester.pump();
+        expect(b.calls.single.$1, 'browse');
+        expect(b.calls.single.$2['artworkSync'], isTrue);
+        expect(r.syncingArtwork, isFalse);
+        await tester.pump(const Duration(seconds: 14));
+        expect(r.appending, isTrue);
+        if (silence) {
+          await tester.pump(const Duration(seconds: 8));
+        } else {
+          final middle = _scrolled('middle', 1, 'detail', [4, 5, 6]);
+          _image(middle['items'].last);
+          r.accept(apple(frame: middle));
+        }
+        await tester.pump();
+        await extend;
+        expect(r.libraryInvalidated, silence);
+        expect(r.appending, isFalse);
+        expect(b.calls, hasLength(1));
+        expect(r.artworkBookmark, isNull);
+      },
+    );
+  }
+
+  for (final change in [
+    'same',
+    'changed key',
+    'changed epoch',
+    'reused row',
+    'stale control',
+    'reordered',
+    'repeated',
+    'different parent',
+    'tap in flight',
+    'tap after display',
+    'filtered',
+  ]) {
+    test(
+      'Scrolled playlist retains the pictured tail only with proof: $change',
+      () async {
+        final (r, b) = await _start(count: 5, change: _seed);
+        final middle = _scrolled('middle', 1, 'detail', [
+          for (int i = 4; i <= 18; i++) i,
+        ]);
+        if (change == 'repeated') {
+          final copy = middle['items'][0];
+          copy['rowKey'] = middle['items'][12]['rowKey'];
+          copy['title'] = middle['items'][12]['title'];
+        }
+        await _append(r, middle);
+        final location = r.listLocation;
+        final gesture = r.listIdentity!;
+        final last = r.libraryRows.last;
+        final size = r.libraryRows.length;
+        expect(r.thumbnail(last), isNull);
+        final tail =
+            _scrolled('tail', 2, 'middle', [for (int i = 10; i <= 18; i++) i])
+              ..['parent'] = 'ui:current'
+              ..['nextPage'] = null;
+        _image(tail['items'].last);
+        switch (change) {
+          case 'changed key':
+            tail['items'][2]['rowKey'] = 'f' * 32;
+          case 'changed epoch':
+            tail['scopeEpoch'] = 'old';
+          case 'reused row':
+            tail['items'][0]['id'] = middle['items'][9]['id'];
+          case 'stale control':
+            tail['previousId'] = middle['previousId'];
+          case 'reordered':
+            final rows = tail['items'] as List;
+            rows.insert(2, rows.removeAt(3));
+          case 'different parent':
+            tail['requestedParent'] = 'ui:other:scroll';
+          case 'filtered':
+            tail['appleSongQuery'] = 'album';
+        }
+        r.userScrolled(1);
+        final more = r.extendLibrary();
+        await _tick();
+        final pending = change == 'tap in flight'
+            ? r.activateRow(gesture, size - 1, last)
+            : null;
+        r.accept(apple(frame: tail));
+        await more;
+        await pending;
+        expect(b.calls.every((entry) => entry.$1 == 'browse'), isTrue);
+        expect(b.calls, hasLength(2));
+        expect(r.libraryRows, hasLength(size));
+        expect(r.libraryRows.last, same(last));
+        final valid = const {
+          'same',
+          'tap in flight',
+          'tap after display',
+        }.contains(change);
+        expect(r.libraryInvalidated, !valid);
+        if (!valid) {
+          expect(r.thumbnail(last), isNull);
+          return;
+        }
+        expect(r.listLocation, same(location));
+        expect(r.listHasMore, isFalse);
+        expect(r.listIdentity, isNot(same(gesture)));
+        expect(r.thumbnail(last), jpg);
+        await r.activateRow(gesture, size - 1, last);
+        await r.playItem(
+          r.library['items'].last,
+          revision: 'tail',
+          sourceScope: r.scope,
+        );
+        expect(b.calls, hasLength(2));
+        if (change == 'tap after display') {
+          final activation = r.activateRow(r.listIdentity!, size - 1, last);
+          await _tick();
+          expect(b.calls.last.$1, 'browse');
+          expect(b.calls.last.$2, {'parent': 'ui:tail:previous', 'page': 1});
+          final earlier = _scrolled('earlier', 1, 'detail', [
+            for (int i = 4; i <= 18; i++) i,
+          ])..['requestedParent'] = 'ui:tail:previous';
+          r.accept(apple(frame: earlier));
+          await activation;
+          expect(b.calls.where((call) => call.$1 == 'send').single.$2['args'], {
+            'item': 'ui:earlier:14',
+            'revision': 'earlier',
+          });
+        }
+      },
+    );
+  }
   for (final variant in [
     'built-in',
     'other position',

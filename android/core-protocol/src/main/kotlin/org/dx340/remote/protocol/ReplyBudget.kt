@@ -9,6 +9,7 @@ object ReplyBudget {
     fun milliseconds(operation: String, item: String? = null, gridReturn: Boolean = false,
                      musicFile: Boolean = false, artworkSync: Boolean = false): Long = when {
         operation == "GET_ARTWORK" -> 75000
+        operation == ApprovalTestProtocol.OPERATION -> 25000
         operation == "GET_LYRICS" && musicFile -> 30000
         operation == "PLAY_ITEM" && item?.startsWith("mango-ui:") == true -> 30000
         operation == "BROWSE" && (gridReturn || artworkSync) -> 20000

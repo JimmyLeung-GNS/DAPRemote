@@ -196,7 +196,7 @@ import UniformTypeIdentifiers
                 .sorted { ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
             for file in old.dropFirst(2) { try? FileManager.default.removeItem(at: file) }
             let file = directory.appendingPathComponent("connection-\(UUID().uuidString).json")
-            try data.write(to: file, options: [.atomic])
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
             let activity = UIActivityViewController(activityItems: [file], applicationActivities: nil)
             if let popover = activity.popoverPresentationController {
                 popover.sourceView = presenter.view
@@ -205,6 +205,7 @@ import UniformTypeIdentifiers
             }
             exportingDiagnostics = true
             activity.completionWithItemsHandler = { [weak self] _, _, _, _ in
+                try? FileManager.default.removeItem(at: file)
                 Task { @MainActor [weak self] in self?.exportingDiagnostics = false }
             }
             presenter.present(activity, animated: true) { result("Choose where to save or share the connection report.") }
@@ -282,6 +283,10 @@ import UniformTypeIdentifiers
             Task { result(await LiveLyrics.probe()) }
             return
         #endif
+        case "privacyDirectory":
+            guard UIApplication.shared.isProtectedDataAvailable else { result(nil); return }
+            result(try? storageDirectory("DX340Privacy"))
+            return
         case "lyricDirectory", "coverCacheDirectory":
             // A Bluetooth restoration can start the app while the phone is
             // locked. Never mistake an unreadable protected index for an

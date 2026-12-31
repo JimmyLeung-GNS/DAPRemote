@@ -10,6 +10,9 @@ import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
 import org.dx340.remote.protocol.Reassembler
+import org.dx340.remote.protocol.AppAuthentication
+import org.dx340.remote.protocol.InstallationRequest
+import org.dx340.remote.protocol.HostReplyGate
 import org.dx340.remote.protocol.Wire
 import org.dx340.remote.protocol.PeerAdmission
 import org.dx340.remote.protocol.PeerIndicationQueue
@@ -24,6 +27,7 @@ class BlePeripheral(
     private val context: Context,
     private val status: (String) -> Unit,
     private val previouslyApproved: (BluetoothDevice) -> Boolean,
+    private val pairingOpen: () -> Boolean,
     private val disconnected: (BluetoothDevice) -> Unit,
     private val message: (BluetoothDevice, ByteArray) -> Unit,
     // Production callers leave this false. The host debug variant can exercise
@@ -38,6 +42,7 @@ class BlePeripheral(
         var capacity = 20
         var serial = 0
         var controlling = false
+        var revoked = false
         var inputHeld = false
         var expiry: Runnable? = null
         val assembler = Reassembler(SystemClock::elapsedRealtime)
@@ -79,7 +84,6 @@ class BlePeripheral(
             } else closeLink(link, reason)
         }
     )
-    var pairingUntil = 0L
     private val tx = BluetoothGattCharacteristic(UUID.fromString(Wire.TX), BluetoothGattCharacteristic.PROPERTY_INDICATE, BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED_MITM).apply {
         addDescriptor(BluetoothGattDescriptor(UUID.fromString(Wire.CCC), BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED_MITM or BluetoothGattDescriptor.PERMISSION_WRITE_ENCRYPTED_MITM))
     }
@@ -98,15 +102,15 @@ class BlePeripheral(
             if (service.uuid != UUID.fromString(Wire.SERVICE) || !startup.registered()) return@post
             if (code != BluetoothGatt.GATT_SUCCESS) { startup.fail("GATT_SERVICE_FAILED:$code"); return@post }
             try {
-                val nameBytes = manager.adapter?.name?.toByteArray(Charsets.UTF_8)?.size ?: 0
-                val scanResponse = if (nameBytes in 1..29) AdvertiseData.Builder().setIncludeDeviceName(true).build() else null
+                // Discovery uses the service UUID. A personal adapter name must
+                // not be copied into a public scan response, even during setup.
                 val settings = AdvertiseSettings.Builder()
                     .setConnectable(true)
                     .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
                     .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
                     .build()
                 checkNotNull(advertiser).startAdvertising(settings,
-                    AdvertiseData.Builder().addServiceUuid(ParcelUuid(UUID.fromString(Wire.SERVICE))).build(), scanResponse, advertiseCallback)
+                    AdvertiseData.Builder().addServiceUuid(ParcelUuid(UUID.fromString(Wire.SERVICE))).build(), advertiseCallback)
             } catch (e: RuntimeException) {
                 startup.fail("ADVERTISING_FAILED:${e.javaClass.simpleName}", e !is SecurityException)
             }
@@ -118,21 +122,15 @@ class BlePeripheral(
                 // Android exposes no link generation on this callback. Never
                 // carry a controlling lease across an ambiguous repeated event.
                 peers[device]?.let { closeLink(it, "DUPLICATE_CONNECTION_STATE"); return@post }
-                val draining = outgoing.inFlightPeer?.device == device
-                if (draining || !PeerAdmission.allowed(peers.size, previouslyApproved(device), device.bondState == BluetoothDevice.BOND_BONDED, SystemClock.elapsedRealtime() <= pairingUntil)) {
-                    server?.cancelConnection(device); return@post
-                }
-                val link = Link(device)
-                if (!outgoing.open(link)) { server?.cancelConnection(device); return@post }
-                peers[device] = link; expireBootstrap(link, 60000)
+                if (openLink(device) == null) { server?.cancelConnection(device); return@post }
                 status("CONNECTED: awaiting encrypted subscription and approval; transports=${peers.size}")
             } else peers[device]?.let { forget(it); status("ADVERTISING: controller disconnected, playback unchanged") }
         } }
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) { main.post { peers[device]?.capacity = (mtu - 3).coerceIn(20, 512) } }
         override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic) { main.post {
-            val bytes = "{\"v\":1,\"security\":\"bond-mitm-and-local-approval\",\"maxMessage\":65536}".toByteArray()
+            val bytes = """{"v":1,"security":"bond-mitm-certificate-and-local-approval","appAuth":"${AppAuthentication.VERSION}","appCert":"${InstallationRequest.VERSION}","maxMessage":65536}""".toByteArray()
             val code = when {
-                device !in peers || device.bondState != BluetoothDevice.BOND_BONDED -> BluetoothGatt.GATT_FAILURE
+                peers[device]?.revoked != false || device.bondState != BluetoothDevice.BOND_BONDED -> BluetoothGatt.GATT_FAILURE
                 characteristic.uuid.toString() != Wire.INFO || offset !in 0..bytes.size -> BluetoothGatt.GATT_INVALID_OFFSET
                 else -> BluetoothGatt.GATT_SUCCESS
             }
@@ -140,27 +138,45 @@ class BlePeripheral(
         } }
         override fun onDescriptorReadRequest(device: BluetoothDevice, requestId: Int, offset: Int, descriptor: BluetoothGattDescriptor) { main.post {
             val link = peers[device]
-            val ok = link != null && device.bondState == BluetoothDevice.BOND_BONDED && descriptor.uuid.toString() == Wire.CCC && offset == 0
+            val ok = link != null && !link.revoked && device.bondState == BluetoothDevice.BOND_BONDED && descriptor.uuid.toString() == Wire.CCC && offset == 0
             server?.sendResponse(device, requestId, if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, offset,
                 if (ok && link?.subscribed == true) BluetoothGattDescriptor.ENABLE_INDICATION_VALUE else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
         } }
         override fun onDescriptorWriteRequest(device: BluetoothDevice, requestId: Int, descriptor: BluetoothGattDescriptor, preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray) { main.post {
-            val link = peers[device]
-            val ok = link != null && device.bondState == BluetoothDevice.BOND_BONDED && descriptor.uuid.toString() == Wire.CCC && !preparedWrite && offset == 0 &&
-                (value.contentEquals(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE) || value.contentEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE))
-            if (ok) link!!.subscribed = value.contentEquals(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)
-            if (responseNeeded) server?.sendResponse(device, requestId, if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, 0, null)
-            if (ok) {
-                if (link!!.subscribed) status("ENCRYPTED_SUBSCRIPTION: authorization required")
-                else closeLink(link, "SUBSCRIPTION_DISABLED: authorization and queued replies cleared")
+            val previous = peers[device]
+            val enable = value.contentEquals(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)
+            if (previous == null || previous.revoked || previous.inputHeld || device.bondState != BluetoothDevice.BOND_BONDED ||
+                descriptor.uuid.toString() != Wire.CCC || preparedWrite || offset != 0 ||
+                (!enable && !value.contentEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE))) {
+                if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, 0, null)
+                return@post
             }
+            // Android can keep the BLE connection alive across a Remote process
+            // restart. A new indication subscription must never inherit its old
+            // challenge, lease, approval prompt, assembler or pending replies.
+            val link = if (enable && previous.subscribed) {
+                forget(previous)
+                openLink(device, previous.capacity)
+            } else previous
+            if (link == null) {
+                if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, 0, null)
+                server?.cancelConnection(device)
+                return@post
+            }
+            link.subscribed = enable
+            if (responseNeeded && server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null) != true) {
+                closeLink(link, "SUBSCRIPTION_DISABLED: descriptor response failed")
+                return@post
+            }
+            if (enable) status("ENCRYPTED_SUBSCRIPTION: authorization required")
+            else closeLink(link, "SUBSCRIPTION_DISABLED: authorization and queued replies cleared")
         } }
         override fun onCharacteristicWriteRequest(device: BluetoothDevice, requestId: Int, characteristic: BluetoothGattCharacteristic, preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray) { main.post {
             val link = peers[device]
             if (link?.inputHeld == true) { closeLink(link, "DIAGNOSTIC_WRITE_OVERLAP: held request discarded"); return@post }
             var code = BluetoothGatt.GATT_SUCCESS
             var complete: ByteArray? = null
-            if (link == null || !link.subscribed || device.bondState != BluetoothDevice.BOND_BONDED || characteristic.uuid.toString() != Wire.RX || preparedWrite || offset != 0 || !responseNeeded) code = BluetoothGatt.GATT_FAILURE
+            if (link == null || link.revoked || !link.subscribed || device.bondState != BluetoothDevice.BOND_BONDED || characteristic.uuid.toString() != Wire.RX || preparedWrite || offset != 0 || !responseNeeded) code = BluetoothGatt.GATT_FAILURE
             else try {
                 complete = link.assembler.accept(value)
                 // A recreated server can attach to an already negotiated ACL
@@ -199,6 +215,7 @@ class BlePeripheral(
                 return@post
             }
             outgoing.complete(submitted, if (code == BluetoothGatt.GATT_SUCCESS) null else "INDICATION_FAILED:$code")
+            if (submitted.revoked && peers[device] === submitted && outgoing.idle(submitted)) disconnect(device)
         } }
     }
     fun start() {
@@ -222,11 +239,18 @@ class BlePeripheral(
         service.addCharacteristic(tx)
         check(server!!.addService(service)) { "GATT_ADD_FAILED" }
     }
+    fun setupLink(device: BluetoothDevice): Any? = peers[device]?.takeIf {
+        server != null && it.subscribed && !it.controlling && !it.revoked
+    }
+    fun disconnectUnapproved() {
+        peers.keys.filterNot(previouslyApproved).forEach(::disconnect)
+    }
     fun controller(address: String): BluetoothDevice? = peers.values.firstOrNull {
         it.controlling && it.subscribed && it.device.address == address
     }?.device
     fun setControlling(device: BluetoothDevice, controlling: Boolean) {
         val link = peers[device] ?: return
+        if (link.revoked) return
         if (controlling) outgoing.cancelNotice(link) else outgoing.discardQueued(link)
         link.controlling = controlling
         link.expiry?.let(main::removeCallbacks); link.expiry = null
@@ -262,15 +286,29 @@ class BlePeripheral(
     fun send(device: BluetoothDevice, bytes: ByteArray, priority: ReplyPriority = ReplyPriority.CONTROL,
              watchUpdate: Boolean = false, localLyrics: Boolean = false, clockAt: Long? = null,
              lyricRequestAt: Long? = null) {
-        val link = peers[device]?.takeIf { it.subscribed } ?: return
+        val link = peers[device]?.takeIf { it.subscribed && !it.revoked } ?: return
         outgoing.enqueue(link, Wire.frames(bytes, link.capacity, link.serial++ and 65535), priority,
             watchUpdate, localLyrics, clockAt, lyricRequestAt)
     }
     private fun sendFrame(link: Link, bytes: ByteArray): String? {
         if (peers[link.device] !== link || !link.subscribed) return "NOT_SUBSCRIBED"
+        // A long reply can outlive the bond check made when it was enqueued.
+        // Fail the entire transfer before submitting another fragment.
+        if (link.device.bondState != BluetoothDevice.BOND_BONDED ||
+            (link.controlling && !previouslyApproved(link.device))) return "AUTHORIZATION_DENIED"
         val code = if (android.os.Build.VERSION.SDK_INT >= 33) server?.notifyCharacteristicChanged(link.device, tx, true, bytes)
         else { tx.value = bytes; if (server?.notifyCharacteristicChanged(link.device, tx, true) == true) 0 else -1 }
         return if (code == BluetoothGatt.GATT_SUCCESS) null else "SEND_FAILED:$code"
+    }
+    private fun openLink(device: BluetoothDevice, capacity: Int = 20): Link? {
+        if (server == null || device in peers || !PeerAdmission.allowed(peers.size, previouslyApproved(device),
+                device.bondState == BluetoothDevice.BOND_BONDED, pairingOpen(),
+                draining = outgoing.inFlightPeer?.device == device)) return null
+        val link = Link(device).also { it.capacity = capacity }
+        if (!outgoing.open(link)) return null
+        peers[device] = link
+        expireBootstrap(link, 60000)
+        return link
     }
     private fun forget(link: Link) {
         if (peers[link.device] !== link) return
@@ -282,10 +320,34 @@ class BlePeripheral(
         forget(link); status(reason); runCatching { server?.cancelConnection(link.device) }
     }
     fun disconnect(device: BluetoothDevice) { peers[device]?.let(::forget); runCatching { server?.cancelConnection(device) } }
-    fun disconnectController(address: String) { peers.keys.firstOrNull { it.address == address }?.let(::disconnect) }
-    fun disconnectCurrent() { peers.keys.toList().forEach(::disconnect) }
+    /** Called on main after removing app grants and leases. Android can keep
+     * an ACL alive after cancelConnection. Tell Remote to clear its UI even
+     * then, without allowing another read, write or queued application reply. */
+    fun revoke(address: String?, epoch: String) {
+        val revoked = peers.values.filter { address == null || it.device.address == address }
+        // Exclude every affected peer before pumping any other peer's queue.
+        val active = revoked.filter { it.controlling && it.subscribed && !it.inputHeld }
+        revoked.forEach { link ->
+            link.revoked = true
+            link.controlling = false
+            link.assembler.clear()
+            outgoing.discardQueued(link)
+        }
+        revoked.forEach { link ->
+            if (peers[link.device] !== link) return@forEach
+            if (link !in active || runCatching { link.device.bondState }.getOrNull() != BluetoothDevice.BOND_BONDED) {
+                disconnect(link.device)
+                return@forEach
+            }
+            link.expiry?.let(main::removeCallbacks)
+            link.expiry = Runnable {
+                if (peers[link.device] === link) disconnect(link.device)
+            }.also { main.postDelayed(it, 2500) }
+            outgoing.enqueue(link, Wire.frames(HostReplyGate.revocationNotice(epoch), link.capacity, link.serial++ and 65535))
+        }
+    }
     fun stop() {
-        startup.close(); pairingUntil = 0
+        startup.close()
         val previousServer = server; server = null
         val devices = peers.keys.toList(); peers.values.toList().forEach(::forget); outgoing.stop()
         runCatching { advertiser?.stopAdvertising(advertiseCallback) }; advertiser = null

@@ -31,6 +31,18 @@ private struct ConnectionStatusSection: View {
         Section {
             Text(connection.status).font(.footnote).fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.updatesFrequently)
+            if let installation = connection.connectionSetup["installationID"] as? String {
+                Text("Installation ID").font(.headline)
+                ForEach(0..<4, id: \.self) { row in
+                    let group = installation.dropFirst(row * 8).prefix(8)
+                    Text("\(group.prefix(4)) \(group.suffix(4))").font(.body.monospaced()).privacySensitive()
+                }
+                Text("After import, reopen setup on the player and connect again.").font(.footnote)
+            } else if let code = connection.connectionSetup["verificationCode"] as? String {
+                Text("\(code.prefix(4)) \(code.suffix(4))").font(.title.monospacedDigit()).privacySensitive()
+            } else if connection.connectionSetup["needsAppSetup"] as? Bool == true {
+                Text("Open phone setup on the player to verify Remote once.").font(.footnote)
+            }
         }
     }
 }
@@ -151,7 +163,7 @@ private struct SetupView: View {
     var body: some View {
         List {
             ConnectionStatusSection(connection: connection)
-            Section { Text("Music stays on your player. Open pairing on the companion, accept system pairing, then approve this controller on your player.") }
+            Section { Text("Music stays on your player. Open phone setup in Companion, confirm matching Bluetooth codes, then enter the 8 digits from Remote on your player.") }
             Section("Connect") {
                 Button("Find a player") { connection.scan() }
                 ForEach(connection.devices, id: \.identifier) { device in Button(device.name ?? "Player") { connection.connect(device) } }

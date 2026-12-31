@@ -8,6 +8,7 @@ import org.dx340.remote.ble.CentralPhase
 import org.dx340.remote.protocol.PlayerDiscovery
 import org.dx340.remote.protocol.PlayerLinkRecovery
 import org.dx340.remote.protocol.ApprovalRetry
+import org.dx340.remote.protocol.ApprovalTestProtocol
 import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.os.Handler
@@ -20,6 +21,8 @@ import org.dx340.remote.protocol.RequestJournal
 import org.dx340.remote.protocol.MusicLyricCompression
 import org.dx340.remote.protocol.RequestSequence
 import org.dx340.remote.protocol.ControllerSession
+import org.dx340.remote.protocol.AppAuthentication
+import org.dx340.remote.protocol.InstallationRequest
 import org.dx340.remote.protocol.ControlProposal
 import org.dx340.remote.protocol.ReplyBudget
 import org.dx340.remote.protocol.PlayerStateCheck
@@ -28,6 +31,7 @@ import org.dx340.remote.protocol.BrowseContext
 import org.dx340.remote.protocol.BrowseContextTransition
 import org.dx340.remote.protocol.BrowseReset
 import org.dx340.remote.protocol.ConnectionSetupDeadline
+import org.dx340.remote.protocol.DirectApproval
 import org.dx340.remote.protocol.AssistedPageUse
 import org.dx340.remote.protocol.HostReplyGate
 import org.dx340.remote.protocol.HostReplyDecision
@@ -39,6 +43,12 @@ private const val MANGO_STOPPED_STATUS = "Mango stopped. Try Local folders or re
 
 @SuppressLint("MissingPermission")
 class RemoteModel(private val context: Context) {
+    // The retained native reference client has no interactive attestation UI.
+    @Suppress("DEPRECATION")
+    private val appVersion by lazy { context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode }
+    private val supportsDirectSetup get() = appVersion >= DirectApproval.MIN_ANDROID_VERSION
+    private val supportsTest get() = appVersion >= ApprovalTestProtocol.MIN_VERSION
+    private val debugLogging = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
     var observer: (() -> Unit)? = null
     var mangoTimeObserver: ((Map<String, Any>) -> Unit)? = null
     private val mangoTimer = MangoTimer()
@@ -51,6 +61,20 @@ class RemoteModel(private val context: Context) {
     var status = "Enable Bluetooth, then find your player."; private set
     var mangoStopped = false; private set
     private val session = ControllerSession()
+    private var appAuth: AppAuthentication.Controller? = null
+    private var needsCertificate = false
+    private var directStep: String? = null
+    private var supportsDirectCheck = false
+    private var canConfirmOwner = false
+    private var securityFeedback: String? = null
+    private var generatingProof = false
+    private var canTest = false
+    private val securityOperations = setOf("CHECK_DIRECT_APPROVAL", "OWNER_CHALLENGE", "OWNER_CONFIRM",
+        ApprovalTestProtocol.OPERATION)
+    private val securityBusy get() = testingApproval || generatingProof || pending.values.any { it in securityOperations }
+    private var pendingInstallationID: String? = null
+    // Never overwrite the approved player just to remember an unfinished setup.
+    private var certifyingPlayer: BluetoothDevice? = null
     private val journal = RequestJournal { android.os.SystemClock.elapsedRealtime() }
     private val stateCheck = PlayerStateCheck()
     private val actionCheck = PlayerActionCheck()
@@ -74,6 +98,9 @@ class RemoteModel(private val context: Context) {
     val epoch get() = session.hostEpoch
     val artworkBytes get() = playbackArt.image.takeIf { authorized }
     private val main = Handler(Looper.getMainLooper())
+    private val test = ApprovalTestSession(main, ::testPlayer,
+        { send(ApprovalTestProtocol.OPERATION, it) }, ::reconnectTest, ::update)
+    val testingApproval get() = test.active
     private val pending get() = session.pending
     private val mutations = PlayerActionCheck.mutations
     val mutationPending get() = pending.values.any { it in mutations }
@@ -98,6 +125,17 @@ class RemoteModel(private val context: Context) {
     private var automaticSearch = false
     private val ble: BleCentral = BleCentral(context, { status = it; update() }, ::discovered, { beginSetupDeadline(); send("HELLO", bootstrap = true) }, ::receive,
         phase = ::centralPhaseChanged, interruptedSetup = { ConnectionSetupDeadline.interrupted(connectionPhase) }) {
+        appAuth = null
+        canTest = false
+        test.lost()
+        needsCertificate = false
+        directStep = null
+        supportsDirectCheck = false
+        canConfirmOwner = false
+        securityFeedback = null
+        generatingProof = false
+        pendingInstallationID = null
+        certifyingPlayer = null
         endNearby()
         cancelSetupDeadline(); cancelApprovalCheck(); stateCheck.clear(); actionCheck.clear()
         requestSequence.clear(); stateSampleId = ""; mangoTimer.reset()
@@ -132,19 +170,35 @@ class RemoteModel(private val context: Context) {
     // Local cache partition only. Never include this identifier in BLE requests or reports.
     private val coverScope: String? get() = if (!authorized) null else ble.connectedDevice?.address?.let(RecentPlayers::scope)
     private val savedId get() = connectionPreferences.getString("id", null)
+    // UI/reconnect preference only. Companion independently verifies every request.
+    private val needsAppSetup get() = savedId != null &&
+        connectionPreferences.getString("appAuth", null) != InstallationRequest.VERSION
     private val recent get() = connectionPreferences.getString("recentPlayers", null)
     fun knownPlayer(device: BluetoothDevice) = device.address == savedId ||
         RecentPlayers.scope(device.address) in recent.orEmpty().take(8 * 33).split(',')
     val connectionSetup: JSONObject get() = JSONObject()
+        .put("installationID", pendingInstallationID?.takeIf { connectionPhase == "certificate" && !authorized && bluetoothReady })
+        .put("directStep", directStep?.takeIf { !authorized && bluetoothReady })
+        .put("canConfirmOwner", canConfirmOwner && authorized)
+        .put("canCheckDirect", supportsDirectCheck && authorized)
+        .put("canTestApproval", canTest && authorized)
+        .put("testStep", test.step)
+        .put("testCode", test.code?.takeIf { authorized && mangoTimer.visible })
+        .put("testFeedback", test.feedback?.takeIf { authorized })
+        .put("securityFeedback", securityFeedback?.takeIf { authorized })
+        .put("securityBusy", securityBusy)
+        .put("verificationCode", if (connectionPhase == "approval" && directStep == null && !needsCertificate && !authorized && bluetoothReady)
+            appAuth?.verificationCode else null)
         .put("coverScope", coverScope)
         .put("activeSuffix", nearby.activeSuffix)
         .put("nearbyPhase", nearby.phase).put("nearbyTicket", nearby.ticket)
         .put("phase", when { !supportsBle -> "unsupported"; !bluetoothAccess() -> "permission"; !bluetoothOn() -> "bluetoothOff"; authorized -> "connected"; canRequestControl -> "busy"; else -> connectionPhase })
         .put("savedName", connectionPreferences.getString("name", "Player"))
+        .put("needsAppSetup", needsAppSetup)
         .put("hasSavedPlayer", !connectionPreferences.getString("id", null).isNullOrEmpty())
         .put("resumeOnOpen", resumeOnOpen)
     private var resumeOnOpen: Boolean
-        get() = connectionPreferences.getBoolean("resume", false)
+        get() = !needsAppSetup && connectionPreferences.getBoolean("resume", false)
         set(value) { connectionPreferences.edit().putBoolean("resume", value).apply() }
     private fun savedDevice(): BluetoothDevice? = runCatching {
         val id = connectionPreferences.getString("id", null) ?: return null
@@ -162,6 +216,7 @@ class RemoteModel(private val context: Context) {
         ble.remoteVisibilityChanged(visible)
         // Foreground already requests GET_STATE. Stop only this reader when leaving.
         if (!visible) {
+            test.cancel()
             if (nearby.ticket != null) { endNearby(); update() }
             syncMangoTimer()
         }
@@ -243,6 +298,10 @@ class RemoteModel(private val context: Context) {
     fun connectPlayer() {
         if (authorized || canRequestControl || connectionPhase in setOf("searching", "connecting", "retrying", "waiting", "approval", "busy", "switching")) return
         if (!bluetoothOn()) { status = "Enable Bluetooth and allow Nearby Devices access to connect."; update(); return }
+        if (connectionPhase == "certificate") {
+            certifyingPlayer?.let { open(it) } ?: searchPlayers()
+            return
+        }
         val remembered = savedDevice()
         if (remembered != null) open(remembered)
         else { disconnect(); discoverPlayers(automatic = true) }
@@ -281,7 +340,7 @@ class RemoteModel(private val context: Context) {
         discoveryGeneration++
         devices.clear()
         cancelApprovalCheck()
-        val saved = device.address == connectionPreferences.getString("id", null) && device == savedDevice()
+        val saved = !needsAppSetup && device.address == connectionPreferences.getString("id", null) && device == savedDevice()
         if (!saved) resumeOnOpen = false
         ble.connect(device, saved, resume)
     }
@@ -296,6 +355,7 @@ class RemoteModel(private val context: Context) {
         }
         val approved = RecentPlayers.afterGrant(recent, previous?.let(RecentPlayers::scope), RecentPlayers.scope(device.address))
         connectionPreferences.edit().putString("id", device.address).putString("name", name)
+            .putString("appAuth", InstallationRequest.VERSION)
             .putString("recentPlayers", approved.joinToString(",")).putBoolean("resume", true).apply()
     }
     private fun cancelApprovalCheck() {
@@ -316,6 +376,7 @@ class RemoteModel(private val context: Context) {
     }
     fun disconnect() { resumeOnOpen = false; releaseLink() }
     private fun releaseLink() {
+        test.cancel()
         discoveryGeneration++
         devices.clear()
         // BleCentral clears the old link and invokes the same session cleanup used for a dropout.
@@ -334,11 +395,77 @@ class RemoteModel(private val context: Context) {
         if (authorized) actionCheck.requireLevel()
         if (authorized && !stateCheck.waiting) send("GET_STATE") else update()
     }
-    fun close() { ble.stopScan(); ble.disconnect(); main.removeCallbacksAndMessages(null) }
+    fun close() { test.cancel(); ble.stopScan(); ble.disconnect(); main.removeCallbacksAndMessages(null) }
     fun authorize() {
-        if (authorized || epoch.isBlank() || pending.isNotEmpty() || expireSetupIfNeeded()) return
+        if (directStep != null || authorized || epoch.isBlank() || pending.isNotEmpty() || expireSetupIfNeeded()) return
         controlProposal.clear()
         send("AUTHORIZE", bootstrap = true)
+    }
+
+    private fun testPlayer(): String? {
+        if (!canTest || !authorized || !resumeOnOpen || !mangoTimer.visible || pending.size >= 8 ||
+            mutationPending || nearby.ticket != null) return null
+        val saved = savedDevice() ?: return null
+        return saved.address.takeIf { saved == ble.connectedDevice }
+    }
+
+    fun startApprovalTest() {
+        check(!securityBusy && testPlayer() != null) { "Keep one saved player connected and try again." }
+        securityFeedback = null
+        test.start()
+    }
+
+    fun cancelApprovalTest() = test.cancel()
+
+    private fun reconnectTest(address: String) {
+        check(testPlayer() == address && testingApproval)
+        val current = checkNotNull(ble.connectedDevice)
+        // Retire this GATT subscription. Reopen the exact saved player using
+        // Remote's normal identity, bond and reconnection policy.
+        ble.connect(current, approvedBond = true, resume = true)
+    }
+
+    /** These operations require a deliberate user action in the foreground. */
+    fun confirmOwnerSetup() {
+        check(authorized && canConfirmOwner && !securityBusy && pending.size < 8)
+        securityFeedback = "Checking the PIN setup request on your player…"
+        send("OWNER_CHALLENGE")
+        update()
+    }
+
+    fun verifyAndroidApp(checkOnly: Boolean) {
+        check(!securityBusy && pending.size < 8 && bluetoothReady && !expireSetupIfNeeded())
+        if (checkOnly) check(authorized && supportsDirectCheck)
+        else check(!authorized && directStep == "confirm" && setupDeadline.active && pending.isEmpty())
+        val auth = checkNotNull(appAuth)
+        val binding = auth.directBinding(checkOnly)
+        generatingProof = true
+        if (checkOnly) securityFeedback = "Checking compatibility with this player…"
+        else directStep = "checking"
+        update()
+        Thread({
+            val evidence = runCatching { AndroidInstallationProof.generate(binding) }.getOrNull()
+            main.post {
+                if (auth !== appAuth) return@post
+                generatingProof = false
+                if (expireSetupIfNeeded() || !bluetoothReady || authorized != checkOnly) return@post
+                if (evidence == null || pending.size >= 8) {
+                    if (checkOnly) securityFeedback = errorMessage("DIRECT_UNAVAILABLE")
+                    else directFailure()
+                } else if (checkOnly) {
+                    send("CHECK_DIRECT_APPROVAL", evidence)
+                } else if (directStep == "checking" && setupDeadline.active) {
+                    send("AUTHORIZE", evidence, bootstrap = true)
+                }
+                update()
+            }
+        }, "RemoteAppCheck").start()
+    }
+
+    private fun directFailure() {
+        disconnect()
+        connectionPhase = "failed"
+        status = errorMessage("DIRECT_UNAVAILABLE")
     }
     private fun cancelSetupDeadline() {
         setupTimeout?.let(main::removeCallbacks); setupTimeout = null; setupDeadline.clear()
@@ -423,10 +550,35 @@ class RemoteModel(private val context: Context) {
             type == "AUTHORIZE" || type == "REQUEST_CONTROL" ->
                 JSONObject(mangoTimer.arguments(type, args, mangoTimeObserver != null).toString())
                     .put(MusicLyricCompression.CAPABILITY, true)
+                    .put("approvalTest", ApprovalTestProtocol.VERSION.takeIf { supportsTest })
             else -> mangoTimer.arguments(type, args, mangoTimeObserver != null)
         }
-        val request = JSONObject().put("v", 1).put("id", id).put("type", type).put("hostEpoch", epoch)
-            .put("source", state.optString("source")).put("sourceEpoch", state.optString("sourceEpoch")).put("args", payload)
+        val request = JSONObject().put("v", 1).put("id", id).put("type", type)
+        val packet = try {
+            if (type == "HELLO") {
+                check(bootstrap && epoch.isEmpty())
+                val auth = ControllerIdentity.open(checkNotNull(ble.connectedDevice).address)
+                appAuth = auth
+                pendingInstallationID = null
+                request.put("args", JSONObject().put("appAuth", AppAuthentication.VERSION)
+                    .put("appCert", InstallationRequest.VERSION)
+                    .put("directApproval", DirectApproval.VERSION.takeIf { supportsDirectSetup })
+                    .put("appKey", auth.encodedKey)).toString().toByteArray()
+            } else {
+                if (needsCertificate) {
+                    check(type == "AUTHORIZE" && bootstrap)
+                    payload.put("certificateProof", checkNotNull(appAuth).certificateProof())
+                }
+                request.put("hostEpoch", epoch).put("args", payload)
+                if (!bootstrap) request.put("source", state.optString("source")).put("sourceEpoch", state.optString("sourceEpoch"))
+                checkNotNull(appAuth).sign(request.toString().toByteArray())
+            }
+        } catch (_: Exception) {
+            if (type == ApprovalTestProtocol.OPERATION) { test.failed(); return }
+            disconnect(); connectionPhase = "failed"
+            status = "Remote couldn’t use its app key. Unlock this phone and connect again."
+            update(); return
+        }
         if (type == "BROWSE" || type in mutations) mangoStopped = false
         session.register(id, type)
         actionCheck.begin(id, type)
@@ -448,7 +600,7 @@ class RemoteModel(private val context: Context) {
         }
         update()
         try {
-            ble.send(request.toString().toByteArray(), submitted = {
+            ble.send(packet, submitted = {
                 journal.writeSubmitted(id)
                 if (type == "GET_STATE" && pending.size == 1) {
                     ble.watchRefreshWrite {
@@ -456,20 +608,23 @@ class RemoteModel(private val context: Context) {
                             id, authorized && resumeOnOpen, otherPending = pending.size != 1)
                     }
                 }
-                // Operation and random request ID only; no arguments or identities.
-                android.util.Log.i("DX340RemoteClient", "WRITE_SUBMITTED:$type:$id")
+                if (debugLogging) android.util.Log.i("DX340RemoteClient", "WRITE_SUBMITTED:$type")
             }, acknowledged = {
                 journal.writeAcknowledged(id)
                 stateCheck.acknowledged(id)
                 actionCheck.delivered(id)
             })
-            // Types only: no metadata, identities, arguments or credentials.
-            android.util.Log.i("DX340RemoteClient", "QUEUED:$type")
+            if (debugLogging) android.util.Log.i("DX340RemoteClient", "QUEUED:$type")
         }
         catch (e: Exception) {
             actionCheck.finish(id)
             journal.finish(id, "send_failed"); pending.remove(id); stateCheck.clear(id); retireAssistedPage(id); browseLocations.remove(id); queueLocations.remove(id)
             commandFinished(type)
+            if (type == ApprovalTestProtocol.OPERATION) { test.failed(); update(); return }
+            if (type in securityOperations) {
+                securityFeedback = "Couldn’t reach your player. Try again."
+                update(); return
+            }
             if (bootstrap) { ble.handshakeFailed(); return }
             if (type == "SUBSCRIBE_STATE") return
             if (id == activeBrowseId) library = JSONObject()
@@ -482,6 +637,11 @@ class RemoteModel(private val context: Context) {
             if (pending.remove(id) == null) return@Runnable
             journal.finish(id, "timeout")
             commandFinished(type)
+            if (type == ApprovalTestProtocol.OPERATION) { test.failed(); update(); return@Runnable }
+            if (type in securityOperations) {
+                securityFeedback = "The check timed out. Check the player before trying again."
+                update(); return@Runnable
+            }
             if (type == "GET_ARTWORK" || type == "SUBSCRIBE_STATE") return@Runnable
             if (type == "GET_LYRICS") {
                 lyricsResult(id, "ERROR", JSONObject().put("code", "SOURCE_TIMEOUT"))
@@ -593,9 +753,21 @@ class RemoteModel(private val context: Context) {
             require(reply.getInt("v") == 1)
             val id = reply.optString("id"); val type = reply.getString("type"); val data = reply.getJSONObject("data")
             if (type == "CONTROL_CHANGED") {
-                if (authorized && reply.optString("hostEpoch") == epoch && data.optString("code") == "CONTROL_MOVED") {
-                    disconnect(); connectionPhase = "moved"
-                    status = "Control moved to another device. Music stays on your player."; update()
+                if (!HostReplyGate.currentNotice(reply.opt("id") as? String, epoch, reply.opt("hostEpoch") as? String, authorized)) return
+                when (data.optString("code")) {
+                    HostReplyGate.ACCESS_REVOKED -> {
+                        // Keep this player's saved identity and offline library,
+                        // but never suggest an ordinary reconnect after removal.
+                        if (savedId == ble.connectedDevice?.address)
+                            connectionPreferences.edit().remove("appAuth").putBoolean("resume", false).apply()
+                        disconnect(); connectionPhase = "failed"
+                        status = "The player removed Remote’s access. Open phone setup on the player to verify again."
+                        update()
+                    }
+                    "CONTROL_MOVED" -> {
+                        disconnect(); connectionPhase = "moved"
+                        status = "Control moved to another device. Music stays on your player."; update()
+                    }
                 }
                 return
             }
@@ -618,6 +790,33 @@ class RemoteModel(private val context: Context) {
                 val renew = type == "RESULT" && operation == "PLAY_ITEM" && data.optString("outcome") == "dispatched"
                 retireAssistedPage(id, if (renew) data.optJSONObject("renewal") else null)
             }
+            if (operation in securityOperations) {
+                if (type == "ACCEPTED") return
+                journal.markTerminalApplied(id)
+                if (!authorized) return
+                if (operation == ApprovalTestProtocol.OPERATION) {
+                    if (type == "RESULT") test.received(data) else test.failed()
+                    update()
+                    return
+                }
+                val nonce = data.optString("ownerChallenge")
+                securityFeedback = when {
+                    type != "RESULT" -> if (operation == "CHECK_DIRECT_APPROVAL")
+                        "Couldn’t check this phone. Try again or use certificate setup."
+                        else "Tap Set owner PIN on your player first. Keep only this certified phone connected."
+                    operation == "OWNER_CHALLENGE" && canConfirmOwner && nonce.matches(Regex("[0-9a-f-]{36}")) -> {
+                        send("OWNER_CONFIRM", JSONObject().put("ownerChallenge", nonce))
+                        "Confirming the request on your player…"
+                    }
+                    operation == "OWNER_CONFIRM" && data.opt("confirmed") == true ->
+                        "Confirmed. Finish setting your PIN on your player."
+                    operation == "CHECK_DIRECT_APPROVAL" && data.opt("compatible") == true ->
+                        "This player verified your Android app. Direct approval is supported. Your current approval is unchanged."
+                    else -> errorMessage("DIRECT_UNAVAILABLE")
+                }
+                update()
+                return
+            }
             if (operation == "SUBSCRIBE_STATE") {
                 if (type != "ACCEPTED") journal.markTerminalApplied(id)
                 return
@@ -630,13 +829,57 @@ class RemoteModel(private val context: Context) {
                 }
                 return
             }
-            if (route == HostReplyDecision.HELLO) { journal.markTerminalApplied(id); journal.abandon("session_reset"); controlProposal.clear(); session.hello(reply.getString("hostEpoch")); authorize(); return }
+            if (route == HostReplyDecision.HELLO) {
+                journal.markTerminalApplied(id)
+                try {
+                    require(data.opt("appCert") == InstallationRequest.VERSION)
+                    needsCertificate = data.get("needsCertificate") as Boolean
+                    supportsDirectCheck = data.opt("supportsDirectCheck") == true
+                    if (data.has("directApproval")) {
+                        require(supportsDirectSetup && !needsCertificate && data.opt("directApproval") == DirectApproval.VERSION)
+                        directStep = "confirm"
+                    }
+                    checkNotNull(appAuth).begin(data.optString("appAuth"), data.optString("challenge"))
+                } catch (_: Exception) {
+                    disconnect(); connectionPhase = "failed"; status = errorMessage("APP_AUTH_REQUIRED"); update(); return
+                }
+                journal.abandon("session_reset"); controlProposal.clear(); session.hello(reply.getString("hostEpoch"))
+                if (directStep != null) {
+                    ble.pauseReconnection()
+                    connectionPhase = "approval"
+                    status = "Confirm direct setup on this phone."
+                    update(); return
+                }
+                authorize(); return
+            }
             if (type == "ERROR" && operation == "HELLO") {
                 journal.markTerminalApplied(id)
                 disconnect(); connectionPhase = "failed"; status = errorMessage(data.optString("code")); update(); return
             }
             if (operation == "AUTHORIZE" || operation == "REQUEST_CONTROL") {
                 val code = data.optString("code")
+                if (directStep != null) {
+                    if (type != "ERROR" || code != "LOCAL_APPROVAL_REQUIRED" || directStep != "checking") {
+                        journal.markTerminalApplied(id)
+                        directFailure()
+                        update(); return
+                    }
+                    directStep = null
+                }
+                if (needsCertificate || code == "CERTIFICATE_REQUIRED") {
+                    journal.markTerminalApplied(id)
+                    val installation = if (needsCertificate && type == "ERROR" && code == "CERTIFICATE_REQUIRED")
+                        appAuth?.installationID else null
+                    val player = ble.connectedDevice
+                    disconnect()
+                    pendingInstallationID = installation
+                    certifyingPlayer = player?.takeIf { installation != null }
+                    connectionPhase = if (installation == null) "failed" else "certificate"
+                    status = errorMessage(if (installation != null || code in setOf("CERTIFICATE_REQUEST_BUSY",
+                        "CONTROLLER_LIMIT", "APP_SETUP_REQUIRED", "APP_KEY_CHANGED", "APPROVAL_SAVE_FAILED")) code
+                        else "CERTIFICATE_PROOF_INVALID")
+                    update(); return
+                }
                 val decision = controlProposal.reply(operation, type, data.opt("authorized") == true, code,
                     reply.optString("hostEpoch"), epoch, data.opt("ownershipRevision") as? String ?: "")
                 when (decision) {
@@ -644,7 +887,7 @@ class RemoteModel(private val context: Context) {
                     ControlProposal.Reply.FAILED -> {
                         journal.markTerminalApplied(id)
                         disconnect(); connectionPhase = "failed"
-                        status = if (code in setOf("STALE_CONTROL", "CONTROL_REQUEST_USED")) errorMessage(code)
+                        status = if (code in setOf("STALE_CONTROL", "CONTROL_REQUEST_USED", "APP_AUTH_REQUIRED", "APP_SETUP_REQUIRED", "APP_KEY_CHANGED")) errorMessage(code)
                             else "The player couldn’t confirm control. Connect again."
                         update(); return
                     }
@@ -660,10 +903,13 @@ class RemoteModel(private val context: Context) {
                     }
                     ControlProposal.Reply.GRANTED -> {
                         session.approve(epoch); cancelSetupDeadline(); cancelApprovalCheck()
+                        canConfirmOwner = supportsDirectCheck && AndroidInstallationProof.canConfirmOwner(data)
+                        canTest = supportsTest && data.opt("approvalTest") == ApprovalTestProtocol.VERSION
                         mangoTimer.grant(data)
                         requestSequence.install(data.opt("requestSeries") as? String, data.opt("requestCursor") as? String)
                         rememberApprovedPlayer(); connectionPhase = "connected"
                         ble.resumeReconnection(); status = "Connected to player"
+                        test.granted()
                     }
                 }
             }
@@ -859,7 +1105,17 @@ class RemoteModel(private val context: Context) {
             else if (library.optBoolean("musicFolder")) "List changed. Reload the folder."
             else "The library changed. Refresh before selecting a track."
         "UI_BUSY", "SOURCE_BUSY" -> "Wait for the current action to finish."
-        "LOCAL_APPROVAL_REQUIRED" -> "On the player, open pairing and approve this phone. Connection will finish automatically."
+        "LOCAL_APPROVAL_REQUIRED" -> "Enter the 8 digits from Remote in Companion on your player."
+        "APP_AUTH_REQUIRED" -> "Update Companion and Remote together for installation certificates."
+        "CERTIFICATE_REQUIRED" -> "Save the request in Companion. Read this installation ID to your trusted computer."
+        "CERTIFICATE_REQUEST_BUSY" -> "Finish or discard the other certificate request in Companion first."
+        "CERTIFICATE_PROOF_INVALID" -> "Installation verification failed. Reopen setup on your player and try again."
+        "APPROVAL_SAVE_FAILED" -> "Companion couldn’t save the request. Check player storage."
+        "CONTROLLER_LIMIT" -> "Remove an unused controller on the player first."
+        "APP_SETUP_REQUIRED" -> "Open phone setup in Companion and connect again."
+        "DIRECT_UNAVAILABLE", "DIRECT_CHECK_BUSY", "USE_CERTIFICATE_SETUP" ->
+            "Direct verification is unavailable. Check both clocks or choose computer certificate setup on the player."
+        "APP_KEY_CHANGED" -> "Remote’s key changed. If you reinstalled Remote, revoke its old access in Companion and set up again."
         else -> "Action failed ($code). Refresh the player to check its state."
     }
 }
