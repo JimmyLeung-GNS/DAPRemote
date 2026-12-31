@@ -94,6 +94,12 @@ The Mac also ran `python3 -m unittest discover -s scripts -p test_unplug_handoff
 
 The installed Companion used the scoped, offline-only source described above. Before using the combined checkout for a new Android installation, build the actual target and confirm its signing identity and privacy checks. The account provider, Pixel 43, an end-to-end physical relay, a new Watch lyrics session and a corrected Playlists run are not verified by the Mac hardware results.
 
+## Checkpoint verification
+
+After the four Dart style corrections, `flutter analyze --no-pub` passed. The combined source passed 147 selected Kotlin tests with a public test issuer (28 in `:core-protocol:test`, 3 in `:controller-core:testDebugUnitTest` and 116 in `:host-app:testDebugUnitTest`). This included checking the phone and service proof against Companion. There was no new device build or install for that check.
+
+The [initial shared phone workflow](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/52976159646) at `6dae6d9f8b16fa5726d1a836487746ab30025f2b` passed analysis and reported 3,070 passing tests and two failures. Both reproduced in the focused Mac run. On a short Setup screen, **Connection help** and **Manage saved lyrics** can be below the part of the list that Flutter has built. The tests now scroll until each control is on screen and can receive a tap. They still exercise cancellation, clearing only the test data and sending no player commands. A focused run on Flutter 3.41.4 passed all three cases, including the iOS and Android preview variants. See the final commit’s six Actions results for branch verification. This correction changes tests and documentation only.
+
 ## Test limits
 
 The owner authorized direct in-place updates on Recover.Me, the Series 8 and the DX340. Keep the current approvals and all system pairings. Never collect the PIN, comparison digits or signing keys. No Pixel install, platform account changes, artwork sync, automated Apple Music screen reading, online lyric search, playback or volume test, store upload or Windows relay operation. The owner separately permitted an explicit Library check and one tap on **Read Apple Music lyrics** if no offline result was available. Watch lyrics are deferred. The player Wi-Fi restoration was verified earlier. Keep the [Windows artwork follow-up](2026-12-31-mac-remote42.md#windows-follow-up) separate from installation tests.

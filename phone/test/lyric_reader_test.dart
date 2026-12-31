@@ -5288,10 +5288,13 @@ void main() {
       await t.pumpWidget(DX340App(remote: r));
       await t.pumpAndSettle();
       await _tap(t, find.text('Setup').last);
-      await _tap(t, find.text('Manage saved lyrics'));
+      final manage = find.text('Manage saved lyrics').hitTestable();
+      await t.scrollUntilVisible(manage, 100);
+      await t.pumpAndSettle();
+      await _tap(t, manage);
       await _tap(t, find.text('Done'));
       expect(store.saved, isNotNull);
-      await _tap(t, find.text('Manage saved lyrics'));
+      await _tap(t, manage);
       await _tap(t, find.text('Clear all lyrics'));
       expect(store.saved, isNull);
       expect(b.calls.where((e) => e.$1 == 'send'), isEmpty);

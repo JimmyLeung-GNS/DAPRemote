@@ -996,7 +996,10 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text('Setup').last);
         await t.pumpAndSettle();
-        expect(find.text('Connection help'), findsOneWidget);
+        final help = find.text('Connection help').hitTestable();
+        await t.scrollUntilVisible(help, 100);
+        await t.pumpAndSettle();
+        expect(help, findsOneWidget);
         // Setup also has a player picker. Check the preview summary where
         // a user can actually read it, including on a short screen.
         await t.scrollUntilVisible(
