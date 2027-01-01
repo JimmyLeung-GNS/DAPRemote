@@ -17,24 +17,26 @@ class MobilePrivacy(unittest.TestCase):
         else:
             from check_android_privacy import check_callback
 
-        source = (ROOT / "phone/android/app/src/main/AndroidManifest.xml").read_text()
-        self.assertEqual(source.count("${dapAccountLogin}"), 2)
-        for enabled in (True, False):
-            with self.subTest(enabled=enabled):
-                app = ET.fromstring(source.replace("${dapAccountLogin}", str(enabled).lower())).find("application")
-                [entry] = [a for a in app.findall("activity")
-                           if a.get(ANDROID + "name") == ".AccountCallbackActivity"]
-                check_callback(entry, enabled)
-                with self.assertRaises(ValueError):
-                    check_callback(entry, not enabled)
-                data = entry.find("intent-filter/data")
-                data.set(ANDROID + "path", "/")
-                with self.assertRaises(ValueError):
-                    check_callback(entry, enabled)
-                data.set(ANDROID + "path", "/complete")
-                ET.SubElement(entry, "intent-filter")
-                with self.assertRaises(ValueError):
-                    check_callback(entry, enabled)
+        source = ROOT / "phone/android/app/src"
+        for kind in ("main", "debug", "profile"):
+            manifest = (source / kind / "AndroidManifest.xml").read_text(encoding="utf-8")
+            self.assertNotIn("AccountCallbackActivity", manifest)
+            self.assertNotIn("org.dx340.remote.account", manifest)
+        app = ET.parse(source / "account/AndroidManifest.xml").find("application")
+        [entry] = list(app)
+        self.assertEqual(entry.tag, "activity")
+        self.assertEqual(entry.get(ANDROID + "name"), ".AccountCallbackActivity")
+        check_callback(entry, True)
+        with self.assertRaises(ValueError):
+            check_callback(entry, False)
+        data = entry.find("intent-filter/data")
+        data.set(ANDROID + "path", "/")
+        with self.assertRaises(ValueError):
+            check_callback(entry, True)
+        data.set(ANDROID + "path", "/complete")
+        ET.SubElement(entry, "intent-filter")
+        with self.assertRaises(ValueError):
+            check_callback(entry, True)
 
     def test_no_backup_or_device_transfer_for_private_app_data(self):
         for prefix in ("android/host-app", "android/remote-app", "phone/android/app"):

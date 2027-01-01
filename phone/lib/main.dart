@@ -3265,6 +3265,18 @@ class _PhoneShellState extends State<PhoneShell>
     final expired =
         _tab.value == 1 && remote.authorized && remote.libraryInvalidated;
     final message = pageMessage;
+    // Both native clients can suggest the Library tab while it is already
+    // selected. Point to the actual retry button. Keep specific notices intact.
+    if (_needsAppleSection && !remote.syncingArtwork && !remote.findingCovers) {
+      if (message ==
+          'Tap Library to reopen Apple Music. If it still won’t open, check the player for a prompt.') {
+        return 'Tap Open ${remote.recoverySection}. If needed, check the player for a prompt.';
+      }
+      if (message ==
+          "The player's screen changed or did not settle. Refresh the library before retrying.") {
+        return 'The player screen changed or took too long. Tap Open ${remote.recoverySection} to retry.';
+      }
+    }
     // A failed selection may also expire its page. Preserve its specific
     // failure instead of replacing it with generic expiry instructions.
     final showRecovery =

@@ -120,18 +120,19 @@ class ApplePlayerPanelTest {
         assertEquals(listOf("0.4.1.2"), AppleLyrics.inspect(base + line, track)?.lines)
     }
 
+    private val playlists = albums.map {
+        when (it.id) {
+            id + "toolbar_title" -> it.copy(text = "Playlists")
+            id + "library_details_list" -> it.copy(className = list)
+            else -> it
+        }
+    }
+
     @Test fun hiddenLyricsAllowOnlyConfirmedNavigationAboveTheVerifiedPlaylist() {
         val view = requireNotNull(inspect(playlist + hidden))
         assertEquals(Panel.LYRICS, view.panel)
         assertEquals(Page.PLAYLIST, view.page)
-        val next = albums.map {
-            when (it.id) {
-                id + "toolbar_title" -> it.copy(text = "Playlists")
-                id + "library_details_list" -> it.copy(className = list)
-                else -> it
-            }
-        }
-        val section = requireNotNull(inspect(next + hidden))
+        val section = requireNotNull(inspect(playlists + hidden))
         assertEquals(Page.SECTION, section.page)
         val nav = Navigation()
         assertFalse(nav.ready(view, 0))
@@ -145,6 +146,24 @@ class ApplePlayerPanelTest {
         assertFalse(nav.ready(view, 1200))
         assertNull(inspect(playlist.dropLast(1) + hidden))
         assertNull(inspect(hidden))
+    }
+
+    @Test fun hiddenLyricsCanFollowAllFourCoveredPagesWithoutRepeatingABack() {
+        val nav = Navigation()
+        val pages = listOf(playlist, playlists, categories(false), categories(true))
+        // First three times from the Mac report. The last step is simulated.
+        val times = listOf(4863L, 6204L, 7202L, 8760L)
+        pages.forEachIndexed { index, page ->
+            val view = requireNotNull(inspect(page + hidden))
+            val at = times[index]
+            assertEquals(Panel.LYRICS, view.panel)
+            assertFalse(nav.ready(view, at - 205))
+            assertTrue(nav.ready(view, at))
+            nav.sent(view)
+            assertEquals(index + 1, nav.steps)
+            assertFalse(nav.ready(view, at + 205))
+            assertFalse(nav.ready(view, at + 410))
+        }
     }
 
     @Test fun missingControlsNeverAuthorizeAStaleTrackQueueDialogOrPartialTree() {

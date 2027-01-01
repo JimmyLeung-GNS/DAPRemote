@@ -159,8 +159,11 @@ object ApplePlayerPanel {
         private var last: View? = null
         private var seen: View? = null
         private var since = 0L
+        var steps = 0
+            private set
         val started get() = last != null
         fun sameWindow(window: Int) = last?.let { it.window == window } ?: true
+        fun sameTrack(key: String?) = last?.let { it.track == key } ?: true
         fun resetSample() { seen = null }
         fun ready(view: View, now: Long): Boolean {
             val previous = last
@@ -175,6 +178,7 @@ object ApplePlayerPanel {
         fun sent(view: View) {
             require(seen == view)
             last = view
+            steps++
             resetSample()
         }
         private fun follows(from: View, to: View): Boolean = when (from.page) {

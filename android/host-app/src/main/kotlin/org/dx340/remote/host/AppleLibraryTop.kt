@@ -12,6 +12,7 @@ internal class AppleLibraryTop {
 
     companion object {
         private const val PREFIX = "com.apple.android.music:id/"
+        const val MAX_SECTION_MS = 14_000L
 
         fun inspect(window: Int, nodes: List<UiNode>): View? {
             if (nodes.size !in 1..400 || nodes.map { it.path }.distinct().size != nodes.size) return null
@@ -36,10 +37,11 @@ internal class AppleLibraryTop {
     private var window: Int? = null
     private var jumped = false
     val started get() = window != null
+    val steps get() = sent.size
     // Absolute ceiling from the original start. Only distinct, verified
     // scroll targets earn additional time, never a repeated wait or redraw.
     fun sectionLimitMs(extended: Boolean): Long = if (extended)
-        minOf(14_000L, 9000L + 1000L * (sent.size - 1).coerceAtLeast(0)) else 9000L
+        minOf(MAX_SECTION_MS, 9000L + 1000L * (steps - 1).coerceAtLeast(0)) else 9000L
     fun sameWindow(id: Int) = !started || window == id
     fun resetSample() { sample = null }
 

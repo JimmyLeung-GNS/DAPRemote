@@ -4473,6 +4473,64 @@ void main() {
   );
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets(
+      '$platform Open Playlists after a slow return leaves artwork sync paused',
+      (t) async {
+        t.view.physicalSize = const Size(360, 740);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        final b = _Bridge();
+        final r = Remote(b);
+        await t.pumpWidget(DapRemoteApp(remote: r));
+        await t.pumpAndSettle();
+        await r.covers.markArtwork(player, _receipt());
+        r.accept(apple(frame: _frame('Playlists', 'before', [2, 3])));
+        await t.pump();
+        await t.tap(find.text('Library').last);
+        await t.pumpAndSettle();
+        final mark = r.artworkBookmark!;
+        expect(r.thumbnail(r.libraryRows.first), variant(2));
+        b.calls.clear();
+        b.requests.clear();
+        for (final status in [
+          'Tap Library to reopen Apple Music. If it still won’t open, check the player for a prompt.',
+          "The player's screen changed or did not settle. Refresh the library before retrying.",
+        ]) {
+          r.accept(apple()..['status'] = status);
+          await t.pumpAndSettle();
+          expect(find.text(status), findsNothing);
+          expect(find.textContaining('Tap Open Playlists'), findsOneWidget);
+          expect(find.text('Open Playlists').hitTestable(), findsOneWidget);
+          expect(r.artworkPaused, isTrue);
+          expect(r.artworkBookmark, same(mark));
+          expect(b.requests, isEmpty);
+        }
+        await t.tap(find.text('Open Playlists'));
+        await t.pump();
+        r.accept(apple(frame: {'loading': true}));
+        await t.pump(const Duration(seconds: 14));
+        expect(find.text('Open Playlists'), findsNothing);
+        // A delayed negotiated response skips new previews. Only identical
+        // saved folders may reuse a picture. Never borrow one by position.
+        r.accept(
+          apple(frame: _frame('Playlists', 'after', [4, 2], gaps: {4, 2})),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('Track 4'), findsOneWidget);
+        expect(r.thumbnail(r.libraryRows.first), isNull);
+        expect(r.thumbnail(r.libraryRows.last), variant(2));
+        expect(find.textContaining('Tap Open Playlists'), findsNothing);
+        expect(r.artworkPaused, isTrue);
+        expect(r.artworkBookmark, same(mark));
+        expect(b.calls.single.$1, 'browse');
+        expect(b.requests.single, {
+          'section': 'Playlists',
+          'knownCovers': contains(digest(variant(2)).substring(0, 16)),
+        });
+        await t.pumpWidget(const SizedBox());
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
     for (final mode in ['paused', 'stop', 'changed header', 'first']) {
       testWidgets(
         '$platform single playlist action, $mode',

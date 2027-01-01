@@ -41,13 +41,22 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        manifestPlaceholders["dapAccountLogin"] = accountCallback.toString()
     }
 
     buildTypes {
         release {
             // Development beta only. Keep this existing identity outside Git.
             signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+}
+
+// An offline build must not register a browser link, even on a disabled
+// activity. Only a fully configured build needs the callback manifest.
+androidComponents {
+    onVariants { variant ->
+        if (accountCallback) {
+            variant.sources.manifests.addStaticManifestFile("src/account/AndroidManifest.xml")
         }
     }
 }
