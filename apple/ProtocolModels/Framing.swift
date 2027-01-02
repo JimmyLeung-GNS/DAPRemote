@@ -209,11 +209,24 @@ public enum HostReplyGate {
 public struct PlayerLinkRecovery {
     public enum Step: Equatable { case direct, findSaved, finalAttempt, wait, lastDirect, visibleWait, stop }
     public static let waitSeconds = 60
-    public static let visibleWaitSeconds = 180
+    public static let watchVisibleWaitSeconds = 180
     private var canWait = false
     private var next: Step = .stop
     public private(set) var saved = false
     public var timeoutSeconds: Int { saved ? 8 : 30 }
+
+    /// Only an active phone waiting for an absent saved peripheral can keep
+    /// the existing Core Bluetooth request until the app resigns active.
+    func connectionTimeoutSeconds(_ step: Step, connected: Bool, watch: Bool, disconnecting: Bool = false) -> Int? {
+        // A previous cancellation can still be in flight when a retry starts.
+        // There is no pending connect to wait for in that state.
+        guard !connected, !disconnecting, saved, canWait else { return timeoutSeconds }
+        switch step {
+        case .visibleWait: return watch ? Self.watchVisibleWaitSeconds : nil
+        case .wait: return Self.waitSeconds
+        default: return timeoutSeconds
+        }
+    }
 
     public init() {}
     public mutating func begin(saved: Bool, resume: Bool = false) {
@@ -412,18 +425,22 @@ public enum PlayerDiscovery {
         return PlayerChoice(target: nil, choose: !ids.isEmpty)
     }
 }
-/// Foreground-only Companion discovery beside a live connection. Only an
-/// explicit choice from this scan may replace the active peripheral.
+/// Foreground-only discovery beside a live link or a saved player wait.
+/// Only an explicit choice from this scan may replace the active peripheral.
 struct NearbyPlayers {
+    static let resultLifetime: Duration = .seconds(60)
+    private var expiresAt: ContinuousClock.Instant?
     private(set) var ticket: String?
     private(set) var phase: String?
     private var current: UUID?
+    private var waitTicket: String?
     var activeSuffix: String? { current.map { String($0.uuidString.suffix(6)) } }
     private var choices = Set<UUID>()
 
-    mutating func begin(active: UUID) -> String {
+    mutating func begin(active: UUID, wait: String? = nil) -> String {
         clear()
         current = active
+        waitTicket = wait
         phase = "searching"
         let id = UUID().uuidString
         ticket = id
@@ -435,14 +452,24 @@ struct NearbyPlayers {
         return choices.insert(id).inserted
     }
 
-    mutating func finish(search: String) -> Bool {
+    mutating func finish(search: String, now: ContinuousClock.Instant = .now) -> Bool {
         guard ticket == search, phase == "searching" else { return false }
         phase = choices.isEmpty ? "empty" : "ready"
+        if !choices.isEmpty { expiresAt = now + Self.resultLifetime }
         return true
     }
 
-    func permits(search: String, active: UUID?, id: UUID) -> Bool {
-        ticket == search && current == active && choices.contains(id)
+    mutating func expire(search: String, now: ContinuousClock.Instant = .now) -> Bool {
+        guard ticket == search, phase == "ready", let expiresAt, now >= expiresAt else { return false }
+        phase = "expired"
+        choices.removeAll()
+        return true
+    }
+
+    func permits(search: String, active: UUID?, id: UUID, wait: String? = nil,
+                 now: ContinuousClock.Instant = .now) -> Bool {
+        ticket == search && current == active && waitTicket == wait && choices.contains(id)
+            && (expiresAt.map { now < $0 } ?? true)
     }
 
     mutating func clear() { self = NearbyPlayers() }

@@ -24,6 +24,12 @@ class RemoteService : Service() {
     private var radioReady = false
     private val radioState = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == BluetoothDevice.ACTION_BOND_STATE_CHANGED) {
+                // Inspect the saved target's actual bond. A broadcast about
+                // another accessory must not end or start a connection.
+                model.recheckWaitingBond()
+                return
+            }
             if (Build.VERSION.SDK_INT >= 33 && intent.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
                 // Only the matching LE link can release a delayed retry. The GATT
                 // callback alone can arrive while the old ATT channel stays open.
@@ -46,10 +52,13 @@ class RemoteService : Service() {
     inner class LocalBinder : Binder() { val service get() = this@RemoteService }
     override fun onCreate() {
         super.onCreate()
-        model = RemoteModel(applicationContext)
+        // Only a service already promoted by a user-visible connection may
+        // retain an availability request after the activity leaves the screen.
+        model = RemoteModel(applicationContext) { !destroyed && foregroundMessage != null }
         radioReady = model.bluetoothReady
         model.connectionObserver = ::reconcileForeground
         val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         // Bluetooth system broadcasts can originate from a privileged app UID.
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(radioState, filter, Context.RECEIVER_EXPORTED)

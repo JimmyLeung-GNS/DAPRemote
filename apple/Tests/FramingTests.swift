@@ -857,12 +857,32 @@ final class FramingTests: XCTestCase {
         XCTAssertEqual(PlayerLinkRecovery.waitSeconds, 60)
     }
 
+    func testOnlyTheLastVisiblePhoneWaitCanOutliveTheOldDeadline() {
+        var recovery = PlayerLinkRecovery()
+        XCTAssertEqual(recovery.connectionTimeoutSeconds(.visibleWait, connected: false, watch: false), 30)
+        recovery.begin(saved: true)
+        XCTAssertEqual(recovery.connectionTimeoutSeconds(.visibleWait, connected: false, watch: false), 8)
+        recovery.authorized()
+        let steps: [PlayerLinkRecovery.Step] = [.direct, .findSaved, .finalAttempt, .wait, .lastDirect, .visibleWait, .stop]
+        for step in steps {
+            let expected: Int? = step == .visibleWait ? nil : (step == .wait ? 60 : 8)
+            XCTAssertEqual(recovery.connectionTimeoutSeconds(step, connected: false, watch: false), expected)
+            XCTAssertEqual(recovery.connectionTimeoutSeconds(step, connected: false, watch: true), expected ?? 180)
+            XCTAssertEqual(recovery.connectionTimeoutSeconds(step, connected: true, watch: false), 8)
+            XCTAssertEqual(recovery.connectionTimeoutSeconds(step, connected: true, watch: true), 8)
+            XCTAssertEqual(recovery.connectionTimeoutSeconds(step, connected: false, watch: false, disconnecting: true), 8)
+        }
+        recovery.begin(saved: false)
+        XCTAssertEqual(recovery.connectionTimeoutSeconds(.wait, connected: false, watch: false), 30)
+    }
+
     func testSavedReturnMatchesForegroundAndBackgroundCases() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let data = try Data(contentsOf: root.appendingPathComponent("protocol/fixtures/saved-player-return.json"))
         let fixture = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         XCTAssertEqual(fixture["waitMs"] as? Int, PlayerLinkRecovery.waitSeconds * 1000)
-        XCTAssertEqual(fixture["visibleWaitMs"] as? Int, PlayerLinkRecovery.visibleWaitSeconds * 1000)
+        XCTAssertEqual(fixture["phoneVisibleWaitEndsOn"] as? String, "leave_or_cancel")
+        XCTAssertEqual(fixture["watchVisibleWaitMs"] as? Int, PlayerLinkRecovery.watchVisibleWaitSeconds * 1000)
         let steps: [String: PlayerLinkRecovery.Step] = [
             "direct": .direct, "find_saved": .findSaved, "final": .finalAttempt, "wait": .wait,
             "last_direct": .lastDirect, "visible_wait": .visibleWait, "stop": .stop
@@ -883,6 +903,10 @@ final class FramingTests: XCTestCase {
                 let step = recovery.afterLoss(samePlayer: change != "missing",
                     visible: (row["visible"] as! Bool) && change != "hide", unavailable: row["unavailable"] as! Bool)
                 XCTAssertEqual(step, try XCTUnwrap(steps[name]), row["name"] as! String)
+                if step == .visibleWait {
+                    XCTAssertNil(recovery.connectionTimeoutSeconds(step, connected: false, watch: false))
+                    XCTAssertEqual(recovery.connectionTimeoutSeconds(step, connected: true, watch: false), 8)
+                }
             }
             XCTAssertEqual(recovery.afterLoss(samePlayer: true, visible: true, unavailable: true), .stop)
         }
@@ -1040,6 +1064,52 @@ final class FramingTests: XCTestCase {
             XCTAssertEqual(result.rawValue, item["result"] as! String, item["name"] as! String)
         }
     }
+    func testNearbyResultsExpireWithoutCancellingOrReplacingTheSavedConnection() {
+        let active = UUID(), other = UUID()
+        for wait in [nil, "waiting"] as [String?] {
+            var picker = NearbyPlayers()
+            let first = picker.begin(active: active, wait: wait)
+            let now = ContinuousClock.now
+            XCTAssertTrue(picker.offer(search: first, id: other))
+            XCTAssertTrue(picker.finish(search: first, now: now))
+            let early = now + .milliseconds(59_999), deadline = now + .seconds(60)
+            XCTAssertTrue(picker.permits(search: first, active: active, id: other, wait: wait, now: early))
+            XCTAssertFalse(picker.expire(search: first, now: early))
+            XCTAssertFalse(picker.permits(search: first, active: active, id: other, wait: wait, now: deadline))
+            XCTAssertTrue(picker.expire(search: first, now: deadline))
+            XCTAssertEqual(picker.phase, "expired")
+            XCTAssertFalse(picker.offer(search: first, id: other))
+            let second = picker.begin(active: active, wait: wait)
+            XCTAssertTrue(picker.offer(search: second, id: other))
+            XCTAssertTrue(picker.permits(search: second, active: active, id: other, wait: wait, now: deadline))
+            XCTAssertTrue(picker.finish(search: second, now: deadline))
+            XCTAssertFalse(picker.expire(search: first, now: deadline + .seconds(61)))
+            XCTAssertEqual(picker.phase, "ready")
+            XCTAssertTrue(picker.expire(search: second, now: deadline + .seconds(61)))
+            XCTAssertFalse(picker.expire(search: second, now: deadline + .seconds(62)))
+        }
+    }
+
+    func testNearbyPlayersSearchEndsWithTheExactPassiveWait() {
+        var picker = NearbyPlayers()
+        let saved = UUID(), other = UUID()
+        let scan = picker.begin(active: saved, wait: "first-wait")
+        XCTAssertFalse(picker.offer(search: scan, id: saved))
+        XCTAssertTrue(picker.offer(search: scan, id: other))
+        XCTAssertTrue(picker.permits(search: scan, active: saved, id: other, wait: "first-wait"))
+        XCTAssertFalse(picker.permits(search: scan, active: saved, id: other))
+        XCTAssertFalse(picker.permits(search: scan, active: saved, id: other, wait: "next-wait"))
+        XCTAssertFalse(picker.permits(search: scan, active: UUID(), id: other, wait: "first-wait"))
+        XCTAssertTrue(picker.finish(search: scan))
+        XCTAssertTrue(picker.permits(search: scan, active: saved, id: other, wait: "first-wait"))
+        picker.clear()
+        XCTAssertFalse(picker.permits(search: scan, active: saved, id: other, wait: "first-wait"))
+        let live = picker.begin(active: saved)
+        XCTAssertTrue(picker.offer(search: live, id: other))
+        XCTAssertFalse(picker.permits(search: live, active: saved, id: other, wait: "first-wait"))
+        XCTAssertTrue(picker.permits(search: live, active: saved, id: other))
+    }
+
     func testNearbyPlayersNeedTheCurrentScanAndOriginalConnection() {
         var picker = NearbyPlayers()
         let active = UUID(), other = UUID(), replacement = UUID()

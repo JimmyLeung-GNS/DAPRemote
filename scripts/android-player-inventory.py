@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Read the Android prerequisites for a prospective player. No installation or control."""
+"""Read Android player prerequisites or the current app's Bluetooth link count. No installation or control."""
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+from xml.etree import ElementTree as ET
 
 MIN_API = 31
 APPS = {'companion': 'org.dx340.remote.host', 'mango': 'com.ibasso.music',
         'appleMusic': 'com.apple.android.music'}
+LINKS = {'player': (APPS['companion'], 'Server'), 'phone': ('org.dx340.remote.controller', 'Client')}
 # Matches AssistedSource.checkVersion. Version is only one of the gates.
 ASSISTED = {'mango': {('4.1.37', 240)}, 'appleMusic': {('6.5.3', 1599), ('7.1.0', 1635)}}
 LIBRARY_ACTIONS = {'mediaBrowser': 'android.media.browse.MediaBrowserService',
@@ -60,8 +63,85 @@ def transports(text):
     return result
 
 
-def candidates(text):
-    return {key: model.replace('_', ' ') for key, (_, model) in transports(text).items()}
+def adb_model(model):
+    # Model labels in "devices -l" lose spaces and punctuation. Confirm the
+    # original property before reading package or session information.
+    return re.sub(r'[^a-zA-Z0-9]', '_', model)
+
+
+def matching(text, expected_model):
+    devices = transports(text)
+    if expected_model is None:
+        return devices
+    require(0 < len(expected_model) <= 128 and expected_model.isprintable()
+            and re.search(r'[a-zA-Z0-9]', expected_model), 'Use an exact player model.')
+    label = adb_model(expected_model).lower()
+    return {key: value for key, value in devices.items() if value[1].lower() == label}
+
+
+def candidates(text, expected_model=None):
+    return {key: model.replace('_', ' ') for key, (_, model) in matching(text, expected_model).items()}
+
+
+def usb_hint(xml, model):
+    """Inspect just the named USB node and its children. Never print PnP properties."""
+    def values(node, key):
+        return [v.text or '' for v in node.findall(
+            f"./Properties/Property[@Key='DEVPKEY_Device_{key}']/Value")]
+
+    devices = ET.fromstring(xml).findall('./Device')
+    players = [d for d in devices if any(name.casefold() == model.casefold()
+               for name in values(d, 'BusReportedDeviceDesc'))]
+    # A composite DAP may repeat its product label on multiple children.
+    # Collapse by direct parent identity only, never by a shared VID/PID.
+    ids = {d.get('InstanceId', '').casefold() for d in players} - {''}
+    players = [d for d in players if not any(v.casefold() in ids for v in values(d, 'Parent'))]
+    if not players:
+        return 'Windows reports no exact USB model match. Check the cable and the player’s USB mode.'
+    if len(players) != 1:
+        return 'Windows reports multiple matching USB devices. Isolate the intended player first.'
+    parent = players[0].get('InstanceId')
+    if not parent:
+        return ''
+    related = [d for d in devices if d is players[0] or
+               any(v.casefold() == parent.casefold() for v in values(d, 'Parent'))]
+    adb = [d for d in related if any(v.lower() == r'usb\class_ff&subclass_42&prot_01'
+           for v in values(d, 'CompatibleIds'))]
+    if not adb:
+        return 'Windows sees the player but no matching ADB USB function. Check USB mode and debugging.'
+    if len(adb) != 1:
+        return 'Windows reports more than one ADB USB function for this model. Check the player in Device Manager.'
+    node = adb[0]
+    codes = values(node, 'ProblemCode')
+    if len(codes) != 1 or not re.fullmatch(r'(0x[0-9a-fA-F]+|[0-9]+)', codes[0]):
+        return ''
+    code = int(codes[0], 16 if codes[0].startswith('0x') else 10)
+    if code:
+        return f'Windows reports USB device problem code {code} on the ADB function. Check Device Manager.'
+    # Windows platform-tools enumerates this interface class. The presence
+    # of the WinUSB service alone does not demonstrate that ADB can see it.
+    if any((v.text or '').lower() == '{f72fe0d4-cbcb-407d-8814-9ed673d0dd6b}'
+           for v in node.findall('./Interfaces/Interface/ClassGuid')):
+        return 'Windows lists an Android ADB interface. Check the model label and USB authorization on the player.'
+    if any(v.lower() == 'winusb' for v in values(node, 'Service')):
+        return ('Windows sees the player on WinUSB but lists no Android ADB interface. '
+                'Check USB mode and the signed OEM ADB driver. No player shell was opened.')
+    return 'Windows sees the ADB USB function but lists no Android ADB interface. Check the OEM driver.'
+
+
+def windows_usb_hint(model):
+    if sys.platform != 'win32':
+        return ''
+    try:
+        # Model names, serials and instance paths never enter a command. Keep
+        # the XML in memory and discard it, including on older Windows builds.
+        tool = Path(os.environ['SystemRoot']) / 'System32' / 'pnputil.exe'
+        raw = subprocess.run([str(tool), '/enum-devices', '/connected', '/bus', 'USB',
+                              '/interfaces', '/properties', '/format', 'xml'],
+                             check=True, capture_output=True, timeout=10).stdout
+        return usb_hint(raw, model)
+    except (KeyError, OSError, subprocess.SubprocessError, ET.ParseError, ValueError):
+        return ''
 
 
 def field(value):
@@ -188,7 +268,99 @@ def source_probe(shell, user, package, apps):
     return result
 
 
-def inspect(run, transport, source_package=None):
+def gatt_links(text, role):
+    """Read one current registration. Do not count history, other apps or unnamed channels."""
+    package, side = LINKS[role]
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    unknown = {'state': 'unknown'}
+    if lines.count('Profile: GattService') != 1:
+        return unknown
+    start = lines.index('Profile: GattService') + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith('Profile: ')), len(lines))
+    lines = lines[start:end]
+    headers = [i for i, line in enumerate(lines) if line in ('Registered App', 'Registered App:')]
+    if len(headers) != 1:
+        return unknown
+    maps = [i for i, line in enumerate(lines) if re.fullmatch(r'GATT \w+ Map:?', line)]
+    if not maps or maps[0] <= headers[0]:
+        return unknown
+    registration = lines[headers[0] + 1:maps[0]]
+    if (registration.count('Client:') != 1 or registration.count('Server:') != 1
+            or registration.index('Client:') >= registration.index('Server:')):
+        return unknown
+    section = registration[registration.index(side + ':') + 1:]
+    if side == 'Client':
+        section = section[:section.index('Server:')]
+    match = re.compile(r'app_if: (\d{1,9}), appName: ' + re.escape(package) +
+                       r'(?:, transport: (?:LE|AUTO))?')
+    found = [(i, match.fullmatch(line)) for i, line in enumerate(section)
+             if re.search(r'appName: ' + re.escape(package) + r'(?:,|$)', line)]
+    if len(found) != 1 or not found[0][1]:
+        return unknown
+    index, target = found[0]
+    app_id = target[1]
+    # An ID identifies an app only within its role. Never attribute rows
+    # to the selected package when another registration claims that ID.
+    app_ids = [int(m[1]) for line in section if (m := re.match(r'app_if: ([0-9]{1,9}),', line))]
+    if app_ids.count(int(app_id)) != 1:
+        return unknown
+    address = r'(?:[0-9a-fA-FxX]{2}:){5}[0-9a-fA-FxX]{2}'
+    if lines[headers[0]] == 'Registered App:':
+        # Android 17 groups current connections under app_if. The GATT
+        # Client Map below it can contain *unregistered* historical records.
+        if (not section[index].endswith((', transport: LE', ', transport: AUTO'))
+                or lines.count('GATT ' + side + ' Map:') != 1):
+            return unknown
+        links = []
+        for row in section[index + 1:]:
+            if re.match(r'app_if: \d+, appName: \S+', row):
+                break
+            item = re.fullmatch(r'Connection\(connId=([0-9]{1,9}), ' + address + r', LE, appId=' + app_id + r'\)', row)
+            if not item:
+                return unknown
+            links.append(int(item[1]))
+        if len(set(links)) != len(links):
+            return unknown
+        return {'state': 'registered', 'connections': len(links)}
+
+    # Android 13 and 15 list active apps and counters in separate tables.
+    # The entry ends at the next app, never at its first Connections line.
+    name = 'GATT ' + side + ' Map'
+    following = 'GATT ' + ('Handle' if side == 'Server' else 'Server') + ' Map'
+    if lines.count(name) != 1 or lines.count(following) != 1:
+        return unknown
+    table = lines[lines.index(name) + 1:lines.index(following)]
+    entry = package + ' (Registered)'
+    if table.count(entry) != 1:
+        return unknown
+    block = []
+    for line in table[table.index(entry) + 1:]:
+        if line.endswith((' (Registered)', ' (Unregistered)')):
+            break
+        block.append(line)
+    ids = [row for row in block if re.match(r'Application ID\s*:', row)]
+    counts = [i for i, row in enumerate(block) if re.match(r'Connections\s*:', row)]
+    if len(ids) != 1 or not re.fullmatch(r'Application ID\s*: ' + app_id, ids[0]) or len(counts) != 1:
+        return unknown
+    index = counts[0]
+    count = re.fullmatch(r'Connections: ([0-9]{1,4})', block[index])
+    details = block[index + 1:]
+    if not count or len(details) != int(count[1]):
+        return unknown
+    line_format = r'\d\d-\d\d \d\d:\d\d:\d\d - (\d{1,16})ms : ' + address + r' \(([0-9]{1,9})\)'
+    ages = {}
+    for row in details:
+        entry = re.fullmatch(line_format, row)
+        if not entry or int(entry[2]) in ages:
+            return unknown
+        ages[int(entry[2])] = int(entry[1])
+    return {'state': 'registered', 'connections': len(ages), 'agesMs': sorted(ages.values(), reverse=True)}
+
+
+def inspect(run, transport, source_package=None, expected_model=None, link=None):
+    if link is not None:
+        require(link in LINKS and expected_model and source_package is None,
+                'For a link snapshot, give the exact model and omit the source package.')
     if source_package is not None:
         # adb shell passes arguments to a second shell. Allow exactly one application ID.
         require(len(source_package) <= 255 and re.fullmatch(
@@ -196,7 +368,11 @@ def inspect(run, transport, source_package=None):
             'Specify one exact Android application ID.')
 
     def endpoint():
-        selected = transports(run('devices', '-l')).get(transport)
+        devices = matching(run('devices', '-l'), expected_model)
+        if expected_model is not None:
+            require(len(devices) == 1 and transport in devices,
+                    'Transport does not uniquely match the expected model. List again with --model.')
+        selected = devices.get(transport)
         require(selected, 'Transport unavailable. Connect via USB, authorize ADB and list again.')
         return selected
 
@@ -224,15 +400,33 @@ def inspect(run, transport, source_package=None):
                            ('current_functions_applied', 'true'), ('kernel_state', 'CONFIGURED')):
             require([line for line in fields if line.startswith(key + '=')] == [key + '=' + value], problem)
 
+    def finish():
+        check_usb()
+        require(shell('am', 'get-current-user').strip() == user and endpoint() == initial,
+                'Device or active Android user changed. Discarding the partial inventory.')
+
     initial = endpoint()
     check_usb()
     user = shell('am', 'get-current-user').strip()
     require(re.fullmatch('[0-9]{1,9}', user), 'Current Android user is unclear.')
     model = prop('ro.product.model')
-    # ADB replaces punctuation and spaces in the model field with underscores.
-    require(re.sub(r'[^a-zA-Z0-9]', '_', model) == initial[1], 'Player model changed or is ambiguous.')
+    require(adb_model(model) == initial[1] and
+            (expected_model is None or model.casefold() == expected_model.casefold()),
+            'Player model changed or is ambiguous.')
     sdk = prop('ro.build.version.sdk')
     require(re.fullmatch('[1-9][0-9]{0,2}', sdk), 'Unsupported API level format.')
+    if link is not None:
+        package, _ = LINKS[link]
+        app = application(shell, user, link, package)
+        observation = {'state': 'unknown'}
+        if app['state'] == 'enabled':
+            observation = gatt_links(shell('dumpsys', 'bluetooth_manager'), link)
+        require(application(shell, user, link, package) == app,
+                'The app changed during the Bluetooth check. Discarding the snapshot.')
+        finish()
+        return {'schema': 1, 'collectedUtc': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                'role': link, 'model': model, 'api': int(sdk), 'app': app, 'gatt': observation,
+                'scope': 'Single app registration only. Peer identity, authorization and playback unverified.'}
     player = {'model': model, 'manufacturer': prop('ro.product.manufacturer'),
               'firmware': prop('ro.build.display.id'), 'android': prop('ro.build.version.release'),
               'api': int(sdk)}
@@ -242,9 +436,7 @@ def inspect(run, transport, source_package=None):
     ble = any(re.fullmatch(r'feature:android\.hardware\.bluetooth_le(?:=\d+)?', f.strip()) for f in features)
     apps = {name: application(shell, user, name, package) for name, package in APPS.items()}
     probe = source_probe(shell, user, source_package, apps) if source_package else None
-    check_usb()
-    require(shell('am', 'get-current-user').strip() == user and endpoint() == initial,
-            'Device or active Android user changed. Discarding the partial inventory.')
+    finish()
     return {
         'schema': 1, 'collectedUtc': datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'player': player, 'minimumApi': MIN_API, 'declaresBluetoothLE': ble,
@@ -263,19 +455,25 @@ def main():
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument('--list', action='store_true', help='Show model and temporary transport number')
     choice.add_argument('--transport', type=int, help='Select one current USB transport by number')
+    parser.add_argument('--model', help='Require the expected player model. On Windows, diagnose a missing --list match.')
     parser.add_argument('--source-package', help='Optionally inspect one music app by exact application ID')
+    parser.add_argument('--link', choices=LINKS, help='Read only Companion or Remote GATT status. Requires --model.')
     parser.add_argument('--save', action='store_true', help='Save under artifacts/player-inventory')
     args = parser.parse_args()
     run = reader(args.adb)
     if args.list:
-        if args.save or args.source_package is not None:
-            parser.error('Use --save or --source-package with --transport.')
-        devices = candidates(run('devices', '-l'))
+        if args.save or args.source_package is not None or args.link is not None:
+            parser.error('Use --save, --link or --source-package with --transport.')
+        devices = candidates(run('devices', '-l'), args.model)
+        if not devices and args.model:
+            hint = windows_usb_hint(args.model)
+            raise InventoryError('No eligible ADB transport matches this model. ' +
+                                 (hint or 'Check the USB connection, model and debugging access.'))
         require(devices, 'No eligible device found. Connect a player by USB and authorize debugging.')
         for key, model in sorted(devices.items()):
             print(f'{key:>4}  {model}')
         return
-    report = inspect(run, args.transport, args.source_package)
+    report = inspect(run, args.transport, args.source_package, args.model, args.link)
     encoded = json.dumps(report, indent=2, ensure_ascii=True) + '\n'
     if args.save:
         destination = Path(__file__).resolve().parents[1] / 'artifacts' / 'player-inventory'

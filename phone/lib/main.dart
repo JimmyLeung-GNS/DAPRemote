@@ -17,6 +17,8 @@ import 'lyric_lookup.dart' show SearchPrivacy;
 import 'lyric_collection_dialog.dart';
 import 'playback_shortcut.dart';
 import 'player_volume.dart';
+import 'player_name_dialog.dart';
+import 'player_names.dart';
 
 export 'elapsed_time.dart' show ElapsedTime, time;
 
@@ -413,6 +415,12 @@ class _PhoneShellState extends State<PhoneShell>
 
   bool get _needsAppSetup =>
       remote.hasSavedPlayer && remote.connectionSetup['needsAppSetup'] == true;
+  String? get _discoveryIssue {
+    if (remote.connectionPhase != 'failed') return null;
+    final issue = textValue(remote.connectionSetup['discoveryIssue']);
+    return issue == 'empty' || issue == 'service' ? issue : null;
+  }
+
   bool get _newPhone =>
       !remote.authorized &&
       (!remote.hasSavedPlayer || _needsAppSetup) &&
@@ -495,8 +503,38 @@ class _PhoneShellState extends State<PhoneShell>
   // and put changing status text below Cancel, even for long player names.
   String get _connectionScreen => switch (remote.connectionPhase) {
     'connecting' || 'retrying' || 'waiting' => 'connecting',
+    // Finding the last result must not reset a scrolled list or replace
+    // its gesture recognizers just as the user is choosing a player.
+    'searching' || 'choosing' => 'discovery',
     final phase => phase,
   };
+
+  bool get _canChooseDisconnected =>
+      remote.hasSavedPlayer &&
+      _discoveryIssue == null &&
+      const {'idle', 'failed', 'moved'}.contains(remote.connectionPhase);
+
+  Widget _chooseDisconnected() {
+    final gesture = remote.connectionGesture;
+    final phase = remote.connectionPhase;
+    final tab = _tab.value;
+    return KeyedSubtree(
+      key: ValueKey(('choose-disconnected', gesture, phase, tab)),
+      child: action(
+        'Choose another player',
+        perform(!remote.busy, () async {
+          if (!_canChooseDisconnected ||
+              phase != remote.connectionPhase ||
+              tab != _tab.value ||
+              !identical(gesture, remote.connectionGesture)) {
+            return;
+          }
+          await remote.connectPlayer(apple: apple, choose: true);
+        }),
+        icon: apple ? CupertinoIcons.search : Icons.search,
+      ),
+    );
+  }
 
   Widget _endConnectionButton({bool compact = false}) {
     final screen = _connectionScreen;
@@ -544,7 +582,8 @@ class _PhoneShellState extends State<PhoneShell>
 
   Widget recovery(String purpose) {
     final phase = remote.connectionPhase;
-    if (_newPhone && _needsAppSetup ||
+    if (_discoveryIssue != null ||
+        _newPhone && _needsAppSetup ||
         const {
           'busy',
           'approval',
@@ -573,7 +612,8 @@ class _PhoneShellState extends State<PhoneShell>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LinkIllustration(connected: false, waiting: waiting),
+        if (_connectionScreen != 'connecting')
+          LinkIllustration(connected: false, waiting: waiting),
         Semantics(
           liveRegion: true,
           header: true,
@@ -581,14 +621,16 @@ class _PhoneShellState extends State<PhoneShell>
         ),
         const SizedBox(height: 8),
         if (waiting) ...[
-          const LinearProgressIndicator(),
+          _connectionProgress('Connecting'),
           _endConnectionButton(),
-        ] else if (direct || phase == 'moved')
+          if (remote.waitTicket.isNotEmpty) _chooseDuringWait(),
+        ] else if (direct || phase == 'moved') ...[
           primaryAction(
             connectLabel,
             perform(true, () => remote.connectPlayer(apple: apple)),
-          )
-        else if (phase == 'bluetoothOff' && !apple)
+          ),
+          if (_canChooseDisconnected) _chooseDisconnected(),
+        ] else if (phase == 'bluetoothOff' && !apple)
           primaryAction(
             'Turn on Bluetooth',
             perform(true, () => remote.invoke('enableBluetooth')),
@@ -622,24 +664,28 @@ class _PhoneShellState extends State<PhoneShell>
     );
   }
 
-  Widget pairedActions(Widget left, Widget right) => LayoutBuilder(
-    builder: (context, bounds) {
-      if (bounds.maxWidth < 320 ||
-          MediaQuery.textScalerOf(context).scale(1) > 1.25) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [left, right],
-        );
-      }
-      return Row(
-        children: [
-          Expanded(child: left),
-          const SizedBox(width: 12),
-          Expanded(child: right),
-        ],
+  Widget pairedActions(Widget left, Widget right, {bool setup = false}) =>
+      LayoutBuilder(
+        builder: (context, bounds) {
+          final text = MediaQuery.textScalerOf(context);
+          final stack = setup
+              ? bounds.maxWidth < 310 * text.scale(16) / 16
+              : bounds.maxWidth < 320 || text.scale(1) > 1.25;
+          if (stack) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [left, right],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: left),
+              const SizedBox(width: 12),
+              Expanded(child: right),
+            ],
+          );
+        },
       );
-    },
-  );
 
   Widget transport() {
     final playing = remote.authorized && remote.state['playing'] == true;
@@ -2392,7 +2438,7 @@ class _PhoneShellState extends State<PhoneShell>
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    textStyle: const TextStyle(
+                    textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                     ),
@@ -2404,15 +2450,9 @@ class _PhoneShellState extends State<PhoneShell>
             ),
           ),
   );
-  String _deviceName(Json device) {
-    final label = textValue(device['name'])
-        .replaceAll(
-          RegExp(r'[\x00-\x1F\x7F-\x9F\u2028-\u202E\u2066-\u2069]'),
-          '',
-        )
-        .trim();
-    return label.isEmpty ? 'Player' : label.characters.take(60).toString();
-  }
+  String _deviceName(Json device) =>
+      remote.nearbyNickname(device) ??
+      PlayerNames.display(textValue(device['name']));
 
   String deviceLabel(Json device, {bool switching = false}) {
     final id = textValue(device['id']).replaceAll(RegExp(r'[:-]'), '');
@@ -2544,50 +2584,84 @@ class _PhoneShellState extends State<PhoneShell>
     if (clear == true && mounted) await remote.clearCovers();
   }
 
+  Widget _connectionProgress(String description) => LinearProgressIndicator(
+    semanticsLabel: description,
+    color: apple ? ink.accent : null,
+    backgroundColor: apple ? ink.tint : null,
+  );
+
+  Widget _chooseDuringWait() {
+    final grant = remote.connectionGesture;
+    final wait = remote.waitTicket;
+    return KeyedSubtree(
+      key: ValueKey(('choose', wait)),
+      child: action(
+        'Choose another player',
+        perform(!remote.busy && !remote.nearbyActionPending, () async {
+          if (!identical(grant, remote.connectionGesture) ||
+              wait != remote.waitTicket) {
+            return;
+          }
+          setup();
+          await remote.searchNearby(grant, wait: wait);
+        }),
+        icon: apple ? CupertinoIcons.search : Icons.search,
+      ),
+    );
+  }
+
   List<Widget> _nearbyPlayers() {
     final grant = remote.connectionGesture;
+    final wait = remote.waitTicket;
     final ticket = remote.nearbyTicket;
     final phase = remote.nearbyPhase;
     final search = perform(
       remote.canSearchNearby,
-      () => remote.searchNearby(grant),
+      () => remote.searchNearby(grant, wait: wait),
     );
     final icon = apple ? CupertinoIcons.search : Icons.search;
     if (ticket.isEmpty) {
-      return [action('Choose another player', search, icon: icon)];
+      return [
+        if (wait.isNotEmpty)
+          _chooseDuringWait()
+        else
+          action('Choose another player', search, icon: icon),
+      ];
     }
     final active = phase == 'searching';
     final name = _deviceName({'name': remote.savedPlayerName});
     final suffix = textValue(remote.connectionSetup['activeSuffix']);
-    final sameName = remote.devices.any(
-      (device) => _deviceName(device).toLowerCase() == name.toLowerCase(),
-    );
-    final current = sameName && RegExp(r'^[a-fA-F0-9]{6}$').hasMatch(suffix)
+    // A namesake can arrive while a finger is down. The size of the
+    // current-player button must not depend on the other search results.
+    final current = RegExp(r'^[a-fA-F0-9]{6}$').hasMatch(suffix)
         ? '$name · $suffix'
         : name;
+    // Put the action that preserves the current link ahead of the changing
+    // explanation. A failed or empty scan must not move it out of reach.
+    final message = Semantics(
+      liveRegion: true,
+      child: label(switch (phase) {
+        'empty' =>
+          'No other players found. Open DAP Companion on the other player and check Bluetooth.',
+        'failed' => 'Search interrupted. Check Bluetooth and try again.',
+        'expired' => 'Search again to see which players are still nearby.',
+        _ when wait.isNotEmpty =>
+          'Choosing another player stops this connection attempt.',
+        _ =>
+          'Switching moves phone control. Music stays on the original player.',
+      }),
+    );
+    final shortScreen =
+        MediaQuery.sizeOf(context).height < 680 ||
+        MediaQuery.textScalerOf(context).scale(16) > 18;
     return [
-      label('Nearby players', heading: true),
-      Semantics(
-        liveRegion: true,
-        child: label(switch (phase) {
-          'empty' =>
-            'No other players found. Open DAP Companion on the other player and check Bluetooth.',
-          'failed' => 'Search interrupted. Check Bluetooth and try again.',
-          'searching' when remote.devices.isEmpty =>
-            'Looking for other players. You’re still connected to ${remote.savedPlayerName}.',
-          _ =>
-            'Switching moves phone control. Music stays on the original player.',
-        }),
-      ),
+      if (!shortScreen || wait.isEmpty) label('Nearby players', heading: true),
       action(
-        'Stay with $current',
+        wait.isEmpty ? 'Stay with $current' : 'Keep waiting for $current',
         () => unawaited(remote.cancelNearby(ticket)),
         icon: apple ? CupertinoIcons.check_mark : Icons.check,
       ),
-      if (active)
-        const LinearProgressIndicator()
-      else
-        action('Search again', search, icon: icon),
+      if (!shortScreen) message,
       if (active || phase == 'ready')
         for (final device in remote.devices)
           KeyedSubtree(
@@ -2600,6 +2674,18 @@ class _PhoneShellState extends State<PhoneShell>
               ),
             ),
           ),
+      // Replacing a progress bar with a full button above a result used to
+      // move that player under the finger as the ten-second scan finished.
+      if (active && wait.isNotEmpty)
+        Semantics(
+          liveRegion: true,
+          child: action('Searching…', null, icon: icon),
+        )
+      else if (active)
+        _connectionProgress('Looking for nearby players')
+      else
+        action('Search again', search, icon: icon),
+      if (shortScreen) message,
     ];
   }
 
@@ -2792,21 +2878,27 @@ class _PhoneShellState extends State<PhoneShell>
       icon: apple ? CupertinoIcons.question_circle : null,
     );
     final comparing = verifying && security['compareCode'] == true;
+    final issue = _discoveryIssue;
     final first =
         _newPhone || (!remote.hasSavedPlayer && phase == 'permission');
-    // Leave room for the Android verification notice and the Connect action
-    // together. The optional illustration gives way before either is hidden.
-    final compactSetup =
-        first &&
-        !apple &&
-        (MediaQuery.sizeOf(context).height < 620 ||
-            MediaQuery.textScalerOf(context).scale(16) > 21);
+    // Keep Cancel still across connecting, retrying and waiting. Leave room
+    // for the first result even before a saved-player search starts.
     final waiting = remote.connectionInProgress;
     final connecting = _connectionScreen == 'connecting';
+    final discovering = _connectionScreen == 'discovery';
+    final chooseSaved = _canChooseDisconnected;
+    final compactSetup =
+        connecting ||
+        ((phase == 'connected' || first && chooseSaved || discovering) &&
+            (MediaQuery.sizeOf(context).height < 760 ||
+                MediaQuery.textScalerOf(context).scale(16) > 18)) ||
+        (first && !apple || issue != null) &&
+            (MediaQuery.sizeOf(context).height < 620 ||
+                MediaQuery.textScalerOf(context).scale(16) > 21);
     final heading = switch (_connectionScreen) {
       'connected' => 'Connected to ${remote.savedPlayerName}',
-      'searching' => 'Finding your player…',
-      'connecting' => 'Connecting to your player…',
+      'discovery' => 'Choose your player',
+      'connecting' => 'Connecting…',
       'preparing' => 'Preparing Bluetooth…',
       'certificate' => 'Certify this installation',
       'approval' when security['checkingAccount'] == true =>
@@ -2815,23 +2907,24 @@ class _PhoneShellState extends State<PhoneShell>
       'approval' when direct.isNotEmpty => 'Checking this phone…',
       'approval' when comparing => 'Compare the codes',
       'approval' => 'Approve this phone on your player',
-      'choosing' => 'Choose your player',
       'bluetoothOff' => 'Bluetooth is off',
       'unsupported' => 'Bluetooth unavailable',
       'permission' => apple ? 'Allow Bluetooth access' : 'Allow nearby devices',
       'busy' => 'Another controller is connected',
       'switching' => 'Switching control…',
       'moved' => 'Control moved to another device',
+      'failed' when issue == 'service' => 'Companion unavailable',
+      'failed' when issue == 'empty' => 'No players found',
       'failed' => 'Connection needs another try',
       _ => 'Connect your player',
     };
     final detail = label(switch (phase) {
       'connected' =>
         remote.resumeOnOpen
-            ? 'Press Back in Companion to leave phone control on. Open Remote to reconnect, even with the player screen off.'
-            : 'Ready to control music. Audio stays on your player.',
-      'searching' =>
-        'Looking nearby for players running Companion. This takes about 10 seconds.',
+            ? 'Remote reconnects when you open it. Disconnect turns this off without stopping music.'
+            : 'Disconnect leaves music playing on your player.',
+      'searching' ||
+      'choosing' => 'Check the short code if players share a name.',
       'connecting' =>
         remote.hasSavedPlayer && remote.resumeOnOpen
             ? 'Checking your saved connection. You can leave the player screen off.'
@@ -2860,8 +2953,6 @@ class _PhoneShellState extends State<PhoneShell>
         verifying
             ? 'Enter these 8 digits in Companion on your player, then tap Approve. Remote finishes automatically.'
             : 'Waiting for a verification code. If setup expired, reopen it in Companion and reconnect.',
-      'choosing' =>
-        'Select your player. The last characters identify devices with the same name.',
       'bluetoothOff' => bluetoothHelp,
       'permission' =>
         apple
@@ -2872,6 +2963,8 @@ class _PhoneShellState extends State<PhoneShell>
       'busy' => 'The other remote will disconnect. Music keeps playing.',
       'switching' => 'Waiting for your player to confirm.',
       'moved' => movedHelp,
+      'failed' when issue != null =>
+        'Open DAP Companion on the player and check that phone control is on. Keep Bluetooth on and try again.',
       'failed' => remote.status,
       'idle' when first => _appSetupHelp,
       _ =>
@@ -2933,9 +3026,9 @@ class _PhoneShellState extends State<PhoneShell>
           'Verify this app',
           perform(true, () => remote.invoke('verifyDirect')),
         ),
-      if (!connecting) detail,
-      if (first && phase == 'failed') label(_appSetupHelp),
-      if (first && !apple)
+      if (!connecting && phase != 'connected') detail,
+      if (first && phase == 'failed' && issue == null) label(_appSetupHelp),
+      if (first && !apple && issue == null)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
@@ -2952,7 +3045,15 @@ class _PhoneShellState extends State<PhoneShell>
         children: introduction,
       ),
       if (!connecting && remote.error != null) label(remote.error!),
-      if (phase == 'choosing' || phase == 'searching')
+      if (discovering) ...[
+        // Reserve progress space. Append every result below Cancel.
+        SizedBox(
+          height: 4,
+          child: phase == 'searching'
+              ? _connectionProgress('Searching nearby for about 10 seconds')
+              : null,
+        ),
+        _endConnectionButton(),
         for (final device in remote.devices)
           KeyedSubtree(
             key: ValueKey(device['id']),
@@ -2964,8 +3065,20 @@ class _PhoneShellState extends State<PhoneShell>
               ),
             ),
           ),
-      if (waiting) ...[
-        if (direct != 'confirm')
+        action(
+          'Search again',
+          perform(
+            phase == 'choosing',
+            () => remote.connectPlayer(apple: apple, choose: true),
+          ),
+        ),
+      ] else if (waiting) ...[
+        if (connecting)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: _connectionProgress('Connecting'),
+          )
+        else if (direct != 'confirm')
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Center(child: CircularProgressIndicator.adaptive()),
@@ -2973,7 +3086,10 @@ class _PhoneShellState extends State<PhoneShell>
         _endConnectionButton(),
       ],
       if (connecting) ...[
-        if (phase == 'waiting') label('Waiting for ${remote.savedPlayerName}'),
+        if (_tab.value == 3 && remote.waitTicket.isNotEmpty)
+          ..._nearbyPlayers(),
+        if (phase == 'waiting' && remote.nearbyTicket.isEmpty)
+          label('Waiting for ${remote.savedPlayerName}'),
         detail,
         if (remote.error != null) label(remote.error!),
       ],
@@ -2984,13 +3100,6 @@ class _PhoneShellState extends State<PhoneShell>
         ),
         _endConnectionButton(),
       ],
-      if (phase == 'choosing') ...[
-        action(
-          'Search again',
-          perform(true, () => remote.connectPlayer(apple: apple, choose: true)),
-        ),
-        _endConnectionButton(),
-      ],
       if (phase == 'certificate') ...[
         primaryAction(
           connectLabel,
@@ -2998,7 +3107,20 @@ class _PhoneShellState extends State<PhoneShell>
         ),
         _endConnectionButton(),
       ],
-      if (!waiting &&
+      if (issue != null) ...[
+        KeyedSubtree(
+          key: ValueKey(('discovery', issue)),
+          child: primaryAction(
+            'Search again',
+            perform(!remote.busy, () async {
+              if (_discoveryIssue != issue) return;
+              await remote.connectPlayer(apple: apple, choose: true);
+            }),
+          ),
+        ),
+        if (remote.hasSavedPlayer && !_needsAppSetup)
+          action(connectLabel, perform(!remote.busy, _connectPhone)),
+      ] else if (!waiting &&
           !(phase == 'permission' && apple) &&
           !{
             'connected',
@@ -3012,7 +3134,10 @@ class _PhoneShellState extends State<PhoneShell>
           first ? 'Connect' : connectLabel,
           perform(true, _connectPhone),
         ),
-      if (_newPhone) ...[
+      // An older saved player may need app verification again. Keep the
+      // choice of DAP visible before the expandable account and backup help.
+      if (chooseSaved) _chooseDisconnected(),
+      if (_newPhone && issue == null) ...[
         action(
           _moreSetup ? 'Hide options' : 'More options',
           () => setState(() {
@@ -3051,40 +3176,42 @@ class _PhoneShellState extends State<PhoneShell>
           perform(true, () => remote.invoke('appSettings')),
         ),
       if (phase == 'connected') ...[
-        primaryAction('Open Player', () => selectTab(0)),
-        if (apple) const SizedBox(height: 8),
-        _endConnectionButton(),
-        label('Disconnect stops automatic reconnection. Music keeps playing.'),
+        pairedActions(
+          primaryAction('Open Player', () => selectTab(0)),
+          _endConnectionButton(),
+          setup: true,
+        ),
         if (_tab.value == 3) ..._nearbyPlayers(),
+        if (remote.nameTarget case final target?)
+          KeyedSubtree(
+            key: ObjectKey(target.grant),
+            child: action(
+              remote.playerNickname == null
+                  ? 'Name this player'
+                  : 'Edit player name',
+              () => editPlayerName(context, remote, target),
+              icon: apple ? CupertinoIcons.pencil : Icons.edit_outlined,
+            ),
+          ),
+        detail,
       ],
-      if (_tab.value == 3 && (waiting || phase == 'busy')) ...[
+      if (_tab.value == 3 &&
+          ((waiting && !discovering) || phase == 'busy')) ...[
         privacyButton,
         ...privacyDetails,
       ],
-      if (!waiting && phase != 'busy') ...[
-        if (remote.hasSavedPlayer &&
-            {'failed', 'idle', 'moved'}.contains(phase))
-          action(
-            'Choose another player',
-            perform(
-              !remote.busy,
-              () => remote.connectPlayer(apple: apple, choose: true),
-            ),
-            icon: Icons.search,
-          ),
+      if ((!waiting || discovering) && phase != 'busy') ...[
         if (_tab.value != 3)
           connectionHelp
         else
-          Row(
-            children: [
-              Expanded(child: connectionHelp),
-              const SizedBox(width: 8),
-              Expanded(child: privacyButton),
-            ],
-          ),
+          pairedActions(connectionHelp, privacyButton, setup: true),
         ...privacyDetails,
         if (_connectionHelp) ...[
           if (remote.remoteRelease case final release?) label(release),
+          if (phase == 'connected' && remote.resumeOnOpen)
+            label(
+              'Press Back in Companion to leave phone control on. Open Remote to reconnect, even with the player screen off.',
+            ),
           label(
             'Leave Bluetooth on. Reopen Companion if the player stopped it. After the security update, verify each older phone or watch once in phone setup.',
           ),
@@ -3096,16 +3223,22 @@ class _PhoneShellState extends State<PhoneShell>
                 () => remote.connectPlayer(apple: apple, choose: true),
               ),
             ),
-          label(
-            'Tap Add phone in Companion and enter the owner PIN on your player. Tap Connect here, then compare all 8 digits. Only tap Codes match on the player if they match.',
-          ),
-          if (!apple)
+          if (issue != null)
             label(
-              'If asked, tap Verify this app to complete the Android check over Bluetooth.',
+              'Keep the phone near your player. If more than one player appears, check the short code beside its name.',
+            )
+          else ...[
+            label(
+              'Tap Add phone in Companion and enter the owner PIN on your player. Tap Connect here, then compare all 8 digits. Only tap Codes match on the player if they match.',
             ),
-          label(
-            'Older players may ask you to type the 8 digits instead. For computer setup, open More options.',
-          ),
+            if (!apple)
+              label(
+                'If asked, tap Verify this app to complete the Android check over Bluetooth.',
+              ),
+            label(
+              'Older players may ask you to type the 8 digits instead. For computer setup, open More options.',
+            ),
+          ],
           action(
             remote.exportingDiagnostics
                 ? 'Preparing connection report…'

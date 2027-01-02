@@ -79,7 +79,13 @@ import UniformTypeIdentifiers
             "stateSampleId": remote.stateSampleId, "stateAgeMs": remote.stateAgeMs as Any? ?? NSNull(),
             "sources": remote.sources, "library": remote.library, "queue": remote.queue,
             "queueRevision": remote.queueRevision, "queuePage": remote.queuePage, "queueLoading": remote.queueLoading,
-            "devices": remote.devices.map { ["id": $0.identifier.uuidString, "name": $0.name ?? "Player", "known": remote.knownPlayer($0)] as [String: Any] },
+            "devices": remote.devices.map { device -> [String: Any] in
+                let scope = remote.knownNameScope(device)
+                var row: [String: Any] = ["id": device.identifier.uuidString,
+                    "name": device.name ?? "Player", "known": scope != nil]
+                row["nameScope"] = scope
+                return row
+            },
             "artworkBase64": remote.artwork?.base64EncodedString() as Any? ?? NSNull(),
             "lastArtworkBase64": remote.lastTrackArtwork?.base64EncodedString() as Any? ?? NSNull()
         ]
@@ -444,7 +450,7 @@ import UniformTypeIdentifiers
                 proof: args["proof"] as? String ?? "")); return
         case "searchPlayers": remote.searchPlayers()
         case "searchNearby":
-            guard let player = args["player"] as? String, remote.searchNearby(player: player) else {
+            guard remote.searchNearby(player: args["player"] as? String, wait: args["wait"] as? String) else {
                 result(FlutterError(code: "PLAYER_CHANGED", message: "Check your connection before searching again.", details: nil)); return
             }
         case "cancelNearby": remote.cancelNearby(ticket: args["ticket"] as? String ?? "")

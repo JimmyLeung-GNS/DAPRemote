@@ -2,20 +2,24 @@ package org.dx340.remote.controller
 
 import java.util.UUID
 
-/** A separate, foreground-only scan while an approved player is still connected.
+/** A foreground-only scan beside an approved connection or a saved player wait.
  * A scan match is a choice, never an authorization or an automatic fallback. */
-internal class NearbyPlayers {
+internal class NearbyPlayers(private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
+    companion object { const val RESULT_LIFETIME_MS = 60_000L }
     var ticket: String? = null; private set
     var phase: String? = null; private set
+    private var completedAt: Long? = null
     private var current: String? = null
+    private var waitTicket: String? = null
     // Keep the full active address in the native connection, never in the UI.
     val activeSuffix: String? get() = current?.replace(":", "")?.takeLast(6)
     private val choices = mutableSetOf<String>()
 
-    fun begin(active: String): String {
-        require(active.isNotBlank())
+    fun begin(active: String, wait: String? = null): String {
+        require(active.isNotBlank() && (wait == null || wait.isNotBlank()))
         clear()
         current = active
+        waitTicket = wait
         phase = "searching"
         return UUID.randomUUID().toString().also { ticket = it }
     }
@@ -31,16 +35,30 @@ internal class NearbyPlayers {
             choices.isEmpty() -> "empty"
             else -> "ready"
         }
+        if (phase == "ready") completedAt = nowMs()
         return true
     }
 
-    fun permits(search: String, active: String?, id: String) =
-        ticket == search && current == active && id in choices
+    // Expire just the alternatives. Never cancel the saved link or start
+    // another scan. A delayed timer must not leave stale taps actionable.
+    private fun stale() = completedAt?.let { nowMs() - it >= RESULT_LIFETIME_MS } == true
+
+    fun expire(search: String): Boolean {
+        if (ticket != search || phase != "ready" || !stale()) return false
+        phase = "expired"
+        choices.clear()
+        return true
+    }
+
+    fun permits(search: String, active: String?, id: String, wait: String? = null) =
+        ticket == search && current == active && waitTicket == wait && id in choices && !stale()
 
     fun clear() {
         choices.clear()
         ticket = null
+        completedAt = null
         current = null
+        waitTicket = null
         phase = null
     }
 }

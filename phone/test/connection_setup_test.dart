@@ -367,6 +367,126 @@ void main() {
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      '$platform a saved older player can be changed without opening setup options or scrolling',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.physicalSize = const Size(360, 720);
+        tester.view.devicePixelRatio = 1;
+        tester.view.padding = const FakeViewPadding(top: 40, bottom: 24);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPadding);
+        final bridge = ConnectionBridge();
+        final remote = Remote(bridge);
+        await tester.pumpWidget(DX340App(remote: remote));
+        await tester.pumpAndSettle();
+        remote.accept(
+          setupSnapshot('idle')..['connectionSetup']['needsAppSetup'] = true,
+        );
+        await tester.pumpAndSettle();
+        bridge.calls.clear();
+        final choose = find.text('Choose another player');
+        expect(choose.hitTestable(), findsOneWidget);
+        final y = tester.getCenter(choose).dy;
+        expect(y, lessThan(tester.getCenter(find.text('Setup').last).dy - 70));
+        expect(y, greaterThan(tester.getCenter(find.text('Connect')).dy));
+        expect(y, lessThan(tester.getCenter(find.text('More options')).dy));
+        await tester.tap(choose);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(bridge.calls.last, 'searchPlayers');
+        expect(bridge.calls, isNot(contains('connectPlayer')));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
+    testWidgets(
+      '$platform an unavailable player needs discovery before approval',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.physicalSize = const Size(360, 680);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final bridge = ConnectionBridge();
+        final remote = Remote(bridge);
+        await tester.pumpWidget(DX340App(remote: remote));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Setup').last);
+        await tester.pumpAndSettle();
+        bridge.calls.clear();
+        for (final issue in ['service', 'empty']) {
+          for (final saved in [false, true]) {
+            remote.accept(
+              setupSnapshot('failed')
+                ..['status'] = 'Native diagnostic'
+                ..['connectionSetup']['discoveryIssue'] = issue
+                ..['connectionSetup']['needsAppSetup'] = !saved,
+            );
+            await tester.pumpAndSettle();
+            expect(
+              find.text(
+                issue == 'service'
+                    ? 'Companion unavailable'
+                    : 'No players found',
+              ),
+              findsOneWidget,
+            );
+            expect(find.textContaining('Open DAP Companion'), findsOneWidget);
+            expect(find.textContaining('owner PIN'), findsNothing);
+            expect(
+              find.textContaining('sends Android app verification'),
+              findsNothing,
+            );
+            expect(
+              find.text('Connect to DX340'),
+              saved ? findsOneWidget : findsNothing,
+            );
+            expect(find.text('Choose another player'), findsNothing);
+            expect(find.text('More options'), findsNothing);
+            expect(find.text('Search again'), findsOneWidget);
+            expect(bridge.calls, isEmpty);
+          }
+        }
+        remote.accept(
+          snapshot(authorized: false)
+            ..['connectionSetup'] = {
+              'phase': 'failed',
+              'discoveryIssue': 'service',
+            },
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Search again'));
+        await tester.pumpAndSettle();
+        expect(bridge.calls, ['permissions', 'searchPlayers']);
+        remote.accept(
+          snapshot(authorized: false)
+            ..['connectionSetup'] = {
+              'phase': 'idle',
+              'discoveryIssue': 'service',
+            },
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('tap Add phone'), findsOneWidget);
+        expect(find.text('Search again'), findsNothing);
+        remote.accept(
+          setupSnapshot('failed')
+            ..['connectionSetup']['needsAppSetup'] = true
+            ..['status'] = 'Approval interrupted',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Approval interrupted'), findsOneWidget);
+        expect(find.textContaining('tap Add phone'), findsOneWidget);
+        expect(find.text('Connect'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
     testWidgets('$platform installation ID fits narrow screens at large text', (
       tester,
     ) async {

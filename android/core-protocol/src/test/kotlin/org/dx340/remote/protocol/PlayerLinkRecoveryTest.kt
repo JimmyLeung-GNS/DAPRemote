@@ -100,7 +100,7 @@ class PlayerLinkRecoveryTest {
     @Test fun savedReturnMatchesForegroundAndBackgroundCases() {
         val fixture = JSONObject(javaClass.getResource("/saved-player-return.json")!!.readText())
         assertEquals(fixture.getLong("waitMs"), PlayerLinkRecovery.WAIT_MS)
-        assertEquals(fixture.getLong("visibleWaitMs"), PlayerLinkRecovery.VISIBLE_WAIT_MS)
+        assertEquals("leave_or_cancel", fixture.getString("phoneVisibleWaitEndsOn"))
         val cases = fixture.getJSONArray("cases")
         for (index in 0 until cases.length()) {
             val row = cases.getJSONObject(index)
@@ -120,9 +120,80 @@ class PlayerLinkRecoveryTest {
                 val step = recovery.afterLoss(stillBonded = change != "missing",
                     visible = row.getBoolean("visible") && change != "hide", unavailable = row.getBoolean("unavailable"))
                 assertEquals(row.getString("name"), steps.getString(i), step.name.lowercase())
+                if (step == Step.VISIBLE_WAIT) {
+                    assertNull(recovery.timeoutMs(step, connected = false))
+                    assertEquals(8_000L, recovery.timeoutMs(step, connected = true))
+                }
             }
             assertEquals(Step.STOP, recovery.afterLoss(true, visible = true, unavailable = true))
         }
+    }
+
+    @Test fun savedPlayerGetsOneServiceWaitWhetherHomeComesBeforeOrAfterTheLastAttempt() {
+        for (resume in listOf(false, true)) for (visible in listOf(false, true)) {
+            val recovery = PlayerLinkRecovery()
+            if (resume) recovery.begin(true, resume = true) else recovery.authorized()
+            fun missing() = recovery.afterLoss(true, visible, unavailable = true, serviceActive = true)
+            if (!resume) assertEquals(Step.DIRECT, missing())
+            assertEquals(listOf(Step.FIND_SAVED, Step.FINAL, Step.WAIT, Step.LAST_DIRECT),
+                List(4) { missing() })
+            val pending = missing()
+            assertEquals(Step.SERVICE_WAIT, pending)
+            assertTrue(pending.passive)
+            assertTrue(pending.hasOwner(visible = false, serviceActive = true))
+            assertTrue(pending.hasOwner(visible = true, serviceActive = true))
+            assertFalse(pending.hasOwner(visible = false, serviceActive = false))
+            assertFalse(pending.hasOwner(visible = true, serviceActive = false))
+            assertFalse(PlayerLinkRecovery.canResume(true, "waiting", "A", "A"))
+            assertEquals(Step.STOP, missing())
+            assertEquals(Step.STOP, missing())
+            recovery.authorized()
+            assertEquals(Step.DIRECT, missing())
+        }
+    }
+
+    @Test fun serviceDoesNotExtendSetupOrStartANewConnectionAfterOptOut() {
+        fun last() = PlayerLinkRecovery().apply {
+            begin(true, resume = true)
+            repeat(4) { afterLoss(true) }
+        }
+        assertEquals(Step.STOP, last().afterLoss(true, true, unavailable = false, serviceActive = true))
+        assertEquals(Step.STOP, last().afterLoss(false, true, unavailable = true, serviceActive = true))
+        assertEquals(Step.STOP, last().afterLoss(true, false, unavailable = true, serviceActive = false))
+        val visible = last().afterLoss(true, true, unavailable = true, serviceActive = false)
+        assertEquals(Step.VISIBLE_WAIT, visible)
+        assertFalse(visible.hasOwner(visible = false, serviceActive = true))
+        assertTrue(visible.hasOwner(visible = true, serviceActive = false))
+        for (count in 0..5) {
+            val recovery = PlayerLinkRecovery()
+            recovery.begin(true, resume = true)
+            repeat(count) { recovery.afterLoss(true, unavailable = true, serviceActive = true) }
+            recovery.begin(false)
+            assertEquals(Step.STOP, recovery.afterLoss(true, true, unavailable = true, serviceActive = true))
+        }
+        val manual = PlayerLinkRecovery().apply { begin(true) }
+        assertEquals(listOf(Step.FIND_SAVED, Step.FINAL, Step.STOP),
+            List(3) { manual.afterLoss(true, true, unavailable = true, serviceActive = true) })
+        assertEquals(listOf(Step.WAIT, Step.VISIBLE_WAIT, Step.SERVICE_WAIT), Step.entries.filter { it.passive })
+    }
+
+    @Test fun onlyTheFinalPassivePhoneWaitCanOutliveTheOldForegroundDeadline() {
+        val recovery = PlayerLinkRecovery()
+        assertEquals(30_000L, recovery.timeoutMs(Step.VISIBLE_WAIT, connected = false))
+        recovery.begin(true)
+        assertEquals(8_000L, recovery.timeoutMs(Step.VISIBLE_WAIT, connected = false))
+        recovery.authorized()
+        for (step in Step.entries) {
+            val expected = when (step) {
+                Step.VISIBLE_WAIT, Step.SERVICE_WAIT -> null
+                Step.WAIT -> 60_000L
+                else -> 8_000L
+            }
+            assertEquals(expected, recovery.timeoutMs(step, connected = false))
+            assertEquals(8_000L, recovery.timeoutMs(step, connected = true))
+        }
+        recovery.begin(false)
+        assertEquals(30_000L, recovery.timeoutMs(Step.WAIT, connected = false))
     }
 
     @Test fun openingRemoteDoesNotRetireAnActiveGattWaitOrRefillItsRetryBudget() {

@@ -218,7 +218,7 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
                     "searchNearby" -> {
                         requireBluetoothPermission()
                         check(visible) { "Return to Setup to find nearby players." }
-                        remote.searchNearby(call.argument<String>("player").orEmpty())
+                        remote.searchNearby(call.argument<String>("player"), call.argument<String>("wait"))
                     }
                     "cancelNearby" -> remote.cancelNearby(call.argument<String>("ticket").orEmpty())
                     "switchPlayer" -> {
@@ -398,7 +398,9 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
             val name = if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
                 try { device.name?.takeIf { it.isNotBlank() } ?: "Player" } catch (_: SecurityException) { "Player" }
             } else "Player"
-            devices.put(JSONObject().put("id", device.address).put("name", name).put("known", remote.knownPlayer(device)))
+            val nameScope = remote.knownNameScope(device)
+            devices.put(JSONObject().put("id", device.address).put("name", name)
+                .put("known", nameScope != null).put("nameScope", nameScope))
         }
         return JSONObject().put("bridgeVersion", 1).put("status", remote?.status ?: "Preparing Bluetooth remote…")
             .put("remoteVersion", release.versionName).put("remoteBuild", release.longVersionCode.toString())

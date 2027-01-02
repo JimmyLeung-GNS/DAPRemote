@@ -22,13 +22,15 @@ import org.dx340.remote.protocol.GattProcedureGate.Completion
 import org.dx340.remote.protocol.Wire
 import java.util.UUID
 
-enum class CentralPhase { SEARCHING, CONNECTING, CHECKING, RETRYING, WAITING, FAILED, IDLE }
+enum class CentralPhase { SEARCHING, CONNECTING, CHECKING, RETRYING, WAITING, SERVICE_UNAVAILABLE, FAILED, IDLE }
 
 @SuppressLint("MissingPermission")
 class BleCentral(private val context: Context, private val status: (String) -> Unit, private val discovered: (BluetoothDevice) -> Unit,
                  private val ready: () -> Unit, private val message: (ByteArray, Long) -> Unit,
                  private val phase: (CentralPhase) -> Unit = {},
-                 private val interruptedSetup: () -> String? = { null }, private val lost: () -> Unit) {
+                 private val interruptedSetup: () -> String? = { null },
+                 private val serviceOwnsPlayer: (BluetoothDevice) -> Boolean = { false },
+                 private val lost: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val retirement = LinkRetirement<BluetoothGatt> { delay, action ->
         val task = Runnable { action() }; main.postDelayed(task, delay)
@@ -44,7 +46,7 @@ class BleCentral(private val context: Context, private val status: (String) -> U
     private var established = false
     private var linkConnected = false
     private var remoteVisible = false
-    private var visibleWait = false
+    private var pendingWait: Step? = null
     private var mtuKnown = false
     private var setupGeneration = 0L
     private val procedures = GattProcedureGate()
@@ -77,6 +79,9 @@ class BleCentral(private val context: Context, private val status: (String) -> U
     private var activeScan: ScanCallback? = null
     private var scanExpiry: Runnable? = null
     val connectedDevice get() = gatt?.device
+    // An opaque local handle, never a Bluetooth address or an authorization.
+    // It exists only while the OS is waiting for an absent, saved device.
+    var waitTicket: String? = null; private set
     private val cb = object : BluetoothGattCallback() {
         override fun onServiceChanged(g: BluetoothGatt) { main.post {
             if (g != gatt) return@post
@@ -107,7 +112,14 @@ class BleCentral(private val context: Context, private val status: (String) -> U
             if (g != gatt) { runCatching { g.close() }; return@post }
             if (code == 0 && newState == BluetoothProfile.STATE_CONNECTED) {
                 if (!linkConnected) {
-                    visibleWait = false
+                    // Never turn a saved wait into a first-time pairing if the
+                    // bond was removed just before the connection callback.
+                    if (waitTicket != null && (!stillBonded(g.device) || !waitOwned(g.device))) {
+                        fail("Check Bluetooth and pairing on both devices.")
+                        return@post
+                    }
+                    waitTicket = null
+                    pendingWait = null
                     linkConnected = true
                     // Give a returning player its own setup budget, even if the
                     // controller found it at the end of the passive wait.
@@ -143,7 +155,7 @@ class BleCentral(private val context: Context, private val status: (String) -> U
                 val waiting = serviceReturn.missing(
                     { gatt === g && desired == g.device && linkConnected && !procedures.busy && stillBonded(g.device) },
                     { discover(g) },
-                    { if (gatt === g) fail("Player service unavailable") }
+                    { if (gatt === g) serviceUnavailable() }
                 )
                 if (waiting) {
                     android.util.Log.i("DX340RemoteClient", "GATT_SERVICE_PENDING: waiting for Companion")
@@ -152,7 +164,7 @@ class BleCentral(private val context: Context, private val status: (String) -> U
             }
             if (code != BluetoothGatt.GATT_SUCCESS || rx == null || tx == null) {
                 android.util.Log.i("DX340RemoteClient", "GATT_DISCOVERY_INCOMPLETE: code=$code service=${s != null}")
-                fail("Player service unavailable")
+                serviceUnavailable()
                 return@post
             }
             serviceReturn.clear()
@@ -223,11 +235,13 @@ class BleCentral(private val context: Context, private val status: (String) -> U
         }.getOrDefault(-1)
         if (result != 0) fail("Cannot start secure subscription ($result)")
     }
-    // A picker scan can run alongside an established link. It must never
-    // publish a connection phase, change the recovery target or replace a retry.
+    // A picker can run beside a link or a passive OS wait. Never steal
+    // the exact-address recovery scan or reset the connection deadline.
     fun scan(target: BluetoothDevice? = null, nearby: ((BluetoothDevice) -> Unit)? = null,
              completed: ((Boolean) -> Unit)? = null) {
-        if (nearby != null) check(target == null && approvedLink && established && activeScan == null)
+        if (nearby != null) check(target == null && activeScan == null &&
+            ((approvedLink && established) ||
+                (waitTicket != null && recovery.saved && !linkConnected && gatt?.device == desired)))
         stopScan(); check(adapter?.isEnabled == true) { "Enable Bluetooth first" }
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) { main.post {
@@ -277,45 +291,56 @@ class BleCentral(private val context: Context, private val status: (String) -> U
     private fun stillBonded(device: BluetoothDevice) = runCatching {
         adapter?.isEnabled == true && device.bondState == BluetoothDevice.BOND_BONDED
     }.getOrDefault(false)
-    /** Leaving Remote cancels the extra foreground-only wait, never a live
-     * connection, the ordinary bounded retries or the next launch intent. */
+    private fun waitOwned(device: BluetoothDevice): Boolean {
+        val step = pendingWait ?: return true
+        return desired == device && step.hasOwner(remoteVisible, step == Step.SERVICE_WAIT && serviceOwnsPlayer(device))
+    }
+    fun recheckWaitingBond() {
+        val player = desired ?: return
+        if (pendingWait != null && !linkConnected && (!stillBonded(player) || !waitOwned(player))) {
+            fail("Check Bluetooth and pairing on both devices.")
+        }
+    }
+    /** Home ends screen work. The running connection service can keep the
+     * same passive request for its approved player without starting a scan. */
     fun remoteVisibilityChanged(visible: Boolean) {
         remoteVisible = visible
         if (!visible) artwork.visible(false)
-        if (!visible && visibleWait) fail("Open Remote to reconnect.")
+        if (!visible && pendingWait != null) recheckWaitingBond()
     }
 
     private fun connectAttempt(device: BluetoothDevice, step: Step = Step.DIRECT) {
         if (desired != device || gatt != null) return
-        visibleWait = step == Step.VISIBLE_WAIT
-        if (visibleWait && !remoteVisible) return fail("Open Remote to reconnect.")
+        pendingWait = step.takeIf { it.passive }
+        if (!waitOwned(device)) return fail("Open Remote to reconnect.")
         if (retirement.awaitingRelease) {
             showRetry()
-        } else if (step == Step.WAIT || visibleWait) {
-            phase(CentralPhase.WAITING)
-            status(if (visibleWait) "Keep Remote open. Turn on Bluetooth on the player and reopen Companion if it stopped. Remote will wait up to 3 more minutes."
-                else "If Companion stopped, reopen it once. Remote will try to reconnect automatically.")
-        } else { phase(CentralPhase.CONNECTING); status("Connecting…") }
+        } else if (!step.passive) { phase(CentralPhase.CONNECTING); status("Connecting…") }
         retirement.whenIdle {
             if (desired == device && gatt == null) {
                 if (recovery.saved && !stillBonded(device)) {
                     desired = null
                     fail("Check Bluetooth and pairing on both devices, then tap Connect.")
-                } else openLink(device, step)
+                } else if (!waitOwned(device)) fail("Open Remote to reconnect.")
+                else openLink(device, step)
             }
         }
     }
     private fun openLink(device: BluetoothDevice, step: Step) {
         // Only a known, bonded player gets an OS-managed availability wait.
-        // Keep one client until its deadline instead of repeatedly scanning.
-        val waiting = step == Step.WAIT || step == Step.VISIBLE_WAIT
-        gatt = runCatching { device.connectGatt(context, waiting, cb, BluetoothDevice.TRANSPORT_LE) }.getOrNull()
+        // One Android autoConnect client. No polling or repeated scans.
+        gatt = runCatching { device.connectGatt(context, step.passive, cb, BluetoothDevice.TRANSPORT_LE) }.getOrNull()
         val current = gatt ?: return fail("Bluetooth connection could not start")
-        armSetupDeadline(current, when (step) {
-            Step.WAIT -> PlayerLinkRecovery.WAIT_MS
-            Step.VISIBLE_WAIT -> PlayerLinkRecovery.VISIBLE_WAIT_MS
-            else -> recovery.setupTimeoutMs
-        })
+        recovery.timeoutMs(step, connected = false)?.let { armSetupDeadline(current, it) }
+        if (step.passive) {
+            waitTicket = UUID.randomUUID().toString()
+            phase(CentralPhase.WAITING)
+            status(when (step) {
+                Step.SERVICE_WAIT -> "Remote will reconnect in the background when your player is nearby. Keep Bluetooth and phone control on."
+                Step.VISIBLE_WAIT -> "Keep Remote open. It will reconnect when your player is nearby with Bluetooth and phone control on."
+                else -> "If Companion stopped, reopen it once. Remote will try to reconnect automatically."
+            })
+        }
     }
     private fun armSetupDeadline(current: BluetoothGatt, timeoutMs: Long = recovery.setupTimeoutMs) {
         val ticket = ++setupGeneration
@@ -338,7 +363,7 @@ class BleCentral(private val context: Context, private val status: (String) -> U
         if (g != gatt) return
         check(procedures.begin(Operation.DISCOVER))
         phase(CentralPhase.CHECKING); status("Discovering service…")
-        if (!runCatching { g.discoverServices() }.getOrDefault(false)) fail("Service discovery could not start")
+        if (!runCatching { g.discoverServices() }.getOrDefault(false)) serviceUnavailable()
     }
     fun send(bytes: ByteArray, submitted: (() -> Unit)? = null, acknowledged: (() -> Unit)? = null) {
         check(established) { "Not connected" }
@@ -393,16 +418,21 @@ class BleCentral(private val context: Context, private val status: (String) -> U
         else "Keep Bluetooth on. Music commands won’t repeat.")
     }
 
+    private fun serviceUnavailable() =
+        fail("Player service unavailable. Open DAP Companion on the player.", missingService = true)
+
     private fun fail(reason: String, alreadyDisconnected: Boolean = false, pause: Pause = Pause.NONE,
-                     unavailable: Boolean = false) {
+                     unavailable: Boolean = false, missingService: Boolean = false) {
         val interrupted = interruptedSetup()
         val serviceRemoved = alreadyDisconnected && serviceReturn.awaitingReplacement
         clearLink(alreadyDisconnected, pause)
         val device = desired
-        val step = recovery.afterLoss(device != null && stillBonded(device), remoteVisible, unavailable, serviceRemoved)
+        val step = recovery.afterLoss(device != null && stillBonded(device), remoteVisible, unavailable, serviceRemoved,
+            serviceActive = unavailable && device != null && serviceOwnsPlayer(device))
         if (device == null || step == Step.STOP) {
             desired = null
-            phase(CentralPhase.FAILED)
+            // Keep the saved retry budget and any actual approval error intact.
+            phase(if (missingService && interrupted == null) CentralPhase.SERVICE_UNAVAILABLE else CentralPhase.FAILED)
             status(if (device != null && recovery.saved) "Couldn’t reach the saved player. Check Bluetooth and phone control in Companion, then tap Connect." else interrupted ?: reason)
             return
         }
@@ -432,6 +462,8 @@ class BleCentral(private val context: Context, private val status: (String) -> U
     }
     fun handshakeFailed() { if (established) fail("Approval check interrupted. Tap Connect to try again.") }
     fun pauseReconnection() {
+        waitTicket = null
+        pendingWait = null
         artwork.visible(false)
         approvedLink = false; serviceReturn.clear()
         desired = null; recovery.begin(false); stopScan()
@@ -442,7 +474,8 @@ class BleCentral(private val context: Context, private val status: (String) -> U
         pauseReconnection(); clearLink(); phase(CentralPhase.IDLE)
     }
     private fun clearLink(alreadyDisconnected: Boolean = false, pause: Pause = Pause.NONE) {
-        visibleWait = false
+        waitTicket = null
+        pendingWait = null
         artwork.visible(false)
         approvedLink = false; serviceReturn.clear()
         val old = gatt; gatt = null; rx = null; tx = null; established = false; linkConnected = false

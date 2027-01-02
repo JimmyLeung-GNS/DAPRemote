@@ -26,7 +26,9 @@ The DX340's installed Play Store package was observed; device certification, acc
 | Only one supported app enabled | Remote offers that app. The owner chooses any change of app. |
 | Neither app available | Companion can still report the connection. Player, Library and Queue explain what is missing. |
 
-On a second player, enable phone control and choose **Setup → Choose another player** on the phone. Search leaves the first player connected. **Stay with** closes the chooser. An explicit choice opens the new link. Pair locally and approve the phone on that player if required. **Used before** reflects recent connections and grants no access. Automatic reconnect targets only the last approved identity. Check both physical players after a return trip and after a phone restart.
+On a second player, enable phone control and choose **Setup → Choose another player** on the phone. Search leaves the first player connected. **Stay with** closes the chooser. In Remote 44 a [saved connection wait](connection-guide.md) can continue while you search. **Keep waiting for** dismisses the other choices. An explicit choice opens the new link. Pair locally and approve the phone on that player if required. **Used before** reflects recent connections and grants no access. Automatic reconnect targets only the last approved identity. Check both physical players after a return trip and after a phone restart.
+
+With an approved player connected, **Setup → Name this player** adds a phone-only label in Remote 44. Verify both players independently. Give each one a different label and restart the phone app. Search for the other player, then try matching labels. The action must still use the chosen device and current scan. Try a fresh installation on a separate test phone only if authorized. No name should transfer between phones.
 
 ### Inventory a second Android DAP without installing anything
 
@@ -34,10 +36,30 @@ Connect the intended DAP by USB with debugging already authorized. From the proj
 
 ```powershell
 python scripts/android-player-inventory.py --list
-python scripts/android-player-inventory.py --transport <current-number> --save
+python scripts/android-player-inventory.py --list --model DX180
+python scripts/android-player-inventory.py --transport <current-number> --model DX180 --save
 ```
 
 Replace `<current-number>` with the transport number next to the intended model. Use `--adb` with the local ADB executable path if needed. If two devices have the same model, isolate the intended one before choosing. Re-list after changing a cable. The reader selects one current ADB transport, checks the model, USB debugging interface and active Android user, and checks the endpoint again before publishing. It never launches an app, alters the radio or sends playback commands. Omit `--save` to print only. Saved JSON is under the ignored `artifacts/player-inventory/`. Review the build and model fields before sharing.
+
+Replace `DX180` with the exact Android model for a different player. Use quotes around a model containing spaces. The optional `--model` check refuses a mismatched transport or multiple matches before opening a device shell. On Windows, a filtered list with no eligible match also checks the USB interfaces for that model. An attached USB device alone does not establish debugging access or Bluetooth compatibility. See the [DX180 Windows check](test-results/2027-01-01-dx180.md).
+
+#### Check a live Android link without opening the apps
+
+List each model first. Substitute each device's current transport number in the last two commands. Use the connected player's exact model, even when testing another iBasso player.
+
+```text
+python scripts/android-player-inventory.py --list --model "Pixel 9a"
+python scripts/android-player-inventory.py --list --model DX340
+python scripts/android-player-inventory.py --transport <phone-number> --model "Pixel 9a" --link phone
+python scripts/android-player-inventory.py --transport <player-number> --model DX340 --link player
+```
+
+This mode counts the current Remote client or Companion server connections in the Android Bluetooth service. It requires `--model` and excludes `--source-package`. It discards addresses and unrelated clients. Older Android reports can supply connection ages in milliseconds. An unknown result means the registration could not be measured reliably. It is different from a registered app with zero connections. Count both sides separately. A second connection on the player does not identify a particular phone or Watch. Use the [connection report](connection-reports.md) to check authorization and command outcomes.
+
+#### Read the full inventory
+
+Run without `--link` for these sections.
 
 * **Minimum requirements** covers Companion’s API 31 floor and the exact Bluetooth LE feature. A pass permits further investigation. It does not test the installer, a peripheral advertisement or BLE control.
 * **Applications** reports the active user's installed and enabled state for Companion, Mango and Apple Music. A matching assisted version means the version pair is recognized by the existing adapter. The firmware, language, layout, permissions and actual playback are separate checks. A vendor music app outside this list still needs its own adapter.
@@ -78,6 +100,7 @@ Illustrative research,31 October2026; no market-share claim, purchase recommenda
 | Player | Established platform fact | Project status / next gate |
 | --- | --- | --- |
 | iBasso DX340 | Attached unit Android13/API33 | Partial physical evidence in the dated test reports; full acceptance incomplete |
+| iBasso DX180 | [iBasso lists Bluetooth 5.0](https://www.ibasso.com/uploadfiles/download/DX180userguide.pdf#page=6). Windows recognized the USB device. | [Android inventory blocked](test-results/2027-01-01-dx180.md#physical-inventory). Confirm the installed OS, Companion advertising and approved reconnect on this unit. |
 | HiBy R6III | Manufacturer manual specifies Android12 | Meets the stated OS floor only; BLE hosting, installed firmware, HiBy playback/browsing adapter and output all NOT TESTED. [HiBy manual](https://guide.hiby.com/en/docs/products/audio_player/hiby_r6iii/guide/) |
 | FiiO M23 | Manufacturer lists Android mode and Bluetooth audio/link features | Exact installed OS must be inventoried; audio/link features do not prove the project's custom GATT peripheral or iPhone path. No project adapter/hardware result. [FiiO specifications](https://fiio.com/m23_parameters) |
 | Shanling M5 Ultra | Manufacturer identifies its MTouch platform | Separate non-Android integration investigation; the current Android APK is not an established route. No vendor API or project hardware support verified. [Shanling introduction](https://newen.shanling.com/article-IntroM5Ultra.html) |

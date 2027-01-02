@@ -4,6 +4,52 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NearbyPlayersTest {
+    @Test fun staleTapFailsBeforeExpiryCallbackAndOldTimerCannotEraseNewScan() {
+        for (wait in listOf(null, "wait")) {
+            var now = 172L
+            val picker = NearbyPlayers { now }
+            val first = picker.begin("active", wait)
+            assertTrue(picker.offer(first, "other"))
+            assertTrue(picker.finish(first, true))
+            now += 59_999
+            assertFalse(picker.expire(first))
+            assertTrue(picker.permits(first, "active", "other", wait))
+            now++
+            assertFalse(picker.permits(first, "active", "other", wait))
+            assertTrue(picker.expire(first))
+            assertEquals("expired", picker.phase)
+            assertFalse(picker.offer(first, "late"))
+            val second = picker.begin("active", wait)
+            assertTrue(picker.offer(second, "other"))
+            assertTrue(picker.permits(second, "active", "other", wait))
+            assertTrue(picker.finish(second, true))
+            now += 60_001
+            assertFalse(picker.expire(first))
+            assertEquals("ready", picker.phase)
+            assertTrue(picker.expire(second))
+            assertFalse(picker.expire(second))
+        }
+    }
+
+    @Test fun recoveryOrAnotherWaitInvalidatesASelectionEvenForTheSamePlayer() {
+        val picker = NearbyPlayers()
+        val scan = picker.begin("DX340-id", wait = "first-wait")
+        assertFalse(picker.offer(scan, "DX340-id"))
+        assertTrue(picker.offer(scan, "DX180-id"))
+        assertTrue(picker.permits(scan, "DX340-id", "DX180-id", "first-wait"))
+        assertFalse(picker.permits(scan, "DX340-id", "DX180-id"))
+        assertFalse(picker.permits(scan, "DX340-id", "DX180-id", "next-wait"))
+        assertFalse(picker.permits(scan, "different", "DX180-id", "first-wait"))
+        assertTrue(picker.finish(scan, true))
+        assertTrue(picker.permits(scan, "DX340-id", "DX180-id", "first-wait"))
+        picker.clear()
+        assertFalse(picker.permits(scan, "DX340-id", "DX180-id", "first-wait"))
+        val live = picker.begin("DX340-id")
+        assertTrue(picker.offer(live, "DX180-id"))
+        assertFalse(picker.permits(live, "DX340-id", "DX180-id", "first-wait"))
+        assertTrue(picker.permits(live, "DX340-id", "DX180-id"))
+    }
+
     @Test fun onlyShowTheLastThreeBytesWhileChoosing() {
         val picker = NearbyPlayers()
         assertNull(picker.activeSuffix)

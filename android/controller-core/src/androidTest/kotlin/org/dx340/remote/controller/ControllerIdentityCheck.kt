@@ -11,13 +11,16 @@ import java.security.KeyStore
  * Never uses a physical player, real Bluetooth address, network or production app preferences. */
 class ControllerIdentityCheck : Instrumentation() {
     private var resume = false
+    private var waitCheck: SavedWaitCheck.Scenario? = null
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         resume = arguments?.getString("mode") == "resume"
+        waitCheck = SavedWaitCheck.Scenario.entries.firstOrNull { it.mode == arguments?.getString("mode") }
         start()
     }
 
     override fun onStart() {
+        waitCheck?.let { return SavedWaitCheck(this).run(it) }
         val result = Bundle()
         val success = runCatching {
             val prefs = targetContext.getSharedPreferences("identity-test", Context.MODE_PRIVATE)

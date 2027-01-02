@@ -479,7 +479,10 @@ def recovery(after, before=None):
                         restartOffers=sum(event['restart'] for event in changes),
                         scope='Changes in received player state. A new output revision does not identify '
                               'an accessory or prove which output was active. A baseline starts a comparison.')
-    return dict(baselineExcluded=before is not None, requests=len(rows), connectionEvents=len(phases),
+    # Count registrations including unsuccessful attempts. Only use the
+    # validated operation enum and the same interval as requestProblems.
+    return dict(baselineExcluded=before is not None, requests=len(rows),
+                operations=dict(Counter(row['operation'] for row in rows)), connectionEvents=len(phases),
                 historyTruncated=bool(after['evictedRequests'] or after['evictedConnections']
                                       or after.get('evictedPlayback', 0)),
                 playback=playback,
@@ -490,6 +493,7 @@ def recovery(after, before=None):
                 requestProblems=request_problems(rows), physicalRecovery='NOT_ADJUDICATED',
                 scope='A wait ends at the next distinct reported phase. Its cause and timer are unknown. '
                       'Attempts after failure are separate. The gap before a new attempt is excluded. '
+                      'Operations count registrations, including pending or failed requests. '
                       'Request numbers follow registration order within the retained interval. '
                       'Same operation and source do not identify the same action. '
                       'Phase spans include time the player may be absent. No proof of radio continuity, '

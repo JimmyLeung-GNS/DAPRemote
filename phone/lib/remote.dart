@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'account_backup.dart';
 import 'account_recovery.dart';
 import 'playback_progress.dart';
+import 'player_names.dart';
 import 'cover_store.dart';
 import 'lyrics.dart';
 import 'lyric_store.dart';
@@ -21,6 +22,7 @@ part 'personal_cover.dart';
 part 'library_artwork.dart';
 
 typedef Json = Map<String, dynamic>;
+typedef PlayerNameTarget = ({Object grant, String key});
 typedef CollectionTarget = ({
   String player,
   String source,
@@ -56,9 +58,17 @@ class Remote extends ChangeNotifier {
     this.bridge, {
     PlaybackProgress? progress,
     LyricStore? savedLyrics,
+    PlayerNames? playerNames,
     this.recoveryConfig = const RecoveryConfig(),
     this.recoveryTransport,
   }) : progress = progress ?? PlaybackProgress(),
+       _names =
+           playerNames ??
+           (bridge is NativeBridge
+               ? PlayerNames(
+                   () async => await bridge.call('privacyDirectory') as String?,
+                 )
+               : null),
        savedLyrics =
            savedLyrics ??
            (bridge is NativeBridge
@@ -2713,6 +2723,9 @@ class Remote extends ChangeNotifier {
   bool _cancelling = false;
   Json connectionSetup = {};
   bool _dispatchingConnection = false;
+  Object? _nearbyDispatch;
+  final _retiredSearches = <String>{};
+  bool get nearbyActionPending => _nearbyDispatch != null;
   int _connectionGeneration = 0;
   Object _connectionGesture = Object();
   Object get connectionGesture => _connectionGesture;
@@ -2755,9 +2768,68 @@ class Remote extends ChangeNotifier {
     };
   }
 
-  String get savedPlayerName => textValue(connectionSetup['savedName']).isEmpty
-      ? 'player'
-      : textValue(connectionSetup['savedName']);
+  final PlayerNames? _names;
+  Object _nameGrant = Object();
+  Future<void> _restoreNames() async {
+    final names = _names;
+    if (names == null || names.ready || _disposed) return;
+    await names.load();
+    if (!_disposed && names.ready) notifyListeners();
+  }
+
+  String get bluetoothName => PlayerNames.display(
+    textValue(connectionSetup['savedName']),
+    fallback: 'player',
+  );
+
+  String? get playerNickname {
+    if (!hasSavedPlayer || connectionSetup['needsAppSetup'] == true) {
+      return null;
+    }
+    final scope = textValue(connectionSetup['savedNameScope']);
+    if (authorized && _coverScope != scope) return null;
+    return _names?[scope];
+  }
+
+  String get savedPlayerName => playerNickname ?? bluetoothName;
+
+  String? nearbyNickname(Json row) {
+    if (row['known'] != true) return null;
+    return _names?[textValue(row['nameScope'])];
+  }
+
+  // A name is local presentation only. Capture the grant AND display key.
+  // A returning player with the same address still gets a new grant.
+  PlayerNameTarget? get nameTarget {
+    if (_disposed ||
+        !_foreground ||
+        _tab != 3 ||
+        _names?.ready != true ||
+        !authorized ||
+        connectionSetup['phase'] != 'connected' ||
+        !hasSavedPlayer ||
+        _cancelling ||
+        nearbyTicket.isNotEmpty ||
+        connectionSetup['needsAppSetup'] == true ||
+        !PlayerNames.validScope(_coverScope) ||
+        _coverScope != connectionSetup['savedNameScope']) {
+      return null;
+    }
+    return (grant: _nameGrant, key: _coverScope);
+  }
+
+  Future<bool> namePlayer(PlayerNameTarget target, String name) async {
+    if (target != nameTarget) return false;
+    final saved = await _names!.save(
+      target.key,
+      name,
+      () => target == nameTarget,
+    );
+    if (_disposed || target != nameTarget) return false;
+    if (saved) notifyListeners();
+    return saved;
+  }
+
   bool get canRequestControl =>
       controlRequestAvailable && !authorized && !busy && !_dispatchingControl;
   bool _dispatchingMutation = false;
@@ -4857,6 +4929,7 @@ class Remote extends ChangeNotifier {
       library['nextPage'] is num ? (library['nextPage'] as num).toInt() : null;
 
   Future<void> start() async {
+    unawaited(_restoreNames());
     if (bridge is NativeBridge) {
       unawaited(updateSearchPrivacy());
       unawaited(
@@ -4931,6 +5004,9 @@ class Remote extends ChangeNotifier {
       final previousQueue = _queueTarget;
       final previousRows = queue;
       final wasAuthorized = authorized;
+      final previousWait = waitTicket;
+      final previousSearch = nearbyTicket;
+      final previousSetup = connectionSetup;
       if (wasAuthorized && data['authorized'] == false) {
         _rememberInterruptedSection();
         _rememberFolder();
@@ -4949,14 +5025,44 @@ class Remote extends ChangeNotifier {
       // or Disconnect across an authorization or player change.
       if (wasAuthorized != authorized || previousPlayer != _coverScope) {
         _connectionGesture = Object();
+        _nameGrant = Object();
       }
+      final changedLink =
+          wasAuthorized != authorized ||
+          previousPlayer != _coverScope ||
+          previousWait != waitTicket;
+      if (changedLink) _nearbyDispatch = null;
       mutationPending = data['mutationPending'] == true;
       _volumeReadPending = data['volumeReadPending'] == true;
       _stateReadPending = data['stateReadPending'] == true;
       _acceptVolumeSample(textValue(data['stateSampleId']));
       status = data['status'];
       sources = objects(data['sources']);
-      devices = objects(data['devices']);
+      // A snapshot may already be on the event channel when the user
+      // cancels. Still process playback and grant changes, but never let
+      // that search overwrite a new set of choices or revive its buttons.
+      final incomingSearch = textValue(connectionSetup['nearbyTicket']);
+      if (changedLink) _retireSearch(previousSearch);
+      if (incomingSearch.isNotEmpty &&
+          _retiredSearches.contains(incomingSearch)) {
+        if (!changedLink && previousSearch.isNotEmpty) {
+          for (final key in ['nearbyTicket', 'nearbyPhase', 'activeSuffix']) {
+            connectionSetup[key] = previousSetup[key];
+          }
+        } else {
+          _clearSearchResults();
+        }
+      } else {
+        if (previousSearch != nearbyTicket) _retireSearch(previousSearch);
+        // Expiry retires the alternatives, never the link or the saved wait.
+        // Even a queued ready snapshot must not re-enable an old choice.
+        if (nearbyPhase == 'expired') {
+          _retireSearch(nearbyTicket);
+          devices = [];
+        } else {
+          devices = objects(data['devices']);
+        }
+      }
       final reset =
           previousScope != scope ||
           previousPlayer != _coverScope ||
@@ -5200,6 +5306,8 @@ class Remote extends ChangeNotifier {
   }
 
   void _retireConnection() {
+    _retireSearch(textValue(connectionSetup['nearbyTicket']));
+    _clearSearchResults();
     _endAccount();
     connectionSetup = {...connectionSetup}
       ..remove('testCode')
@@ -5232,8 +5340,10 @@ class Remote extends ChangeNotifier {
     controlRequestAvailable = false;
     _connectionGeneration++;
     _connectionGesture = Object();
+    _nameGrant = Object();
     _playerPictureGrant = Object();
     _dispatchingConnection = false;
+    _nearbyDispatch = null;
     _dispatchingControl = false;
     progress.invalidate();
     mutationPending = false;
@@ -5331,6 +5441,7 @@ class Remote extends ChangeNotifier {
   }
 
   void setForeground(bool value) {
+    if (value) unawaited(_restoreNames());
     if (value && !_disposed && bridge is NativeBridge) {
       if (lyricLookup.privacy == SearchPrivacy.unavailable) {
         unawaited(updateSearchPrivacy());
@@ -5345,6 +5456,7 @@ class Remote extends ChangeNotifier {
     }
     if (_foreground && !value) {
       if (nearbyTicket.isNotEmpty) unawaited(cancelNearby(nearbyTicket));
+      _nameGrant = Object();
       _readerLifetime = Object();
       _endCoverRead();
       _coverSearch = null;
@@ -5404,28 +5516,51 @@ class Remote extends ChangeNotifier {
     }
   }
 
-  String get nearbyTicket =>
-      authorized ? textValue(connectionSetup['nearbyTicket']) : '';
+  // Only the native stack knows when the saved link has a passive wait
+  // outstanding. A new wait for the same player must invalidate old taps.
+  String get waitTicket {
+    if (connectionPhase != 'waiting' ||
+        !hasSavedPlayer ||
+        !resumeOnOpen ||
+        connectionSetup['needsAppSetup'] == true ||
+        _cancelling) {
+      return '';
+    }
+    final value = textValue(connectionSetup['waitTicket']);
+    return RegExp(
+          r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$',
+        ).hasMatch(value)
+        ? value
+        : '';
+  }
+
+  String get nearbyTicket => authorized || waitTicket.isNotEmpty
+      ? textValue(connectionSetup['nearbyTicket'])
+      : '';
   String get nearbyPhase =>
       nearbyTicket.isNotEmpty ? textValue(connectionSetup['nearbyPhase']) : '';
   bool get canSearchNearby =>
       !_disposed &&
       _foreground &&
       _tab == 3 &&
-      authorized &&
       !busy &&
+      _nearbyDispatch == null &&
       !_dispatchingConnection &&
-      RegExp(r'^[0-9a-f]{32}$').hasMatch(_coverScope);
+      (waitTicket.isNotEmpty ||
+          authorized && RegExp(r'^[0-9a-f]{32}$').hasMatch(_coverScope));
 
-  // Only search beside the current connection. The ordinary onboarding
-  // search explicitly disconnects and must never be used as a fallback.
-  Future<void> searchNearby(Object grant) async {
+  // Keep the active link or its original retry running. Never fall back
+  // to onboarding, which deliberately disconnects the saved player.
+  Future<void> searchNearby(Object grant, {String wait = ''}) async {
     if (!canSearchNearby ||
         !identical(grant, connectionGesture) ||
+        wait != waitTicket ||
         nearbyPhase == 'searching') {
       return;
     }
-    await _nearbyAction('searchNearby', {'player': _coverScope});
+    await _nearbyAction('searchNearby', {
+      if (wait.isNotEmpty) 'wait': wait else 'player': _coverScope,
+    });
   }
 
   Future<void> switchPlayer(String ticket, String id) async {
@@ -5443,35 +5578,52 @@ class Remote extends ChangeNotifier {
   }
 
   Future<void> _nearbyAction(String method, Json args) async {
-    final ticket = ++_connectionGeneration;
-    _dispatchingConnection = true;
+    // A nearby search never enters 'preparing' or replaces a saved wait.
+    // In particular, Cancel must stay usable while native discovery starts.
+    final request = _nearbyDispatch = Object();
     error = null;
     notifyListeners();
     try {
       await bridge.call(method, args);
     } catch (issue) {
-      if (!_disposed && ticket == _connectionGeneration) {
+      if (!_disposed && identical(request, _nearbyDispatch)) {
         error = issue is PlatformException && issue.message != null
             ? issue.message
             : 'Couldn’t reach that player. Search again in Setup.';
       }
     } finally {
-      if (!_disposed && ticket == _connectionGeneration) {
-        _dispatchingConnection = false;
+      if (!_disposed && identical(request, _nearbyDispatch)) {
+        _nearbyDispatch = null;
         notifyListeners();
       }
     }
   }
 
-  Future<void> cancelNearby(String ticket) async {
-    if (_disposed || ticket.isEmpty || ticket != nearbyTicket) return;
-    // Invalidate a held tap locally before the native scan stops.
+  void _retireSearch(String ticket) {
+    if (ticket.isEmpty) return;
+    _retiredSearches.add(ticket);
+    // Keep only a short history of native search IDs in memory.
+    if (_retiredSearches.length > 8) {
+      _retiredSearches.remove(_retiredSearches.first);
+    }
+  }
+
+  void _clearSearchResults() {
     connectionSetup = {
       ...connectionSetup,
       'nearbyTicket': '',
       'nearbyPhase': '',
+      'activeSuffix': '',
     };
     devices = [];
+  }
+
+  Future<void> cancelNearby(String ticket) async {
+    if (_disposed || ticket.isEmpty || ticket != nearbyTicket) return;
+    // Invalidate a held tap locally before the native scan stops.
+    _retireSearch(ticket);
+    _nearbyDispatch = null;
+    _clearSearchResults();
     await invoke('cancelNearby', {'ticket': ticket});
   }
 
@@ -5734,6 +5886,7 @@ class Remote extends ChangeNotifier {
   /// Sync navigation after restoration without replaying an action.
   void restoreTab(int index) {
     if (_tab == index || index < 0 || index > 3) return;
+    _nameGrant = Object();
     if (index != 3 && nearbyTicket.isNotEmpty) {
       unawaited(cancelNearby(nearbyTicket));
     }
@@ -5760,6 +5913,7 @@ class Remote extends ChangeNotifier {
   /// requires the player's explicit wake option and section support.
   Future<void> enterTab(int index) async {
     if (_tab != index) {
+      _nameGrant = Object();
       if (index != 3 && nearbyTicket.isNotEmpty) {
         unawaited(cancelNearby(nearbyTicket));
       }

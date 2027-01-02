@@ -271,6 +271,44 @@ void main() {
     );
 
     testWidgets(
+      '$platform switch from the current tab without a reconnect or a stale tap',
+      (tester) async {
+        final bridge = ConnectionBridge();
+        final remote = Remote(bridge);
+        await launch(tester, remote);
+        for (final tab in ['Player', 'Library', 'Queue', 'Setup']) {
+          remote.accept(setupSnapshot('idle'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(tab).last);
+          await tester.pumpAndSettle();
+          bridge.calls.clear();
+          final choose = find.text('Choose another player');
+          expect(choose.hitTestable(), findsOneWidget);
+          final press = await tester.startGesture(tester.getCenter(choose));
+          remote.accept(setupSnapshot('connected'));
+          remote.accept(setupSnapshot('idle'));
+          await press.up();
+          await tester.pumpAndSettle();
+          expect(bridge.calls, isEmpty);
+          await tester.tap(choose);
+          await tester.pumpAndSettle();
+          expect(bridge.calls, ['permissions', 'searchPlayers']);
+          remote.accept(
+            setupSnapshot('choosing')
+              ..['devices'] = [
+                {'id': 'abc123', 'name': 'Player'},
+              ],
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Connect to Player · abc123'), findsOneWidget);
+          expect(bridge.calls, hasLength(2));
+        }
+        await tester.pumpWidget(const SizedBox());
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
+    testWidgets(
       '$platform saved player reconnects from any destination without visiting Setup',
       (tester) async {
         final bridge = ConnectionBridge();

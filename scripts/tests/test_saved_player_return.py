@@ -478,19 +478,21 @@ class LatePlayerReturn(unittest.TestCase):
         with patch.object(m.time, 'monotonic', side_effect=times), patch.object(m.time, 'sleep'):
             m.observe_authorization(self.phone, self.player, '24', '17', '12.000', '32.000', 0, self.trial)
 
-    def test_extra_deadline_is_bound_to_the_mobile_fixture(self):
+    def test_observation_limit_is_independent_of_the_active_phone_wait(self):
         fixture = Path(__file__).parents[2] / 'protocol/fixtures/saved-player-return.json'
         cases = json.loads(fixture.read_text(encoding='utf8'))
         visible = next(row for row in cases['cases'] if row['begin'] == 'resume' and row['visible']
                        and row['unavailable'] and 'change' not in row)
         self.assertEqual([s.lower() for s in m.COLD_RECOVERY] + ['stop'], visible['expected'])
-        self.assertEqual(m.EXTRA_SECONDS * 1000, cases['visibleWaitMs'])
+        self.assertEqual(m.EXTRA_SECONDS * 1000, cases['observerExtraMs'])
+        self.assertEqual('leave_or_cancel', cases['phoneVisibleWaitEndsOn'])
 
     def test_quick_launch_does_not_need_phone_polling(self):
         self.player.events.return_value = PLAYER
         self.observe()
         self.assertFalse(self.phone.mock_calls)
         self.assertNotIn('extendedObservation', self.trial)
+        self.assertNotIn('observedWait', self.trial)
 
     def test_extra_wait_can_observe_one_late_return_without_a_relaunch(self):
         self.player.events.side_effect = [[], [], PLAYER]
@@ -500,7 +502,8 @@ class LatePlayerReturn(unittest.TestCase):
         self.player.events.assert_called_with('32.000', '17')
         self.player.shell.assert_not_called()
         self.phone.shell.assert_not_called()
-        result = m.verify_exchange(True, self.trace + COLD, PLAYER, extended=True)
+        self.assertEqual(self.trial['observedWait'], 'VISIBLE_WAIT')
+        result = m.verify_exchange(True, self.trace + COLD, PLAYER, observed_wait=self.trial['observedWait'])
         self.assertFalse(result['firstAttempt'])
         self.assertEqual(result['recoverySteps'], 5)
         summary = m.summarize([dict(self.trial, **result, mode='cold', eventMs=128000, verified=True)])
@@ -512,11 +515,32 @@ class LatePlayerReturn(unittest.TestCase):
             with self.subTest(steps=steps), self.assertRaisesRegex(m.CheckFailed, 'Incomplete late'):
                 m.verify_exchange(True, steps + COLD, PLAYER, extended=True)
 
+    def test_android_connection_service_can_own_only_the_last_request(self):
+        pending = [('LINK_RECOVERY', 'SERVICE_WAIT')]
+        self.phone.events.return_value = self.trace[:-1] + pending
+        self.player.events.side_effect = [[], [], PLAYER]
+        self.observe(124, 125, 125.5)
+        self.assertTrue(self.trial['extendedObservation'])
+        self.assertEqual(m.recovery_steps(self.phone.events.return_value), m.SERVICE_RECOVERY)
+        self.assertEqual(self.trial['observedWait'], 'SERVICE_WAIT')
+        result = m.verify_exchange(True, self.phone.events.return_value + COLD, PLAYER,
+                                   observed_wait=self.trial['observedWait'])
+        self.assertEqual(result['recoverySteps'], 5)
+        for invalid in (pending, self.trace + pending, self.trace[:-1] + pending * 2):
+            with self.assertRaises(m.CheckFailed):
+                m.recovery_steps(invalid)
+
+    def test_late_return_must_match_the_wait_seen_at_the_deadline(self):
+        for owner, final in [('SERVICE_WAIT', m.COLD_RECOVERY), ('VISIBLE_WAIT', m.SERVICE_RECOVERY)]:
+            phone = [('LINK_RECOVERY', step) for step in final] + COLD
+            with self.subTest(owner=owner), self.assertRaisesRegex(m.CheckFailed, 'wait changed'):
+                m.verify_exchange(True, phone, PLAYER, observed_wait=owner)
+
     def test_recovery_cannot_straddle_or_follow_the_authorization(self):
         for after in (1, 2):
             phone = self.trace[:-1] + COLD[:after] + self.trace[-1:] + COLD[after:]
             with self.subTest(after=after), self.assertRaisesRegex(m.CheckFailed, 'Another recovery'):
-                m.verify_exchange(True, phone, PLAYER, extended=True)
+                m.verify_exchange(True, phone, PLAYER, observed_wait='VISIBLE_WAIT')
 
     def test_ordinary_deadline_without_visible_wait(self):
         for steps in ([], self.trace[:-1]):

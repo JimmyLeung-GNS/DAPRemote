@@ -1,6 +1,8 @@
 {
   "waitMs": 60000,
-  "visibleWaitMs": 180000,
+  "phoneVisibleWaitEndsOn": "leave_or_cancel",
+  "watchVisibleWaitMs": 180000,
+  "observerExtraMs": 180000,
   "cases": [
     {"name":"open saved phone while the player is not yet available","begin":"resume","visible":true,"unavailable":true,"expected":["find_saved","final","wait","last_direct","visible_wait","stop"]},
     {"name":"visible after an approved connection drops","begin":"authorized","visible":true,"unavailable":true,"expected":["direct","find_saved","final","wait","last_direct","visible_wait","stop"]},

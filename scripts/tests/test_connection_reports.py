@@ -131,6 +131,53 @@ class HistoryTests(unittest.TestCase):
 
 
 class ReportsTest(unittest.TestCase):
+    def test_recovery_counts_every_registered_operation_only_after_the_baseline(self):
+        def applied(n, operation):
+            return row(f'private-{n}', operation=operation, result='result',
+                       terminalApplied=True, finishedAfterMs=13)
+        baseline = report([applied(1, 'HELLO'), applied(2, 'AUTHORIZE')])
+        wake = dict(baseline, requests=baseline['requests'] + [
+            applied(3, 'SUBSCRIBE_STATE'), applied(4, 'GET_STATE')])
+        fresh = dict(wake, requests=wake['requests'] + [
+            applied(5, 'HELLO'), applied(6, 'AUTHORIZE'), applied(7, 'GET_STATE')])
+        for platform in ('android', 'ios'):
+            if platform == 'ios':
+                for sample in (baseline, wake, fresh):
+                    sample.update(platform='ios', app={'id': 'fixture.app', 'versionName': '1', 'versionCode': '45'},
+                                  os={'version': 'fixture', 'model': 'fixture'})
+            with self.subTest(platform=platform):
+                self.assertEqual(reports.recovery(wake, baseline)['operations'], {'SUBSCRIBE_STATE': 1, 'GET_STATE': 1})
+                self.assertEqual(reports.recovery(fresh, wake)['operations'],
+                                 {'HELLO': 1, 'AUTHORIZE': 1, 'GET_STATE': 1})
+                self.assertEqual(reports.recovery(fresh, fresh)['operations'], {})
+                counts = reports.recovery(fresh)['operations']
+                self.assertEqual(counts, {'HELLO': 2, 'AUTHORIZE': 2, 'SUBSCRIBE_STATE': 1, 'GET_STATE': 2})
+                self.assertEqual(sum(counts.values()), 7)
+
+    def test_recovery_keeps_repeated_and_unfinished_actions_visible_without_identifiers(self):
+        trial = report([row('private-1', operation='AUTHORIZE', result='error', error='private error'),
+                        row('private-2', operation='AUTHORIZE', result='result', terminalApplied=True),
+                        row('private-3', operation='NEXT', result='timeout', accepted=True),
+                        row('private-4', operation='NEXT'), row('private-5', operation='OTHER')])
+        result = reports.recovery(trial)
+        self.assertEqual(result['operations'], {'AUTHORIZE': 2, 'NEXT': 2, 'OTHER': 1})
+        self.assertTrue(result['requestProblems'])
+        self.assertNotIn('private', json.dumps(result))
+        self.assertEqual(result['physicalRecovery'], 'NOT_ADJUDICATED')
+        with self.assertRaises(reports.ReportError):
+            reports.recovery(report([row(operation='private command')]))
+
+    def test_recovery_counts_a_rolling_window_without_recounting_late_receipts(self):
+        done = row('prior', operation='GET_STATE', result='result', terminalApplied=True, finishedAfterMs=10)
+        baseline = dict(report([row('old', operation='HELLO', result='timeout'), done]), capacity=2)
+        after = dict(baseline, evictedRequests=1, requests=[dict(done, writeAcknowledgedAfterMs=7),
+                                                            row('new', operation='GET_QUEUE')])
+        result = reports.recovery(after, baseline)
+        self.assertTrue(result['historyTruncated'])
+        self.assertEqual(result['operations'], {'GET_QUEUE': 1})
+        with self.assertRaises(reports.ReportError):
+            reports.recovery(dict(after, evictedRequests=3), baseline)
+
     def test_source_output_and_link_are_distinct_in_a_shared_native_fixture(self):
         path = Path(__file__).resolve().parents[2] / 'protocol/fixtures/request-journal.json'
         case = next(c for c in json.loads(path.read_text(encoding='utf8')) if 'playback' in c['expected'])

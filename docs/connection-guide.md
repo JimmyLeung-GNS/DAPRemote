@@ -8,7 +8,17 @@ The [privacy build](privacy-and-security.md) advertises the service without the 
 
 **Use more than one player.** In DAP Remote, open **Setup → Choose another player**. Leave Bluetooth on and run DAP Companion on the other player. Your current player stays connected while the phone searches. Select a result to move the controls, or tap **Stay with** to cancel. A new player still needs pairing, installation verification and local approval on that player. The phone remembers the last approved player for automatic reconnection. Switching controls does not move the music or stop playback on the first player.
 
-**If two players have the same name**, compare the short codes beside **Stay with** and **Switch to**. If two results also share an ending, the number distinguishes them for that search. **Used before** means the phone remembers a previous connection. The player still decides whether to grant access. If you are unsure which player to choose, cancel with **Stay with**.
+**If your saved player is away.** In Remote 44 or later, tap **Choose another player** from the disconnected Player, Library, Queue or Setup screen. The phone searches for about ten seconds. It waits for you to choose a result, even if it finds only one. A new player still needs pairing and approval.
+
+**During automatic reconnection**, the same button appears while the phone waits for your saved player. The phone keeps trying it on the original schedule. **Keep waiting for** closes the search. **Cancel connection** also stops automatic reconnection until you connect again. If the saved player returns during the search, its connection takes priority and the other choices disappear. During a direct retry the chooser may be unavailable briefly.
+
+**If you leave the list open**, Remote 45 clears the other choices one minute after a successful search ends. Tap **Search again** to see which players are still nearby. Your current player stays connected or keeps its place in the saved connection attempt. The phone does not run more searches on its own.
+
+**Give a player a name on your phone.** In Remote 44 or later, connect to an approved player and open **Setup → Name this player**. Enter up to 32 characters, such as “Pocket” or “Desk”, and tap **Save**. The name works offline on this phone. It appears on Player, when reconnecting and beside recognized devices in search. To undo it, connect to that player and choose **Setup → Edit player name → Use Bluetooth name**. Each phone has its own names. The player's Bluetooth name and the other remotes stay the same.
+
+**If two players have the same name**, compare the short codes beside **Stay with**, **Keep waiting for** and **Switch to**. These labels help you distinguish devices on this phone. Use the separate pairing and approval codes to confirm identity. If two results also share an ending, the number distinguishes them for that search. **Used before** means the phone remembers a previous connection. The player still decides whether to grant access. If you are unsure which player to choose, close the search.
+
+**If the search fails in Remote 44 or later.** **No players found** means the search finished without a match. **Companion unavailable** means the connection reached a device but Remote could not open the required Bluetooth service. Bring the player near the phone, check Bluetooth on both and open DAP Companion to check phone control. Tap **Search again** on the phone. To go back to a previously verified player, use **Connect to** with its name if offered. You can leave the existing pairings in place.
 
 **Use more than one remote.** With the shared-control Companion, open Remote on each approved phone or Watch. Leave the first one connected. Check the connection count in Companion and wait for the current track and level on each remote. If two actions overlap, the player may be busy. Wait for a fresh reading before acting again. Disconnecting one remote leaves others connected. With **Add phone**, the player handles one new approval at a time. Existing remotes can stay connected. The separate computer and sign-in methods require an idle player.
 
@@ -17,12 +27,13 @@ Once phone control is ready, press **Home** or **Back**, or choose **Keep runnin
 | What happened | How to reconnect |
 | --- | --- |
 | You left Companion with Home, Back or its background button | Open Remote. Leave the player in your bag. |
-| You turned off Bluetooth on the player | Turn it back on. Companion becomes available again while its service is running. You can also open Remote first. Leave it open while the player starts. |
+| You turned off Bluetooth on the player | Turn it back on. Companion becomes available again while its service is running. On Android with Remote 46 or later, a saved connection can return while you use another app. |
 | Companion says **Restoring phone control** | Leave Bluetooth on. Companion will try again automatically. You can close its window. |
 | Companion says **Bluetooth needs a restart** | Reopen Companion once after a temporary failure. If the message remains, tap **Restart phone control** and then Connect on the phone. |
 | Remote shows **Reconnecting** | Give it a moment. Remote retries by itself. If you cancel, tap **Connect** when you want control again. |
-| Remote shows **Waiting for DX340** | On Android, returning from Home keeps the first one-minute wait running. If Remote asks you to keep it open for up to three more minutes, stay in the app. Leaving during that extra wait ends it. Open Remote to try again. |
-| Remote was in the background when the connection broke | Open Remote first. If its background wait ended, opening it starts a fresh attempt. Leave the player asleep unless Companion actually stopped. |
+| Remote shows **Waiting for DX340** | Keep Bluetooth and phone control on. On Android with Remote 46 or later, you can go to Home. The running connection service waits for your saved player, even after several minutes. If the phone shows **Keep Remote open**, leave Remote visible for this last wait. |
+| Android stopped Remote or you force-stopped it | Open Remote once to restart the saved connection. **Cancel connection** and **Disconnect** still require a deliberate Connect. |
+| Remote was in the background when the connection broke | On Android, check the **DAP Remote** notification. If it says **Waiting for your player**, bring the player nearby and leave the screen off. If the wait ended, open Remote once. Leave the player asleep unless Companion stopped. |
 | The player stopped the app | Reopen Companion once. If it says **Phone control will resume when Bluetooth is on**, you can press Back. Turn Bluetooth on and open Remote on the phone. If you previously chose Disconnect, tap **Connect**. |
 | You chose **Disconnect** or **Cancel connection** on the phone | Tap the saved player’s **Connect** button to start again. Your approval is retained. |
 | You chose **Stop phone control** in the player notification or **Stop Bluetooth remote** in Advanced | Choose **Enable phone control** on the player. Stopping is remembered across launches. |
@@ -74,7 +85,7 @@ If the window expires, reopen phone setup on the player and retry **Connect** if
 
 **If Bluetooth drops in a Music folder**, leave Remote on **Library**. During an automatic retry the checked songs stay in place and are temporarily unavailable. The × beside **Reconnecting** cancels the connection. Once the same folder returns, tap a song to play it. Remote clears the search and drops any tap made during the interruption.
 
-**If the phone was asleep**, open Remote first. It can reconnect when it opens even if it stopped trying in the background. If **Connect** stays on screen, tap it once. A manual connection starts fresh.
+**If the phone was asleep**, Android Remote 46 can already be connected when you return. Open Remote to use the controls. If the phone stopped waiting, opening the app retries the saved connection. If **Connect** stays on screen, tap it once.
 
 **If the list starts halfway through a folder**, tap **Show entire folder**. Remote reads the first page of that same folder. Keep scrolling to load more songs. If the list is empty, tap **Open Music folders**. You can also tap **Library** again on an empty or expired Music page to return to the shared Music folder. None of these steps starts playback.
 

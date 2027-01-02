@@ -42,7 +42,7 @@ private const val LOST_REPLY_STATUS = "No reply. Checking the player without rep
 private const val MANGO_STOPPED_STATUS = "Mango stopped. Try Local folders or refresh Mango’s music index."
 
 @SuppressLint("MissingPermission")
-class RemoteModel(private val context: Context) {
+class RemoteModel(private val context: Context, private val connectionServiceActive: () -> Boolean = { false }) {
     // The retained native reference client has no interactive attestation UI.
     @Suppress("DEPRECATION")
     private val appVersion by lazy { context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode }
@@ -116,10 +116,12 @@ class RemoteModel(private val context: Context) {
     private val queueLocations = mutableMapOf<String, QueueLocation>()
     private var activeQueueId: String? = null
     private val devices = linkedMapOf<String, BluetoothDevice>()
-    private val nearby = NearbyPlayers()
+    private val nearby = NearbyPlayers(android.os.SystemClock::elapsedRealtime)
+    private var nearbyExpiry: Runnable? = null
     private val connectionPreferences = context.getSharedPreferences("approved-player", Context.MODE_PRIVATE)
+    private var discoveryIssue: String? = null
     private var connectionPhase = "idle"
-        set(value) { field = value; journal.phase(value) }
+        set(value) { field = value; discoveryIssue = null; journal.phase(value) }
     private var discoveryGeneration = 0L
     private val approvalRetry = ApprovalRetry()
     private var approvalCheck: Runnable? = null
@@ -129,7 +131,10 @@ class RemoteModel(private val context: Context) {
     val found get() = devices.values.toList()
     private var automaticSearch = false
     private val ble: BleCentral = BleCentral(context, { status = it; update() }, ::discovered, { beginSetupDeadline(); send("HELLO", bootstrap = true) }, ::receive,
-        phase = ::centralPhaseChanged, interruptedSetup = { ConnectionSetupDeadline.interrupted(connectionPhase) }) {
+        phase = ::centralPhaseChanged, interruptedSetup = { ConnectionSetupDeadline.interrupted(connectionPhase) },
+        serviceOwnsPlayer = { device ->
+            connectionServiceActive() && resumeOnOpen && bluetoothReady && savedId == device.address
+        }) {
         verifyingAccount = false
         if (appAuth != null) {
             account.cancel()
@@ -175,18 +180,26 @@ class RemoteModel(private val context: Context) {
     private fun bluetoothOn() = bluetoothAccess() && runCatching { context.getSystemService(BluetoothManager::class.java).adapter?.isEnabled == true }.getOrDefault(false)
     val bluetoothReady get() = bluetoothOn()
     private val supportsBle = context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
-    /** Keep foreground ownership for a live link or bounded connection work only. */
+    /** Live link, active setup, or a saved player pending with Android. */
     internal val needsConnectionService get() = bluetoothReady && (authorized ||
         connectionPhase in setOf("searching", "connecting", "retrying", "waiting", "approval", "busy", "switching"))
     // Local cache partition only. Never include this identifier in BLE requests or reports.
     private val coverScope: String? get() = if (!authorized) null else ble.connectedDevice?.address?.let(RecentPlayers::scope)
     private val savedId get() = connectionPreferences.getString("id", null)
+    private val waitTicket: String? get() = ble.waitTicket?.takeIf {
+        connectionPhase == "waiting" && !authorized && !canRequestControl && resumeOnOpen &&
+            bluetoothReady && ble.connectedDevice?.address == savedId && savedId != null
+    }
     // UI/reconnect preference only. Companion independently verifies every request.
     private val needsAppSetup get() = savedId != null &&
         connectionPreferences.getString("appAuth", null) != InstallationRequest.VERSION
     private val recent get() = connectionPreferences.getString("recentPlayers", null)
-    fun knownPlayer(device: BluetoothDevice) = device.address == savedId ||
-        RecentPlayers.scope(device.address) in recent.orEmpty().take(8 * 33).split(',')
+    // Local phone labels only. Never use a label or its key for authorization.
+    fun knownNameScope(device: BluetoothDevice): String? {
+        val id = device.address
+        val scope = RecentPlayers.scope(id)
+        return scope.takeIf { id == savedId || it in recent.orEmpty().take(8 * 33).split(',') }
+    }
     val connectionSetup: JSONObject get() = JSONObject()
         .put("installationID", pendingInstallationID?.takeIf { connectionPhase == "certificate" && !authorized && bluetoothReady })
         .put("directStep", directStep?.takeIf { !authorized && bluetoothReady })
@@ -204,6 +217,9 @@ class RemoteModel(private val context: Context) {
         .put("verificationCode", if (connectionPhase == "approval" && !account.pending && !verifyingAccount && directStep == null && !needsCertificate && !authorized && bluetoothReady)
             appAuth?.verificationCode else null)
         .put("coverScope", coverScope)
+        .put("savedNameScope", if (needsAppSetup) null else savedId?.let(RecentPlayers::scope))
+        .put("waitTicket", waitTicket)
+        .put("discoveryIssue", discoveryIssue?.takeIf { bluetoothReady && connectionPhase == "failed" })
         .put("activeSuffix", nearby.activeSuffix)
         .put("nearbyPhase", nearby.phase).put("nearbyTicket", nearby.ticket)
         .put("phase", when { !supportsBle -> "unsupported"; !bluetoothAccess() -> "permission"; !bluetoothOn() -> "bluetoothOff"; authorized -> "connected"; canRequestControl -> "busy"; else -> connectionPhase })
@@ -257,18 +273,23 @@ class RemoteModel(private val context: Context) {
         }
     }
     private fun centralPhaseChanged(value: CentralPhase) {
+        // The returning player wins, even before the service handshake.
+        if (connectionPhase == "waiting" && value != CentralPhase.WAITING) endNearby()
         connectionPhase = when (value) {
             CentralPhase.SEARCHING -> "searching"
             CentralPhase.CONNECTING, CentralPhase.CHECKING -> "connecting"
             CentralPhase.RETRYING -> "retrying"
             CentralPhase.WAITING -> "waiting"
-            CentralPhase.FAILED -> "failed"
+            CentralPhase.SERVICE_UNAVAILABLE, CentralPhase.FAILED -> "failed"
             CentralPhase.IDLE -> "idle"
         }
+        if (value == CentralPhase.SERVICE_UNAVAILABLE) discoveryIssue = "service"
         update()
     }
     private fun endNearby() {
         if (nearby.ticket == null) return
+        nearbyExpiry?.let(main::removeCallbacks)
+        nearbyExpiry = null
         nearby.clear()
         ble.stopScan()
         devices.clear()
@@ -276,22 +297,37 @@ class RemoteModel(private val context: Context) {
     fun cancelNearby(ticket: String) {
         if (nearby.ticket == ticket) { endNearby(); update() }
     }
-    fun searchNearby(player: String) {
-        check(authorized && !mutationPending && player == coverScope && nearby.phase != "searching") {
+    fun searchNearby(player: String?, wait: String? = null) {
+        val current = if (wait != null) {
+            player == null && wait == waitTicket
+        } else {
+            authorized && player != null && player == coverScope
+        }
+        check(current && mangoTimer.visible && !mutationPending && nearby.phase != "searching") {
             "Check your connection before searching again."
         }
         val active = ble.connectedDevice ?: error("Reconnect to your player first.")
         endNearby()
         devices.clear()
-        val ticket = nearby.begin(active.address)
+        val ticket = nearby.begin(active.address, wait)
         fun finish(success: Boolean) {
             if (!nearby.finish(ticket, success)) return
             if (!success) devices.clear()
+            if (nearby.phase == "ready") {
+                nearbyExpiry = Runnable {
+                    if (nearby.expire(ticket)) {
+                        nearbyExpiry = null
+                        devices.clear()
+                        update()
+                    }
+                }.also { main.postDelayed(it, NearbyPlayers.RESULT_LIFETIME_MS) }
+            }
             update()
         }
         try {
             ble.scan(nearby = { device ->
-                if (authorized && nearby.offer(ticket, device.address)) {
+                val stillCurrent = if (wait != null) wait == waitTicket else authorized
+                if (stillCurrent && nearby.offer(ticket, device.address)) {
                     devices[device.address] = device
                     update()
                 }
@@ -301,8 +337,9 @@ class RemoteModel(private val context: Context) {
     }
     fun switchPlayer(ticket: String, id: String) {
         val device = devices[id]
-        check(authorized && !mutationPending && device != null &&
-            nearby.permits(ticket, ble.connectedDevice?.address, id)) {
+        val wait = waitTicket
+        check((authorized || wait != null) && mangoTimer.visible && !mutationPending && device != null &&
+            nearby.permits(ticket, ble.connectedDevice?.address, id, wait)) {
             "Search for nearby players again before switching."
         }
         endNearby()
@@ -345,6 +382,7 @@ class RemoteModel(private val context: Context) {
                 if (automatic && target != null) open(devices.getValue(target))
                 else {
                     connectionPhase = if (devices.isEmpty()) "failed" else "choosing"
+                    if (devices.isEmpty()) discoveryIssue = "empty"
                     status = if (devices.isEmpty()) "No compatible player found. Start Companion on your player, keep it nearby, then try again."
                         else "Choose the player you want to control."
                     update()
@@ -406,6 +444,7 @@ class RemoteModel(private val context: Context) {
         ble.disconnect()
     }
     internal fun leLinkReleased(device: BluetoothDevice) = ble.leLinkReleased(device)
+    internal fun recheckWaitingBond() = ble.recheckWaitingBond()
     internal fun bluetoothAvailabilityChanged() {
         // Adapter shutdown need not deliver a GATT connection-loss callback.
         if (!bluetoothAccess()) disconnect()
