@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import tempfile
 import unittest
@@ -41,7 +42,13 @@ class BuildReceiptTests(unittest.TestCase):
             session.inventory = lambda: session.report.update(simulators=[selected, reference]) or True
             session.snapshot = lambda: None
             calls = []
-            session.call = lambda label, args, **kwargs: calls.append(args)
+            limits = {}
+
+            def record(label, argv, **kwargs):
+                calls.append(argv)
+                limits[label] = kwargs.get('timeout')
+
+            session.call = record
             args = argparse.Namespace(mode='simulator', simulator='shared', reference_simulator='native')
             with patch.object(mac, 'Session', return_value=session):
                 self.assertEqual(0, mac.run(args))
@@ -50,8 +57,25 @@ class BuildReceiptTests(unittest.TestCase):
                 ['xcrun', 'simctl', 'terminate', 'native', mac.BUNDLE],
                 ['xcrun', 'simctl', 'shutdown', 'native'],
                 ['sh', 'scripts/build-phone-ios.sh', 'shared']])
+            self.assertEqual(limits['native-simulator'], mac.NATIVE_SIMULATOR_SECONDS)
+            self.assertEqual(limits['shared-simulator'], mac.SHARED_SIMULATOR_SECONDS)
             self.assertEqual(session.report['simulatorTargets'], {'native': 'native', 'shared': 'shared'})
             self.assertEqual(session.report['physicalBle'], 'NOT TESTED')
+
+    def test_hosted_deadlines_cover_ordinary_restore_and_followup_steps(self):
+        # Read the job limits without requiring a YAML package on a clean Mac.
+        def job_seconds(workflow, job):
+            text = (mac.REPO / '.github/workflows' / workflow).read_text(encoding='utf-8')
+            body = text.split(f'\n  {job}:\n', 1)[1].split('\n    steps:', 1)[0]
+            minutes, = re.findall(r'^    timeout-minutes: (\d+) *$', body, re.M)
+            return int(minutes) * 60
+
+        # A 40-minute shared command expired inside the final ordinary rebuild.
+        self.assertGreaterEqual(mac.SHARED_SIMULATOR_SECONDS, 50 * 60)
+        staged = job_seconds('apple-preparation.yml', 'simulator-preparation')
+        self.assertGreaterEqual(staged, mac.NATIVE_SIMULATOR_SECONDS + mac.SHARED_SIMULATOR_SECONDS + 10 * 60)
+        shared = job_seconds('phone-verification.yml', 'ios-simulator')
+        self.assertGreaterEqual(shared, mac.SHARED_SIMULATOR_SECONDS + 15 * 60)
 
     def test_invalid_or_already_booted_pair_stops_before_any_simulator_change(self):
         for issue in ('unknown', 'same', 'reference-running', 'shared-running', 'different-runtime'):

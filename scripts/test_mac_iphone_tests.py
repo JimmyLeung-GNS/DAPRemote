@@ -67,6 +67,9 @@ class PhysicalBuildGuards(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'command deadline'):
                 session.call('bounded-child', [sys.executable, '-c', 'import time; time.sleep(20)'], timeout=0.1)
             self.assertTrue(session.report['lastTimedOutCommand']['processTerminated'])
+            self.assertEqual(session.report['lastTimedOutCommand']['timeoutSeconds'], 0.1)
+            self.assertNotIn('currentCommand', session.report)
+            self.assertTrue(session.report['commands'][-1]['timedOut'])
 
 
 if __name__ == '__main__':

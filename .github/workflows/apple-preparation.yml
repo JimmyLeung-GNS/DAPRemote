@@ -14,8 +14,8 @@ jobs:
   simulator-preparation:
     if: github.event.repository.private == false
     runs-on: macos-latest
-    # The staged runner executes both native and shared simulator suites.
-    timeout-minutes: 60
+    # Allow both command limits (30 + 55 min), setup, shutdown and evidence upload.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,7 +39,7 @@ jobs:
               loader.discover('scripts', pattern='test_device_checkpoint.py'),
           ])
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 89:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 90:
               raise SystemExit('All lyrics/provenance/symlink/checkpoint guards must execute on macOS')
           PY
       - name: Install the pinned Flutter SDK

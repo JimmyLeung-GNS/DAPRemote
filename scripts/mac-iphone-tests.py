@@ -22,6 +22,9 @@ REPO = Path(__file__).resolve().parents[1]
 FLUTTER_VERSION = '3.41.4'
 FLUTTER_REVISION = 'ff37bef603469fb030f2b72995ab929ccfc227f0'
 BUNDLE = 'org.dx340.remote.ios'
+NATIVE_SIMULATOR_SECONDS = 30 * 60
+# Includes the full Flutter suite, fixture launches and ordinary app restore.
+SHARED_SIMULATOR_SECONDS = 55 * 60
 BUNDLE_PATTERN = r'[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9-]+)+'
 
 
@@ -316,7 +319,7 @@ class Session:
             with (self.out / (label + '.txt')).open('w', encoding='utf-8') as stdout, (self.out / (label + '-stderr.txt')).open('w', encoding='utf-8') as stderr:
                 child = subprocess.Popen([str(arg) for arg in argv], cwd=cwd or REPO, env=self.env,
                                          stdout=stdout, stderr=stderr, start_new_session=platform.system() == 'Darwin')
-                self.report['currentCommand'] = {'label': label, 'pid': child.pid}
+                self.report['currentCommand'] = {'label': label, 'pid': child.pid, 'timeoutSeconds': timeout}
                 (self.out / 'summary.json').write_text(json.dumps(self.report, indent=2))
                 deadline = time.monotonic() + timeout
                 while True:
@@ -339,8 +342,8 @@ class Session:
                             else:
                                 child.kill()
                             child.wait(timeout=5)
-                        self.report['lastTimedOutCommand'] = {'label': label, 'pid': child.pid, 'processTerminated': child.poll() is not None}
-                        self.report.pop('currentCommand', None)
+                        self.report['lastTimedOutCommand'] = {
+                            **self.report.pop('currentCommand'), 'processTerminated': child.poll() is not None}
                         self.report['commands'].append({'label': label, 'exitCode': child.returncode, 'timedOut': True})
                         raise RuntimeError(label + ' exceeded its command deadline; test child terminated')
                 code = child.returncode
@@ -464,11 +467,13 @@ def run(args):
             session.snapshot()
             # CI isolates the two engines with the same bundle ID. A local
             # single-simulator run still leaves the ordinary shared app last.
-            session.call('native-simulator', ['sh', 'scripts/build-apple.sh', reference['udid']], timeout=1800, cwd=session.tree)
+            session.call('native-simulator', ['sh', 'scripts/build-apple.sh', reference['udid']],
+                         timeout=NATIVE_SIMULATOR_SECONDS, cwd=session.tree)
             session.call('end-reference-app', ['xcrun', 'simctl', 'terminate', reference['udid'], BUNDLE])
             if reference['state'] == 'Shutdown':
                 session.call('rest-selected-simulator', ['xcrun', 'simctl', 'shutdown', reference['udid']], timeout=120)
-            session.call('shared-simulator', ['sh', 'scripts/build-phone-ios.sh', args.simulator], timeout=2400, cwd=session.tree)
+            session.call('shared-simulator', ['sh', 'scripts/build-phone-ios.sh', args.simulator],
+                         timeout=SHARED_SIMULATOR_SECONDS, cwd=session.tree)
             session.report['status'] = 'SIMULATOR_BUILD_LAUNCH_MATCHERS_PASSED'
             session.report['visualReview'] = 'PENDING; inspect the captured PNGs'
         elif args.mode == 'device-build':

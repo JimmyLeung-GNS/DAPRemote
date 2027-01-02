@@ -1,5 +1,13 @@
 # Development verification on GitHub
 
+## iPhone simulator deadlines
+
+**2 January 2027.** All three checkpoint runs passed on [`875e320`](https://github.com/JimmyLeung-GNS/DAPRemote/commit/875e320f6f5b9d71a4a1091b1f8980ebb4a08659). On the same commit, [Mac preparation on main](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/53244408920) failed. The shared simulator command ran from 04:00:24 to 04:40:24 UTC. Its own 2,400-second deadline terminated the process during the final ordinary app rebuild. The workflow still had time left. Its archive contained 89 successful preparation tests, 141 Swift tests, 3,124 Flutter tests, the native export and an empty restore build log. The restored launch and extension receipt were missing. [Shared phone verification](https://github.com/JimmyLeung-GNS/DAPRemote/actions/runs/53244351787) finished those checks independently.
+
+The staged runner now allows 30 minutes for the native command and 55 for the shared command. Its 100-minute job includes 15 more minutes for setup, simulator shutdown and evidence upload. The separate shared phone job allows 80 minutes including the unsigned iPhoneOS Release, Watch reader and upload. The optional transfer job has its original limit. Command timeouts still fail the run and record the limit and termination result.
+
+On Windows the preparation workflow's Python suite passed all 90 checks, including the regression test for both job limits. On GitHub verify the staged simulator summary, restored app capture and matching Live Lyrics receipt on **each branch**. Keep the failed run above separate from later results.
+
 ## 30 December 2026 · Independent simulator launches
 
 The Mac preparation workflow reserves two shut-down iPhone simulators on the newest iOS runtime with a suitable pair. The native reference and the Flutter app have the same bundle identifier. After the native checks, the runner ends its reference process, shuts down that simulator and launches the shared app on the other one. The staged `summary.json` records `simulatorTargets.native` and `simulatorTargets.shared`. Both must come from the recorded inventory. Both sets of launch, screenshot and content checks are still required. A local Mac run with only `--simulator` retains the existing single-device path.
@@ -178,7 +186,7 @@ See [builds, failures and hardware limits](test-results/2026-12-16-connection-re
 
 The [shared verification workflow](../.github/workflows/phone-verification.yml) runs the simulator checks for relevant pushes. After restoring the ordinary app it also builds an unsigned arm64 iPhoneOS Release, checks the app and Live Lyrics extension, validates a temporary package and saves only metadata from this step. The optional **recipient** input selects a separate run to deliver an encrypted copy. See [the transfer instructions](iphone-without-app-store.md#build-a-new-copy). The public certificate never provides signing access. The local private key and decrypted IPA must remain outside Git.
 
-The device job verifies the ordinary Flutter target, iPhoneOS metadata, arm64 binaries and Bluetooth declarations before returning only an encrypted IPA and receipt. The simulator job runs separate Debug presentation fixtures and restores the ordinary app. Device and simulator jobs have separate concurrency groups. The full capture pass at `1d9547d` took 29 minutes 44 seconds, close to the former 30-minute limit. The shared simulator and Release job has 55 minutes, and the staged Mac job combining both suites has 60 minutes. Device signing, installation and physical Bluetooth still require their own evidence.
+The device job verifies the ordinary Flutter target, iPhoneOS metadata, arm64 binaries and Bluetooth declarations before returning only an encrypted IPA and receipt. The simulator job runs separate Debug presentation fixtures and restores the ordinary app. Device and simulator jobs have separate concurrency groups. The full capture pass at `1d9547d` took 29 minutes 44 seconds, close to the former 30-minute limit. See the [current simulator time limits](#iphone-simulator-deadlines). Device signing, installation and physical Bluetooth still require their own evidence.
 
 ## Earlier verification
 

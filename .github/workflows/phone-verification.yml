@@ -19,8 +19,8 @@ jobs:
   ios-simulator:
     if: github.event.repository.private == false && !inputs.recipient
     runs-on: macos-latest
-    # Include the ordinary-app restore, arm64 Release check and evidence upload.
-    timeout-minutes: 55
+    # Allow 55 min for Flutter and the restore, then Release, Watch and upload.
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
